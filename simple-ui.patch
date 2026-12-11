@@ -1,6 +1,93 @@
+diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
+--- a/3ds/core/pd_menu.c	2026-12-11 14:36:22.260847999 +0530
++++ b/3ds/core/pd_menu.c	2026-12-11 14:36:22.262470633 +0530
+@@ -28,6 +28,25 @@
+     m->pressed = -1;
+ }
+ 
++/* A host's menu over the game: a grey box of divided rows in the middle, with an orange title where there is a
++ * question or a page to name. Drawing and clicking both take their places from here. */
++#define SIMPLE_TITLE_H 24
++struct simple_box { int x, y, w, rowH, rows, head; };
++static struct simple_box simple_place(const struct pd_menu* m, int w, int h) {
++    struct simple_box b;
++    b.head = m->title && m->title[0] == 'M' && m->title[1] == 'E' && m->title[2] == 'N' && m->title[3] == 'U' &&
++             !m->title[4] ? 0 : SIMPLE_TITLE_H;
++    b.w = w - 24 < 260 ? w - 24 : 260;
++    b.rowH = 24;
++    if (m->count * b.rowH + b.head > h - 12) b.rowH = ROW_H;
++    b.rows = (h - 12 - b.head) / b.rowH;
++    if (b.rows > m->count) b.rows = m->count;
++    if (b.rows < 1) b.rows = 1;
++    b.x = (w - b.w) / 2;
++    b.y = (h - b.head - b.rows * b.rowH) / 2;
++    return b;
++}
++
+ static int fixed_rows(const struct pd_menu* m, int rows) {
+     int fixed = m->fixed;
+     if (fixed > rows) fixed = rows;
+@@ -45,7 +64,36 @@
+     if (m->scroll < 0) m->scroll = 0;
+ }
+ 
++static void simple_draw(struct pd_menu* m, struct pd_canvas* c) {
++    struct simple_box b = simple_place(m, c->w, c->h);
++    keep_visible(m, b.rows);
++    if (b.head) {
++        pd_fill(c, b.x, b.y, b.w, b.head, 0xFF9D00);
++        pd_text_fit(c, b.x + 12, pd_text_y(b.y, b.head), b.w - 24, pd_tr(m->title), 0xFFFFFF, PD_NO_SHADOW);
++    }
++    int top = b.y + b.head;
++    pd_fill(c, b.x, top, b.w, b.rows * b.rowH, 0x424242);
++    for (int r = 0; r < b.rows && r + m->scroll < m->count; r++) {
++        int i = r + m->scroll, y = top + r * b.rowH;
++        if (i == m->selected || i == m->pressed) {
++            pd_fill(c, b.x, y, b.w, b.rowH, 0x585858);
++            pd_fill(c, b.x, y, 3, b.rowH, 0xFF9D00);
++        }
++        if (r) pd_fill(c, b.x, y, b.w, 1, 0x5C5C5C);
++        pd_text_fit(c, b.x + 14, pd_text_y(y, b.rowH), b.w - 24, pd_tr(m->items[i]), 0xFFFFFF, PD_NO_SHADOW);
++    }
++    if (m->count > b.rows) {
++        int track = b.rows * b.rowH;
++        int th = track * b.rows / m->count;
++        pd_fill(c, b.x + b.w - 3, top + track * m->scroll / m->count, 2, th < 6 ? 6 : th, 0xFF9D00);
++    }
++}
++
+ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
++    if (m->overlay && m->count) {
++        simple_draw(m, c);
++        return;
++    }
+     if (!m->overlay) pd_backdrop(c);
+     int w = c->w - 2 * MARGIN;
+     int f = pd_header_box(c, MARGIN, MARGIN, w, TITLE_H);
+@@ -104,8 +152,18 @@
+ }
+ 
+ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h) {
+-    int rows = (h - LIST_Y - MARGIN - 2 * LIST_FRAME - 4) / ROW_H;
+-    int row = row_at(m, x, y, rows, w - 2 * MARGIN);
++    int row = -1;
++    if (m->overlay) {
++        struct simple_box b = simple_place(m, w, h);
++        int top = b.y + b.head;
++        if (x >= b.x && x < b.x + b.w && y >= top && y < top + b.rows * b.rowH) {
++            row = (y - top) / b.rowH + m->scroll;
++            if (row >= m->count) row = -1;
++        }
++    } else {
++        int rows = (h - LIST_Y - MARGIN - 2 * LIST_FRAME - 4) / ROW_H;
++        row = row_at(m, x, y, rows, w - 2 * MARGIN);
++    }
+     if (down) {
+         if (!m->touching) {
+             m->touching = true;
 diff -ruN a/linux/main.c b/linux/main.c
---- a/linux/main.c	2026-12-11 13:29:18.462058538 +0530
-+++ b/linux/main.c	2026-12-11 13:29:18.474674735 +0530
+--- a/linux/main.c	2026-12-11 14:30:47.922724785 +0530
++++ b/linux/main.c	2026-12-11 14:36:22.264414343 +0530
 @@ -333,31 +333,33 @@
  static const char *const ctlLabels[CTL_COUNT] = {"A", "B", "X", "Y", "L1", "R1", "START", "SELECT",
                                                   "UP", "DOWN", "LEFT", "RIGHT", "MENU", "L3", "R3"};
@@ -230,7 +317,21 @@ diff -ruN a/linux/main.c b/linux/main.c
    bool any = false;
    overlay_begin();
  #ifdef POCKET_PC_GAMES
-@@ -3942,6 +4022,8 @@
+@@ -3459,6 +3539,13 @@
+     any = true;
+   }
+   any |= overlay_notice();
++  if (menu) { // the game dims behind a menu
++    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
++    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 150);
++    SDL_RenderFillRect(renderer, NULL);
++    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
++    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
++  }
+   if (any)
+     overlay_draw(false);
+   uint64_t t = SDL_GetPerformanceCounter();
+@@ -3942,6 +4029,8 @@
  static void panel_follow(void) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
@@ -239,7 +340,15 @@ diff -ruN a/linux/main.c b/linux/main.c
    char v[32];
    const char *fixed = panel_preset(hostSet.panel); // the PANEL preset: the screen the core lays out for
    if (fixed)
-@@ -4302,6 +4384,7 @@
+@@ -4298,10 +4387,15 @@
+   return pd_settings_load(&set, ini) && set.cheats;
+ }
+ #endif
++#if defined(_WIN32) && !defined(PD_UWP)
++#define PD_SIMPLE_LIST 1
++#include "simple_list.h"
++#endif
+ // The host menu's rows, top to bottom (fast-forward is the FAST FORWARD hotkey's, held).
  enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE, M_REWIND, M_FFSPEED,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
@@ -247,7 +356,7 @@ diff -ruN a/linux/main.c b/linux/main.c
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4311,6 +4394,8 @@
+@@ -4311,6 +4405,8 @@
                                  M_WEB, M_QUIT};
  static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
                                   M_QUIT};
@@ -256,7 +365,7 @@ diff -ruN a/linux/main.c b/linux/main.c
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
  // notices, never the game's: the core has its own tips on Android.
  static const char *const hostTips[] = {
-@@ -4789,7 +4874,9 @@
+@@ -4789,7 +4885,9 @@
    // LOAD STATE and QUIT ask first, CANCEL on top (as the hosts before this one): a stray A never loses the game's progress.
    struct pd_menu confirmMenu;
    static const char *confirmRows[2];
@@ -267,7 +376,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    int frames = 0;
    uint64_t due = SDL_GetPerformanceCounter(), lastStart = 0, lastFrame = due;
    ffQuick = false; // a new game starts at normal speed
-@@ -4819,14 +4906,34 @@
+@@ -4819,14 +4917,34 @@
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -290,27 +399,35 @@ diff -ruN a/linux/main.c b/linux/main.c
 +      }
 +    }
      snprintf(rows[M_RESUME], 40, "RESUME");
-     snprintf(rows[M_SAVE], 40, "SAVE STATE");
-+    snprintf(rows[M_RESET], 40, "RESET");
-+    snprintf(rows[M_SHOT], 40, "SCREENSHOT");
-     snprintf(rows[M_LOAD], 40, "LOAD STATE");
+-    snprintf(rows[M_SAVE], 40, "SAVE STATE");
+-    snprintf(rows[M_LOAD], 40, "LOAD STATE");
++    snprintf(rows[M_SAVE], 40, "Save state");
++    snprintf(rows[M_RESET], 40, "Reset");
++    snprintf(rows[M_SHOT], 40, "Screenshot");
++    snprintf(rows[M_LOAD], 40, "Load state");
      // A label and its value, each in the player's language (pd_menu translates whole rows only).
      if (hostSet.ffSpeed)
 -      snprintf(rows[M_FFSPEED], 40, "%s  %dx", pd_tr("FF SPEED"), hostSet.ffSpeed);
-+      snprintf(rows[M_FFSPEED], 40, "%s  %dx", pd_tr("SPEED"), hostSet.ffSpeed);
++      snprintf(rows[M_FFSPEED], 40, "%s  %dx", "Speed", hostSet.ffSpeed);
      else
 -      snprintf(rows[M_FFSPEED], 40, "%s  %s", pd_tr("FF SPEED"), pd_tr("MAX"));
-+      snprintf(rows[M_FFSPEED], 40, "%s  %s", pd_tr("SPEED"), pd_tr("MAX"));
++      snprintf(rows[M_FFSPEED], 40, "%s  %s", "Speed", pd_tr("MAX"));
      snprintf(rows[M_REWIND], 40, "%s  %s", pd_tr("REWIND"), pd_tr(hostSet.rewind ? "ON" : "OFF"));
      snprintf(rows[M_VOLUME], 40, "%s  %d%%", pd_tr("GAME VOLUME"), hostSet.volume);
      snprintf(rows[M_MUTE], 40, "%s  %s", pd_tr("MUTE GAME"), pd_tr(hostSet.muted ? "ON" : "OFF"));
-@@ -4840,14 +4947,16 @@
+@@ -4836,18 +4954,20 @@
+     snprintf(rows[M_DSCORE], 40, "%s  %s", pd_tr("DS CORE"), hostSet.dsMelon ? "MELONDS" : "DSPERATE");
+     snprintf(rows[M_HOTKEYS], 40, "HOTKEYS");
+     snprintf(rows[M_KEYBOARD], 40, "KEYBOARD");
+-    snprintf(rows[M_CONTROLLER], 40, "CONTROLLER");
++    snprintf(rows[M_CONTROLLER], 40, "Controller settings");
      snprintf(rows[M_DOLPHIN], 40, "DOLPHIN CORE  %s %dx", hostSet.gcAspect ? "16:9" : "4:3", hostSet.gcScale);
      snprintf(rows[M_RETROACHIEVEMENTS], 40, "RETROACHIEVEMENTS");
      snprintf(rows[M_WEB], 40, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
 -    snprintf(rows[M_QUIT], 40, fromList ? "QUIT TO GAME LIST" : "QUIT");
-+    snprintf(rows[M_QUIT], 40, "EXIT");
-     snprintf(rows[M_SETTINGS], 40, "SETTINGS");
+-    snprintf(rows[M_SETTINGS], 40, "SETTINGS");
++    snprintf(rows[M_QUIT], 40, "Exit");
++    snprintf(rows[M_SETTINGS], 40, "Settings");
      // DOLPHIN CORE is a GameCube game's row and DS CORE the one both DS cores are there for; the others keep their
      // order.
      const bool dsChoice = dsGame && core_beside(DS_CORE_MELON);
@@ -324,7 +441,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      for (int i = 0; i < menuBaseN; i++)
        if ((menuBase[i] != M_DOLPHIN || coreIsDolphin) && (menuBase[i] != M_DSCORE || dsChoice)
  #ifdef PD_SWITCH // offline, and always the whole screen (docs/plans/switch-port.md)
-@@ -4870,6 +4979,7 @@
+@@ -4870,6 +4990,7 @@
        kbPtrs[i] = kbRows[i];
      }
      kb_menu_build();
@@ -332,7 +449,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      menuConsumed &= held;
      if (inputReset || menuKey || menuChordDown) {
        quickOpen = false;
-@@ -4881,6 +4991,7 @@
+@@ -4881,6 +5002,7 @@
      }
      if (menuKey) {
        menuOpen = !menuOpen;
@@ -340,7 +457,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        hkPage = false, kbPage = false, ctPage = false, dsPage = false, frontPage = false;
        confirming = 0;
        capturing = -1;
-@@ -4898,7 +5009,10 @@
+@@ -4898,7 +5020,10 @@
        }
  #endif
        if (menuOpen) {
@@ -352,7 +469,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          menu.overlay = true;
        }
      }
-@@ -5062,6 +5176,9 @@
+@@ -5062,6 +5187,9 @@
          if (confirmMenu.selected == 1 && confirming == M_LOAD) {
            notice(state_file(ss, false) ? "State loaded" : "State load failed");
            menuOpen = false;
@@ -362,7 +479,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          } else if (confirmMenu.selected == 1 && confirming == M_QUIT) {
            leave = true;
          }
-@@ -5131,8 +5248,21 @@
+@@ -5131,8 +5259,21 @@
          notice("Press a key. Esc: cancel   Backspace: off");
        }
      } else if (menuOpen && ctlCapture >= 0) {
@@ -386,7 +503,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          ctlCancel = 0;
          ctlCapture = -1;
          ctlMenu.title = "CONTROLLER";
-@@ -5162,8 +5292,9 @@
+@@ -5162,8 +5303,9 @@
          ctlCancel = 0;
          lastCtl = -1;
          held = pressed = 0; // the button it took to get here doesn't assign itself
@@ -398,7 +515,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        }
      } else if (menuOpen && dsPage) {
        if (down(UP))
-@@ -5294,13 +5425,37 @@
+@@ -5294,13 +5436,37 @@
          menuOpen = false;
        if (menuClicked >= 0)
          menu.selected = menuClicked;
@@ -440,7 +557,7 @@ diff -ruN a/linux/main.c b/linux/main.c
            menuOpen = false;
            break;
          case M_SAVE:
-@@ -5659,7 +5814,14 @@
+@@ -5659,7 +5825,22 @@
      if (pcGame)
        pc_test_cheat(frames);
  #endif
@@ -452,10 +569,18 @@ diff -ruN a/linux/main.c b/linux/main.c
 +      notice(capture(picture) ? "Screenshot saved" : "Screenshot failed");
 +      shotWanted = barHidden = false;
 +    }
++#ifdef PD_SIMPLE_LIST
++    // The list's picture of this game: a few seconds in, then every 10 s or so.
++    if (!maxFrames && frames % 600 == 300) {
++      char covers[PATH_MAX + 16];
++      snprintf(covers, sizeof covers, "%s/covers", exeDir);
++      sl_cover_save(renderer, frameRect, covers, romPath);
++    }
++#endif
      char testShot[PATH_MAX + 128];
      if (pd_test_run_shot(frames, testShot, sizeof testShot) && !capture(testShot))
        fprintf(stderr, "test run: no picture at frame %d\n", frames);
-@@ -6561,6 +6723,11 @@
+@@ -6561,6 +6742,11 @@
      volatile int *nowhere = NULL;
      *nowhere = 1;
    }
@@ -467,7 +592,32 @@ diff -ruN a/linux/main.c b/linux/main.c
    // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
    static char testGame[PATH_MAX];
    if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
-@@ -6830,6 +6997,8 @@
+@@ -6709,6 +6895,24 @@
+     if (romFromList && running)
+       pd_switch_relaunch(NULL); // QUIT TO GAME LIST: the list again, in a fresh start
+ #endif
++#ifdef PD_SIMPLE_LIST
++  } else {
++    // The simple list: EXIT in a game comes back here.
++    char covers[PATH_MAX + 16];
++    snprintf(covers, sizeof covers, "%s/covers", exeDir);
++    while (running) {
++      const char *pick = simple_list_run(window, renderer, romsDir, covers);
++      if (!pick)
++        break;
++      for (int i = 0; i < SDL_NumJoysticks() && !controller; i++)
++        if (SDL_IsGameController(i))
++          controller_added(i);
++      held = pressed = 0;
++      menuMouseDown = menuMouseUp = pointerHeld = false;
++      run_game(pick, 0, NULL, false);
++    }
++  }
++#else
+   } else {
+     /* DATA/roms, then the folders POCKET_ROM_DIRS names (colon-separated on Linux: the PortMaster launcher passes
+      * the firmware's own gba / gb / gbc / nds folders; a Windows drive letter owns the colon, so there a semicolon
+@@ -6830,6 +7034,8 @@
          int px = 0, py = 0;
          bool onPage = libraryClick && key_page_pointer(&px, &py);
          if (ctlCapture >= 0) {
@@ -476,9 +626,17 @@ diff -ruN a/linux/main.c b/linux/main.c
            if (ctlCancel) {
              ctlCancel = 0;
              ctlCapture = -1;
+@@ -7040,6 +7246,7 @@
+     library_close();
+     library_textures_free();
+   }
++#endif
+ #ifdef PD_SWITCH
+   pd_switch_exit_watch(true); // every save is on the card: from here the closing down is watched
+ #endif
 diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
 --- a/linux/simple_bar.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_bar.h	2026-12-11 13:29:18.481600466 +0530
++++ b/linux/simple_bar.h	2026-12-11 14:30:47.945524865 +0530
 @@ -0,0 +1,61 @@
 +/* The simple top bar: SAVE, LOAD on the left, FAST FORWARD and MENU on the right. Drawn with lines, in window pixels. */
 +#ifndef PD_SIMPLE_BAR_H
@@ -541,3 +699,446 @@ diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
 +  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
 +}
 +#endif
+diff -ruN a/linux/simple_list.c b/linux/simple_list.c
+--- a/linux/simple_list.c	1970-01-01 05:30:00.000000000 +0530
++++ b/linux/simple_list.c	2026-12-11 14:30:47.945552140 +0530
+@@ -0,0 +1,413 @@
++/* The simple game list (Windows): a coloured header with icons over dark rows (picture, name, last played, size).
++ * Drawn with GDI so the text is Windows' own font, then shown through SDL. Its own file: windows.h stays out of main.c. */
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <SDL.h>
++#include <windows.h>
++#include <commdlg.h>
++#include <shellapi.h>
++#include "simple_list.h"
++
++#define SL_ACCENT RGB(255, 157, 0) /* orange: change this line to recolour the header */
++#define SL_BACK RGB(48, 48, 48)
++#define SL_LINE RGB(74, 74, 74)
++#define SL_TEXT RGB(225, 225, 225)
++#define SL_DIM RGB(150, 150, 150)
++#define SL_MAX 512
++
++typedef struct {
++  char name[MAX_PATH];
++  unsigned long long size, played;
++} sl_game;
++static sl_game slGames[SL_MAX];
++static int slCount;
++static char slPicked[MAX_PATH * 3];
++static bool slByRecent = true;
++
++static unsigned long long sl_time(FILETIME t) { return ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime; }
++static void sl_cover_path(char *out, size_t cap, const char *covers, const char *rom) {
++  const char *a = strrchr(rom, '/'), *b = strrchr(rom, '\\');
++  if (b > a)
++    a = b;
++  snprintf(out, cap, "%s/%s.bmp", covers, a ? a + 1 : rom);
++}
++/* The picture of the game as it is on screen, kept for the list. */
++void sl_cover_save(SDL_Renderer *r, SDL_Rect from, const char *covers, const char *rom) {
++  int ow = 0, oh = 0;
++  SDL_GetRendererOutputSize(r, &ow, &oh);
++  if (from.x < 0) from.w += from.x, from.x = 0;
++  if (from.y < 0) from.h += from.y, from.y = 0;
++  if (from.x + from.w > ow) from.w = ow - from.x;
++  if (from.y + from.h > oh) from.h = oh - from.y;
++  if (from.w < 16 || from.h < 16)
++    return;
++  Uint32 *full = (Uint32 *)malloc((size_t)from.w * from.h * 4);
++  static Uint32 fine[240 * 160];
++  if (full && SDL_RenderReadPixels(r, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
++    for (int y = 0; y < 160; y++)
++      for (int x = 0; x < 240; x++)
++        fine[y * 240 + x] = full[(y * from.h / 160) * from.w + x * from.w / 240] | 0xFF000000u;
++    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(fine, 240, 160, 32, 240 * 4, SDL_PIXELFORMAT_ARGB8888);
++    if (s) {
++      char path[MAX_PATH * 3];
++      CreateDirectoryA(covers, NULL);
++      sl_cover_path(path, sizeof path, covers, rom);
++      SDL_SaveBMP(s, path);
++      SDL_FreeSurface(s);
++    }
++  }
++  free(full);
++}
++static int sl_compare(const void *a, const void *b) {
++  const sl_game *x = (const sl_game *)a, *y = (const sl_game *)b;
++  if (slByRecent && x->played != y->played)
++    return x->played < y->played ? 1 : -1;
++  return _stricmp(x->name, y->name);
++}
++static void sl_scan(const char *dir, const char *covers) {
++  char pattern[MAX_PATH * 3];
++  WIN32_FIND_DATAA f;
++  slCount = 0;
++  snprintf(pattern, sizeof pattern, "%s/*.gba", dir);
++  HANDLE h = FindFirstFileA(pattern, &f);
++  if (h == INVALID_HANDLE_VALUE)
++    return;
++  do {
++    sl_game *g = &slGames[slCount++];
++    char cover[MAX_PATH * 3];
++    WIN32_FILE_ATTRIBUTE_DATA info;
++    snprintf(g->name, sizeof g->name, "%s", f.cFileName);
++    g->size = ((unsigned long long)f.nFileSizeHigh << 32) | f.nFileSizeLow;
++    sl_cover_path(cover, sizeof cover, covers, g->name);
++    g->played = GetFileAttributesExA(cover, GetFileExInfoStandard, &info) ? sl_time(info.ftLastWriteTime) : 0;
++  } while (slCount < SL_MAX && FindNextFileA(h, &f));
++  FindClose(h);
++  qsort(slGames, slCount, sizeof slGames[0], sl_compare);
++}
++static bool sl_matches(const char *name, const char *want) {
++  const size_t n = strlen(want);
++  if (!n)
++    return true;
++  for (; *name; name++)
++    if (!_strnicmp(name, want, n))
++      return true;
++  return false;
++}
++static void sl_add(const char *dir) {
++  char file[MAX_PATH] = "", to[MAX_PATH * 3];
++  OPENFILENAMEA o;
++  memset(&o, 0, sizeof o);
++  o.lStructSize = sizeof o;
++  o.lpstrFilter = "GBA games (*.gba)\0*.gba\0";
++  o.lpstrFile = file;
++  o.nMaxFile = sizeof file;
++  o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
++  if (!GetOpenFileNameA(&o))
++    return;
++  const char *base = strrchr(file, '\\');
++  snprintf(to, sizeof to, "%s/%s", dir, base ? base + 1 : file);
++  CopyFileA(file, to, TRUE); /* never over a game already there */
++}
++static void sl_open_folder(const char *dir) {
++  char full[MAX_PATH * 3];
++  snprintf(full, sizeof full, "%s", dir);
++  for (char *c = full; *c; c++)
++    if (*c == '/')
++      *c = '\\';
++  ShellExecuteA(NULL, "open", full, NULL, NULL, SW_SHOWNORMAL);
++}
++static void sl_box(HDC dc, int x, int y, int w, int h, COLORREF c) {
++  RECT r = {x, y, x + w, y + h};
++  HBRUSH b = CreateSolidBrush(c);
++  FillRect(dc, &r, b);
++  DeleteObject(b);
++}
++static void sl_label(HDC dc, HFONT font, int x, int y, int w, int h, const char *text, COLORREF c) {
++  RECT r = {x, y, x + w, y + h};
++  SelectObject(dc, font);
++  SetTextColor(dc, c);
++  DrawTextA(dc, text, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
++}
++static void sl_line(HDC dc, int x1, int y1, int x2, int y2) {
++  MoveToEx(dc, x1, y1, NULL);
++  LineTo(dc, x2, y2);
++}
++/* Header icons: 0 menu, 1 search, 2 folder, 3 add a game, 4 more. s is half an icon. */
++static void sl_icon(HDC dc, int icon, int x, int y, int s) {
++  HPEN pen = CreatePen(PS_SOLID, s / 4 < 2 ? 2 : s / 4, RGB(255, 255, 255));
++  HGDIOBJ oldPen = SelectObject(dc, pen), oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
++  if (icon == 0) {
++    for (int k = -1; k <= 1; k++)
++      sl_line(dc, x - s, y + k * s * 2 / 3, x + s, y + k * s * 2 / 3);
++  } else if (icon == 1) {
++    Ellipse(dc, x - s, y - s, x + s / 2, y + s / 2);
++    sl_line(dc, x + s / 3, y + s / 3, x + s, y + s);
++  } else if (icon == 2) {
++    POINT p[7] = {{x - s, y - s * 3 / 4}, {x - s / 4, y - s * 3 / 4}, {x, y - s / 3}, {x + s, y - s / 3},
++                  {x + s, y + s * 3 / 4}, {x - s, y + s * 3 / 4}, {x - s, y - s * 3 / 4}};
++    Polyline(dc, p, 7);
++  } else if (icon == 3) {
++    POINT p[6] = {{x - s * 3 / 4, y - s}, {x + s / 4, y - s}, {x + s * 3 / 4, y - s / 2},
++                  {x + s * 3 / 4, y + s}, {x - s * 3 / 4, y + s}, {x - s * 3 / 4, y - s}};
++    Polyline(dc, p, 6);
++    sl_line(dc, x - s / 3, y + s / 5, x + s / 3 + 1, y + s / 5);
++    sl_line(dc, x, y - s / 6, x, y + s * 3 / 5);
++  } else {
++    SelectObject(dc, GetStockObject(WHITE_BRUSH));
++    for (int k = -1; k <= 1; k++)
++      Ellipse(dc, x - s / 5, y + k * s * 3 / 4 - s / 5, x + s / 5 + 1, y + k * s * 3 / 4 + s / 5 + 1);
++  }
++  SelectObject(dc, oldBrush);
++  SelectObject(dc, oldPen);
++  DeleteObject(pen);
++}
++static void sl_picture(HDC dc, const char *path, int x, int y, int w, int h) {
++  sl_box(dc, x, y, w, h, RGB(0, 0, 0));
++  SDL_Surface *raw = SDL_LoadBMP(path);
++  if (!raw)
++    return;
++  SDL_Surface *s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
++  SDL_FreeSurface(raw);
++  if (!s)
++    return;
++  BITMAPINFO info;
++  memset(&info, 0, sizeof info);
++  info.bmiHeader.biSize = sizeof info.bmiHeader;
++  info.bmiHeader.biWidth = s->w;
++  info.bmiHeader.biHeight = -s->h;
++  info.bmiHeader.biPlanes = 1;
++  info.bmiHeader.biBitCount = 32;
++  SetStretchBltMode(dc, COLORONCOLOR);
++  StretchDIBits(dc, x, y, w, h, 0, 0, s->w, s->h, s->pixels, &info, DIB_RGB_COLORS, SRCCOPY);
++  SDL_FreeSurface(s);
++}
++
++/* Shows the list until a game is picked (its path) or the window is closed / Exit chosen (NULL). */
++const char *simple_list_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, const char *covers) {
++  static const char *const popup[4] = {"Sort: recent / name", "Fullscreen on / off", "Open games folder", "Exit"};
++  char search[64] = "";
++  bool searching = false, menu = false, dirty = true, done = false;
++  const char *result = NULL;
++  int scroll = 0, selected = 0, shown[SL_MAX], count = 0, W_ = 0, H_ = 0;
++  HDC dc = CreateCompatibleDC(NULL);
++  HBITMAP bitmap = NULL;
++  void *bits = NULL;
++  SDL_Texture *texture = NULL;
++  HFONT big = NULL, fine = NULL;
++  SDL_ShowCursor(SDL_ENABLE);
++  SDL_StopTextInput();
++  sl_scan(dir, covers);
++  while (!done) {
++    int ow = 0, oh = 0, ww = 0, wh = 0;
++    SDL_GetRendererOutputSize(ren, &ow, &oh);
++    SDL_GetWindowSize(win, &ww, &wh);
++    if (ow < 1 || oh < 1 || ww < 1 || wh < 1) {
++      SDL_Event wait;
++      if (SDL_WaitEventTimeout(&wait, 50) && wait.type == SDL_QUIT)
++        break;
++      continue;
++    }
++    double u = oh / 800.0;
++    u = u < 0.7 ? 0.7 : u > 2.0 ? 2.0 : u;
++    const int head = (int)(72 * u), row = (int)(104 * u), pad = (int)(8 * u);
++    const int iconX[5] = {head / 2, ow - head * 7 / 2, ow - head * 5 / 2, ow - head * 3 / 2, ow - head / 2};
++    const int popW = (int)(280 * u), popRow = (int)(56 * u), popX = ow - popW - pad;
++    if (ow != W_ || oh != H_) {
++      W_ = ow, H_ = oh;
++      BITMAPINFO info;
++      memset(&info, 0, sizeof info);
++      info.bmiHeader.biSize = sizeof info.bmiHeader;
++      info.bmiHeader.biWidth = ow;
++      info.bmiHeader.biHeight = -oh;
++      info.bmiHeader.biPlanes = 1;
++      info.bmiHeader.biBitCount = 32;
++      HBITMAP next = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, NULL, 0);
++      if (!next)
++        break;
++      SelectObject(dc, next);
++      if (bitmap)
++        DeleteObject(bitmap);
++      bitmap = next;
++      if (texture)
++        SDL_DestroyTexture(texture);
++      texture = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ow, oh);
++      SelectObject(dc, GetStockObject(SYSTEM_FONT));
++      if (big)
++        DeleteObject(big), DeleteObject(fine);
++      big = CreateFontA(-(int)(26 * u), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
++                        "Segoe UI");
++      fine = CreateFontA(-(int)(20 * u), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
++                          "Segoe UI");
++      SetBkMode(dc, TRANSPARENT);
++      dirty = true;
++    }
++    count = 0;
++    for (int i = 0; i < slCount; i++)
++      if (sl_matches(slGames[i].name, search))
++        shown[count++] = i;
++    if (selected >= count)
++      selected = count - 1;
++    if (selected < 0)
++      selected = 0;
++
++    SDL_Event e;
++    while (!done && SDL_PollEvent(&e)) {
++      int pick = -1, move = 0;
++      dirty = true;
++      if (e.type == SDL_QUIT) {
++        done = true;
++      } else if (e.type == SDL_MOUSEWHEEL) {
++        scroll -= e.wheel.y * row / 2;
++      } else if (e.type == SDL_TEXTINPUT && searching) {
++        if (strlen(search) + strlen(e.text.text) < sizeof search)
++          strcat(search, e.text.text), scroll = selected = 0;
++      } else if (e.type == SDL_KEYDOWN) {
++        const SDL_Keycode k = e.key.keysym.sym;
++        if (k == SDLK_ESCAPE) {
++          menu = searching = false;
++          search[0] = 0;
++          SDL_StopTextInput();
++        } else if (k == SDLK_BACKSPACE && search[0]) {
++          search[strlen(search) - 1] = 0;
++        } else if (k == SDLK_UP) {
++          move = -1;
++        } else if (k == SDLK_DOWN) {
++          move = 1;
++        } else if (k == SDLK_RETURN && count) {
++          pick = selected;
++        } else if (k == SDLK_F11) {
++          SDL_SetWindowFullscreen(win, SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++        }
++      } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
++        if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP)
++          move = -1;
++        else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
++          move = 1;
++        else if ((e.cbutton.button == SDL_CONTROLLER_BUTTON_A || e.cbutton.button == SDL_CONTROLLER_BUTTON_B) && count)
++          pick = selected;
++      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
++        const int x = e.button.x * ow / ww, y = e.button.y * oh / wh;
++        if (menu) {
++          const int item = x >= popX && y >= pad ? (y - pad) / popRow : -1;
++          menu = false;
++          if (item == 0)
++            slByRecent = !slByRecent, sl_scan(dir, covers), scroll = selected = 0;
++          else if (item == 1)
++            SDL_SetWindowFullscreen(win, SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++          else if (item == 2)
++            sl_open_folder(dir);
++          else if (item == 3)
++            done = true;
++        } else if (y < head) {
++          if (x < head || x >= ow - head) {
++            menu = true;
++          } else if (x >= iconX[1] - head / 2 && x < iconX[1] + head / 2) {
++            searching = !searching;
++            search[0] = 0;
++            if (searching)
++              SDL_StartTextInput();
++            else
++              SDL_StopTextInput();
++          } else if (x >= iconX[2] - head / 2 && x < iconX[2] + head / 2) {
++            sl_open_folder(dir);
++          } else if (x >= iconX[3] - head / 2 && x < iconX[3] + head / 2) {
++            sl_add(dir);
++            sl_scan(dir, covers);
++          }
++        } else {
++          const int i = (y - head + scroll) / row;
++          if (i < count)
++            pick = i;
++        }
++      } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
++        sl_scan(dir, covers); /* games dropped into the folder show up */
++      }
++      if (move && count) {
++        selected += move;
++        selected = selected < 0 ? 0 : selected >= count ? count - 1 : selected;
++        if (selected * row < scroll)
++          scroll = selected * row;
++        if ((selected + 1) * row > scroll + oh - head)
++          scroll = (selected + 1) * row - (oh - head);
++      }
++      if (pick >= 0 && pick < count) {
++        snprintf(slPicked, sizeof slPicked, "%s/%s", dir, slGames[shown[pick]].name);
++        result = slPicked;
++        done = true;
++      }
++    }
++    if (scroll > count * row - (oh - head))
++      scroll = count * row - (oh - head);
++    if (scroll < 0)
++      scroll = 0;
++
++    if (dirty && !done && texture) {
++      dirty = false;
++      sl_box(dc, 0, 0, ow, oh, SL_BACK);
++      for (int i = scroll / row; i < count && head + i * row - scroll < oh; i++) {
++        const sl_game *g = &slGames[shown[i]];
++        const int y = head + i * row - scroll, picW = (int)(132 * u), picH = (int)(88 * u), textX = picW + pad * 4;
++        char cover[MAX_PATH * 3], title[MAX_PATH], date[64] = "Not played", size[32];
++        if (i == selected)
++          sl_box(dc, 0, y, ow, row, RGB(62, 62, 62));
++        sl_cover_path(cover, sizeof cover, covers, g->name);
++        sl_picture(dc, cover, pad, y + (row - picH) / 2, picW, picH);
++        snprintf(title, sizeof title, "%s", g->name);
++        char *dot = strrchr(title, '.');
++        if (dot)
++          *dot = 0;
++        if (g->played) {
++          FILETIME t = {(DWORD)g->played, (DWORD)(g->played >> 32)}, local;
++          SYSTEMTIME s;
++          if (FileTimeToLocalFileTime(&t, &local) && FileTimeToSystemTime(&local, &s))
++            GetDateFormatA(LOCALE_USER_DEFAULT, 0, &s, "d MMM yyyy", date, sizeof date);
++        }
++        snprintf(size, sizeof size, "GBA %.2f MB", g->size / 1048576.0);
++        sl_label(dc, big, textX, y + pad, ow - textX - pad, (int)(36 * u), title, SL_TEXT);
++        sl_label(dc, fine, textX, y + (int)(46 * u), ow - textX - pad, (int)(26 * u), date, SL_DIM);
++        sl_label(dc, fine, textX, y + (int)(72 * u), ow - textX - pad, (int)(26 * u), size, SL_DIM);
++        sl_box(dc, 0, y + row - 1, ow, 1, SL_LINE);
++      }
++      if (!count)
++        sl_label(dc, fine, pad * 3, head + pad, ow - pad * 6, (int)(40 * u),
++                 slCount ? "No game matches" : "No games yet. Use the add button at the top.", SL_DIM);
++      sl_box(dc, 0, 0, ow, head, SL_ACCENT);
++      for (int i = 0; i < 5; i++)
++        sl_icon(dc, i, iconX[i], head / 2, (int)(14 * u));
++      {
++        char heading[80];
++        if (searching)
++          snprintf(heading, sizeof heading, "Search: %s_", search);
++        else
++          snprintf(heading, sizeof heading, "All");
++        sl_label(dc, big, head + pad, 0, iconX[1] - head * 3 / 2 - pad, head, heading, RGB(255, 255, 255));
++      }
++      if (menu) {
++        sl_box(dc, popX, pad, popW, popRow * 4, RGB(66, 66, 66));
++        for (int i = 0; i < 4; i++) {
++          sl_label(dc, fine, popX + pad * 3, pad + i * popRow, popW - pad * 4, popRow, popup[i], SL_TEXT);
++          sl_box(dc, popX, pad + (i + 1) * popRow - 1, popW, 1, SL_LINE);
++        }
++      }
++      GdiFlush();
++      SDL_UpdateTexture(texture, NULL, bits, ow * 4);
++    }
++    if (!done && texture) {
++      SDL_RenderClear(ren);
++      SDL_RenderCopy(ren, texture, NULL, NULL);
++      SDL_RenderPresent(ren);
++      SDL_Delay(16);
++    }
++  }
++  SDL_StopTextInput();
++  if (texture)
++    SDL_DestroyTexture(texture);
++  DeleteDC(dc);
++  if (bitmap)
++    DeleteObject(bitmap);
++  if (big)
++    DeleteObject(big), DeleteObject(fine);
++  return result;
++}
+diff -ruN a/linux/simple_list.h b/linux/simple_list.h
+--- a/linux/simple_list.h	1970-01-01 05:30:00.000000000 +0530
++++ b/linux/simple_list.h	2026-12-11 14:30:47.945538895 +0530
+@@ -0,0 +1,7 @@
++#ifndef PD_SIMPLE_LIST_H
++#define PD_SIMPLE_LIST_H
++/* Shows the game list until a game is picked (its path) or the window is closed / Exit chosen (NULL). */
++const char *simple_list_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, const char *covers);
++/* Keeps the picture of the game on screen for the list. */
++void sl_cover_save(SDL_Renderer *r, SDL_Rect from, const char *covers, const char *rom);
++#endif
+diff -ruN a/windows/CMakeLists.txt b/windows/CMakeLists.txt
+--- a/windows/CMakeLists.txt	2026-12-11 14:30:47.947353650 +0530
++++ b/windows/CMakeLists.txt	2026-12-11 14:30:47.962435743 +0530
+@@ -95,7 +95,7 @@
+ # The resource script embeds the manifest (per-monitor DPI awareness): rebuild it when the manifest changes.
+ set_source_files_properties(pokedaisy.rc PROPERTIES OBJECT_DEPENDS
+   "${CMAKE_CURRENT_SOURCE_DIR}/pokedaisy.manifest;${CMAKE_CURRENT_BINARY_DIR}/pokedaisy_version.h")
+-add_executable(PokeDaisy ../linux/main.c ../linux/library.c ../linux/licenses.c ../linux/test_runs.c ../linux/status_bar.c ../linux/web.c ../linux/bug_report.c ../linux/cover_png.c ../linux/rom_zip.c ../linux/shared_save.c ../linux/ra.c ../3ds/desktop/pd_png.c ${PD_CORE} pokedaisy.rc)
++add_executable(PokeDaisy ../linux/main.c ../linux/library.c ../linux/licenses.c ../linux/test_runs.c ../linux/status_bar.c ../linux/web.c ../linux/bug_report.c ../linux/cover_png.c ../linux/rom_zip.c ../linux/shared_save.c ../linux/ra.c ../linux/simple_list.c ../3ds/desktop/pd_png.c ${PD_CORE} pokedaisy.rc)
+ target_include_directories(PokeDaisy PRIVATE
+   ${CMAKE_CURRENT_BINARY_DIR} # pokedaisy_version.h, for pokedaisy.rc
+   ../3ds/core
+@@ -117,7 +117,7 @@
+ endif()
+ # WinHTTP is the Wind... (1 KB left)
