@@ -1,7 +1,8 @@
-diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
---- a/3ds/core/pd_menu.c	2026-12-11 14:36:22.260847999 +0530
-+++ b/3ds/core/pd_menu.c	2026-12-11 14:36:22.262470633 +0530
-@@ -28,6 +28,25 @@
+diff --git a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
+index 092e18d..54f22b0 100644
+--- a/3ds/core/pd_menu.c
++++ b/3ds/core/pd_menu.c
+@@ -28,6 +28,25 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
      m->pressed = -1;
  }
  
@@ -27,7 +28,7 @@ diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
  static int fixed_rows(const struct pd_menu* m, int rows) {
      int fixed = m->fixed;
      if (fixed > rows) fixed = rows;
-@@ -45,7 +64,36 @@
+@@ -45,7 +64,36 @@ static void keep_visible(struct pd_menu* m, int rows) {
      if (m->scroll < 0) m->scroll = 0;
  }
  
@@ -64,7 +65,7 @@ diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
      if (!m->overlay) pd_backdrop(c);
      int w = c->w - 2 * MARGIN;
      int f = pd_header_box(c, MARGIN, MARGIN, w, TITLE_H);
-@@ -104,8 +152,18 @@
+@@ -104,8 +152,18 @@ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
  }
  
  int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h) {
@@ -85,10 +86,265 @@ diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
      if (down) {
          if (!m->touching) {
              m->touching = true;
-diff -ruN a/linux/main.c b/linux/main.c
---- a/linux/main.c	2026-12-11 15:21:18.346224210 +0530
-+++ b/linux/main.c	2026-12-11 15:21:18.347789653 +0530
-@@ -333,31 +333,33 @@
+diff --git a/3ds/core/pd_style.c b/3ds/core/pd_style.c
+index 5b71182..f74e7a2 100644
+--- a/3ds/core/pd_style.c
++++ b/3ds/core/pd_style.c
+@@ -100,30 +100,18 @@ struct retro_palette {
+     struct pd_key button, tab, tabOpen;
+     struct pd_cells cells, foeCells;
+ };
+-static const struct retro_palette RETRO[2] = {
+-    { 0x3D6FE0, 0xFFFFFF, 0x2449B0, { { 0x1A3A90, 1 }, { 0x9DB8FF, 1 } },
+-      0xFFFFFF, { { 0x2449B0, 1 }, { 0xA9C1F5, 2 }, { 0x5A86EA, 1 } },
+-      0xF2F6FD, 0xE5EDFF, 0x232B40, 0xD5DCEA, 0x5A86EA, 0xFFFFFF, 0x2449B0, 0xA9C1F5, 0xEEF3FC,
+-      { 0x1A3A90, 0xFFFFFF, 0xE5EDFF, 0x5A86EA, 0x232B40, 0xD5DCEA, PD_NO_SHADOW, false },
+-      { 0x1A3A90, 0xC9D8FA, 0xA9C1F5, 0x3D6FE0, 0x1A2F6A, 0xE8EFFD, 0xEEF3FF, false },
+-      { 0x1A3A90, 0x4C7BE6, 0x3D6FE0, 0x1A3A90, 0xFFFFFF, 0x1A3A90, 0x8AA8F2, true },
+-      { 0x9DB4EC, 0xFFFFFF, 0xEAF0FD, 0x4C7BE6, 0xFFFFFF, 0x1A3A90 },
+-      { 0xC98494, 0xFFF7F8, 0xF9E3E8, 0xC05A70, 0xFFFFFF, 0x6A2234 } },
+-    { 0x3560D0, 0xFFFFFF, 0x0E1A40, { { 0x050A18, 1 }, { 0x5A7FD8, 1 } },
+-      0x1C2333, { { 0x05070D, 1 }, { 0x2E4A8A, 2 }, { 0x233A6A, 1 } },
+-      0x20283A, 0x2B3A62, 0xE8ECF5, 0x2A3348, 0x2F55B8, 0xFFFFFF, 0x0E1A40, 0x05070D, 0x232B3E,
+-      { 0x05070D, 0x2E3850, 0x262F44, 0x151B28, 0xE8ECF5, 0x141A26, 0x3E4A66, false },
+-      { 0x05070D, 0x283147, 0x222A3D, 0x151B28, 0xB8C2D8, 0x10141E, 0x364260, false },
+-      { 0x05070D, 0x4A70D8, 0x3560D0, 0x1A3A90, 0xFFFFFF, 0x0E1A40, 0x6A8CE8, true },
+-      { 0x2E4A8A, 0x1C2333, 0x212A3C, 0x2F55B8, 0xFFFFFF, 0x0E1A40 },
+-      { 0x7A3A4A, 0x2A1E22, 0x34252A, 0x7E3A4C, 0xFFFFFF, 0x2A0E16 } },
+-};
+-// Each THEME's hue (Theme.kt's ThemeSpec.hue): the style's blues move to it. POKéDAISY and RAINBOW keep the blues.
+-static const struct { int id; float hue; } THEME_HUES[] = {
+-    { 20, 345 }, { 22, 200 }, { 23, 155 }, { 24, 265 }, { 25, 22 }, { 26, 110 }, { 27, 50 },
+-    { 40, 4 }, { 41, 340 }, { 42, 135 }, { 43, 290 }, { 44, 28 }, { 46, 140 }, { 47, 45 },
+-};
+-
++// The simple look: dark grey windows, orange headers and selections (a John GBA style list). One palette for light and dark
++// mode, so every page - the game list, the tools, the settings, the cheats - wears the same colours.
++#define SIMPLE_PALETTE \
++    { 0xFF9D00, 0xFFFFFF, PD_NO_SHADOW, { { 0xB86E00, 1 }, { 0xFFB84D, 1 } }, \
++      0x303030, { { 0x1E1E1E, 1 }, { 0x4A4A4A, 2 }, { 0x383838, 1 } }, \
++      0x363636, 0x464646, 0xE1E1E1, PD_NO_SHADOW, 0x424242, 0xFF9D00, PD_NO_SHADOW, 0x555555, 0x1E1E1E, \
++      { 0x1E1E1E, 0x5A5A5A, 0x4C4C4C, 0x2A2A2A, 0xFFFFFF, PD_NO_SHADOW, 0x6E6E6E, false }, \
++      { 0x1E1E1E, 0x484848, 0x404040, 0x222222, 0xCFCFCF, PD_NO_SHADOW, 0x585858, false }, \
++      { 0x7A4A00, 0xFF9D00, 0xE58A00, 0xA86500, 0xFFFFFF, PD_NO_SHADOW, 0xFFC066, true }, \
++      { 0x1E1E1E, 0x383838, 0x303030, 0xFF9D00, 0xFFFFFF, PD_NO_SHADOW }, \
++      { 0x1E1E1E, 0x403434, 0x362A2A, 0xB05050, 0xFFFFFF, PD_NO_SHADOW } }
++static const struct retro_palette RETRO[2] = { SIMPLE_PALETTE, SIMPLE_PALETTE };
+ static bool styleOn;
+ const struct pd_style_colors* pd_style;
+ void pd_style_enable(bool on) { styleOn = on; }
+@@ -172,9 +160,8 @@ static struct pd_look styledLook;
+ static struct pd_style_colors styleColors;
+ static void style_build(const struct pd_look* base, int themeId, int dark) {
+     struct retro_palette p = RETRO[dark];
+-    float hue = -1;
+-    for (size_t i = 0; i < sizeof THEME_HUES / sizeof *THEME_HUES; i++)
+-        if (THEME_HUES[i].id == themeId) hue = THEME_HUES[i].hue;
++    float hue = -1; // the simple look keeps its grey and orange under every theme
++    (void) themeId;
+     if (hue >= 0) {
+         uint32_t* cols[] = { &p.titleFill, &p.titleText, &p.titleShadow, &p.title[0].color, &p.title[1].color, &p.listFill,
+                              &p.list[0].color, &p.list[1].color, &p.list[2].color, &p.stripe, &p.selected, &p.label,
+@@ -194,6 +181,14 @@ static void style_build(const struct pd_look* base, int themeId, int dark) {
+     l->listFill = p.listFill, l->rowSelected = p.selected, l->label = p.label, l->labelShadow = p.labelShadow;
+     l->groupTitleFill = p.sectionFill, l->groupTitleText = p.sectionText, l->groupTitleShadow = p.sectionShadow;
+     l->divider = p.separatorDark, l->imageWell = p.well;
++    l->titleFill = p.titleFill, l->titleText = p.titleText, l->titleShadow = p.titleShadow;
++    for (int i = 0; i < 2; i++) l->title[i] = p.title[i];
++    l->titleCount = 2;
++    l->value = 0xFFB84D, l->valueShadow = PD_NO_SHADOW;
++    l->muted = 0x9A9A9A, l->mutedShadow = PD_NO_SHADOW;
++    l->onBackdrop = 0xE1E1E1, l->onBackdropShadow = PD_NO_SHADOW;
++    l->frameDark = 0x1E1E1E, l->frameLight = 0x4A4A4A;
++    l->scrim = 0;
+     l->chip[0] = (struct pd_layer) { p.tab.outline, 1 };
+     l->chipCount = 1;
+     l->tabSelectedFill = p.tabOpen.face, l->tabIdleFill = p.tab.face;
+@@ -404,6 +399,7 @@ void pd_look_apply(const struct pd_game* g, const struct pd_settings* s) {
+         pd_cur = &styledLook;
+         pd_style = &styleColors;
+     }
++    if (pd_style) pd_dark = 1; // the simple look is one dark palette: the pages' dark-mode colours go with it
+     pd_party_cur = e ? e->party[dark] : pd_party_default[dark];
+     pd_bag_cur = e ? e->bag[dark] : pd_bag_default[dark];
+     static const uint32_t FIRERED[3] = { 0x4AADA5, 0x398C8C, 0x216B63 };
+@@ -418,6 +414,10 @@ void pd_look_apply(const struct pd_game* g, const struct pd_settings* s) {
+         if (!(gb)) c = channels(c, theme->wash, multiply, 0);
+         pd_backdrop_colors[i] = channels(c, NIGHT, mix, scrim);
+     }
++    if (pd_style) { // flat dark grey behind the pages, not a game's stripes
++        pd_backdrop_colors[0] = pd_backdrop_colors[1] = 0x262626;
++        pd_backdrop_colors[2] = 0x1E1E1E;
++    }
+ }
+ 
+ int pd_header_box(struct pd_canvas* c, int x, int y, int w, int h) {
+diff --git a/linux/library.c b/linux/library.c
+index a8ad2ca..838e462 100644
+--- a/linux/library.c
++++ b/linux/library.c
+@@ -108,7 +108,7 @@ static char dataDir[PATH_MAX], savesDir[PATH_MAX], stateFile[PATH_MAX], titlesFi
+ static const struct lib_host *host;
+ static struct pd_settings settings;
+ static int page = P_GAMES, focus = F_GAMES, view = V_ALL, sortBy = S_NAME, railCursor, headerCursor;
+-static bool grid = true, quit, menuOpen, closeAsk, importAsk;
++static bool grid = false, quit, menuOpen, closeAsk, importAsk;
+ // A seasonal theme's window opened: its one-time "a limited theme is here" notice (once a season, kept in library.txt).
+ static bool seasonalAsk;
+ static int seasonalTheme;
+@@ -4223,6 +4223,10 @@ static void ring(struct pd_canvas *c, int x, int y, int w, int h) {
+ static uint32_t *pagePx;
+ static int pageW, pageH, pageDark = -1;
+ static void backdrop(struct pd_canvas *c) {
++  if (pd_style) { // the simple look: one flat dark grey
++    pd_fill(c, 0, 0, c->w, c->h, 0x262626);
++    return;
++  }
+   if (!pagePx || pageW != c->w || pageH != c->h || pageDark != pd_dark) {
+     free(pagePx);
+     pagePx = malloc((size_t)c->w * c->h * 4);
+@@ -4285,7 +4289,7 @@ static void draw_rail(struct pd_canvas *c) {
+     ui_art_at(c, art[i], x + (w - 32) / 2, y + 5, 2);
+     const char *name = pd_tr(PAGE_NAMES[i]);
+     int tw = pd_text_width(name);
+-    pd_text(c, x + (w - tw) / 2, y + 36, name, on ? PD_VALUE : PD_LABEL, on ? PD_VALUE_SHADOW : PD_LABEL_SHADOW);
++    pd_text(c, x + (w - tw) / 2, y + 36, name, on ? (pd_style ? 0xFFFFFF : PD_VALUE) : PD_LABEL, on ? PD_VALUE_SHADOW : PD_LABEL_SHADOW);
+     if (focus == F_RAIL && railCursor == i)
+       ring(c, x, y, w, ih);
+     hit_add(x, y, w, ih, LIB_HIT_RAIL, i);
+@@ -4304,13 +4308,15 @@ static void draw_header(struct pd_canvas *c, int x, int w, const char *title, bo
+     f = 2;
+   } else
+     f = pd_title_box(c, x, M, w, HEADER_H, PD_TITLE_FILL);
+-  lib_draw_logo_24(c, x + f + 3, M + (HEADER_H - 24) / 2);
+-  pd_text(c, x + f + 32, pd_text_y(M, HEADER_H), pd_tr(title), PD_HEADER_TEXT, PD_HEADER_SHADOW);
++  const int titleX = pd_style ? x + f + 10 : x + f + 32; // the simple look has no logo
++  if (!pd_style)
++    lib_draw_logo_24(c, x + f + 3, M + (HEADER_H - 24) / 2);
++  pd_text(c, titleX, pd_text_y(M, HEADER_H), pd_tr(title), PD_HEADER_TEXT, PD_HEADER_SHADOW);
+   if (!buttons)
+     return;
+   // SEARCH's field, between the title and the buttons, while it's open or a search is on (the app's header search).
+   if (searchOpen || *query) {
+-    const int fx = x + f + 32 + pd_text_width(pd_tr(title)) + 12, fr = x + w - f - 4 - 3 * 30 - 6;
++    const int fx = titleX + pd_text_width(pd_tr(title)) + 12, fr = x + w - f - 4 - 3 * 30 - 6;
+     if (fr - fx > 60) {
+       int lf = pd_list_box(c, fx, M + f + 2, fr - fx, HEADER_H - 2 * f - 4);
+       int tx = fx + lf + 4, tw = fr - fx - 2 * lf - 8, ty = pd_text_y(M + f + 2, HEADER_H - 2 * f - 4);
+@@ -4368,7 +4374,9 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+     int v = vs[i], pw = pill_width(v);
+     const struct look *k = &LOOKS[v];
+     bool on = v == view;
+-    if (on) {
++    if (pd_style) {
++      pd_round_rect(c, px, y, pw, PILL_H, 5, on ? pd_style->tabOpen.face : pd_style->tab.face);
++    } else if (on) {
+       struct pd_layer edge = {k->shadow, 2};
+       pd_layered_box(c, px, y, pw, PILL_H, 5, &edge, 1, k->back);
+       for (int sy = y + 2; sy < y + PILL_H - 2; sy += 2)
+@@ -4379,7 +4387,8 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+       struct pd_layer edge = {k->back, 3};
+       pd_layered_box(c, px, y, pw, PILL_H, 5, &edge, 1, PD_TITLE_FILL);
+     }
+-    uint32_t text = on ? 0xFFFFFF : pd_dark ? PD_TITLE_TEXT : k->shadow, shadow = on ? k->shadow : PD_TITLE_SHADOW;
++    uint32_t text = pd_style ? (on ? 0xFFFFFF : 0xCFCFCF) : on ? 0xFFFFFF : pd_dark ? PD_TITLE_TEXT : k->shadow,
++             shadow = pd_style ? PD_NO_SHADOW : on ? k->shadow : PD_TITLE_SHADOW;
+     int tx = px + 8, ty = pd_text_y(y, PILL_H);
+     if (v == V_FAV || v == V_RECENT) {
+       mono(c, v == V_FAV ? &PD_ICON_STAR : &PD_ICON_CLOCK, tx, y + (PILL_H - 9) / 2, 1, on ? 0xFFFFFF : k->back);
+@@ -4388,7 +4397,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+     tx += pd_text(c, tx, ty, pd_tr(VIEW_NAMES[v]), text, shadow) + 5;
+     char count[16];
+     snprintf(count, sizeof count, "%d", counts[v]);
+-    pd_text(c, tx, ty, count, pd_mix(text, on ? k->back : PD_TITLE_FILL, 77), PD_NO_SHADOW);
++    pd_text(c, tx, ty, count, pd_style ? (on ? 0xFFE0B0 : 0x9A9A9A) : pd_mix(text, on ? k->back : PD_TITLE_FILL, 77), PD_NO_SHADOW);
+     if (focus == F_PILLS && on)
+       ring(c, px, y, pw, PILL_H);
+     hit_add_clipped(px, y, pw, PILL_H, x, y - 2, w, PILL_H + 4, LIB_HIT_PILL, v);
+@@ -4496,6 +4505,34 @@ static void title_line(struct pd_canvas *c, const struct game *g, int x, int y,
+     mono(c, &SAVE_ICON, ix + 2, y + 4, 1, PD_LABEL);
+ }
+ 
++/* The simple list's picture: a 3:2 well (the game's screen, as cover_save in main.c keeps it), else its kind's art. */
++static void cover_rect(struct pd_canvas *c, const struct game *g, int x, int y, int w, int h, int clipY, int clipH) {
++  pd_fill(c, x, y, w, h, 0x1E1E1E);
++  if (SDL_AtomicGet((SDL_atomic_t *)&g->coverState) == CS_READY && spotCount < 64) {
++    SDL_MemoryBarrierAcquire();
++    spots[spotCount++] = (struct lib_cover){x + 1, y + 1, w - 2, h - 2, contentX, clipY, contentW, clipH,
++                                            (int)(g - games), g->serial, g->coverPx, COVER};
++    return;
++  }
++  int y0 = y + 1 > clipY ? y + 1 : clipY, y1 = y + h - 1 < clipY + clipH ? y + h - 1 : clipY + clipH;
++  if (y1 <= y0)
++    return;
++  pd_clip(c, x + 1, y0, w - 2, y1 - y0);
++  category_art(c, g, x + 1 + (w - h) / 2, y + 1, h - 2);
++  pd_clip(c, contentX - 4, clipY, contentW + 8, clipH);
++}
++
++/* "11 Dec 2026" from the list's YYYYMMDDhhmmss. */
++static void played_text(unsigned long long played, char *out, int len) {
++  static const char *const MONTHS[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
++  int month = (int)(played / 100000000ULL % 100);
++  if (!played || month < 1 || month > 12) {
++    snprintf(out, (size_t)len, "%s", pd_tr("Not played"));
++    return;
++  }
++  snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
++}
++
+ static void draw_games(struct pd_canvas *c) {
+   if (!shownCount) {
+     int f = pd_list_box(c, contentX, contentY, contentW, 44);
+@@ -4528,6 +4565,43 @@ static void draw_games(struct pd_canvas *c) {
+         ring(c, x, y, tw, th);
+       hit_add_clipped(x, y, tw, th, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
+     }
++  } else if (pd_style) {
++    /* The simple list (John GBA's): full-width flat rows, the picture, the name, when it was last played, its kind and size. */
++    columns = 1;
++    const int rh = 68;
++    if (selected * rh < scroll)
++      scroll = selected * rh;
++    if (selected * rh + rh > scroll + contentH)
++      scroll = selected * rh + rh - contentH;
++    for (int i = 0; i < shownCount; i++) {
++      int y = contentY + i * rh - scroll;
++      if (y + rh < contentY || y > contentY + contentH)
++        continue;
++      const struct game *g = &games[shown[i]];
++      bool cur = i == selected && focus == F_GAMES;
++      pd_fill(c, contentX, y, contentW, rh, cur ? PD_ROW_SELECTED : PD_LIST_FILL);
++      pd_fill(c, contentX, y + rh - 1, contentW, 1, PD_DIVIDER);
++      if (cur)
++        pd_fill(c, contentX, y, 3, rh - 1, pd_style->sectionText);
++      const int ph = rh - 12, pw = ph * 3 / 2;
++      cover_rect(c, g, contentX + 10, y + 6, pw, ph, contentY, contentH);
++      const int tx = contentX + 10 + pw + 12, tw = contentW - (tx - contentX) - 8;
++      title_line(c, g, tx, y + 6, tw);
++      char when[40], info[80];
++      played_text(g->played, when, sizeof when);
++      pd_text_fit(c, tx, y + 26, tw, when, PD_MUTED, PD_MUTED_SHADOW);
++      int v = g->console == C_GB ? V_GB
++              : g->console == C_GBC ? V_GBC
++              : g->console == C_GBA ? V_GBA
++              : g->console == C_GC ? V_GC
++                                   : V_DS;
++      if (g->size > 0)
++        snprintf(info, sizeof info, "%s%s  %.2f MB", pd_tr(VIEW_NAMES[v]), g->hack ? " HACK" : "", g->size / 1048576.0);
++      else
++        snprintf(info, sizeof info, "%s%s", pd_tr(VIEW_NAMES[v]), g->hack ? " HACK" : "");
++      pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
++      hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
++    }
+   } else {
+     columns = 1;
+     int rh = 46, rowH = rh + 6;
+diff --git a/linux/main.c b/linux/main.c
+index 9433535..8964dca 100644
+--- a/linux/main.c
++++ b/linux/main.c
+@@ -333,31 +333,33 @@ static const char *const ctlIds[CTL_COUNT] = {"a", "b", "x", "y", "l1", "r1", "s
  static const char *const ctlLabels[CTL_COUNT] = {"A", "B", "X", "Y", "L1", "R1", "START", "SELECT",
                                                   "UP", "DOWN", "LEFT", "RIGHT", "MENU", "L3", "R3"};
  static const int ctlTargets[CTL_COUNT] = {A, B, X, Y, L, R, START, SELECT, UP, DOWN, LEFT, RIGHT, MENU, L3, R3};
@@ -128,7 +384,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    return -1;
  }
  static const char *ctl_input_id_name(int input) {
-@@ -374,6 +376,18 @@
+@@ -374,6 +376,18 @@ static const char *ctl_input_name(int input) {
      return "RIGHT STICK LEFT";
    case CTL_RS_RIGHT:
      return "RIGHT STICK RIGHT";
@@ -147,7 +403,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    default:
      break;
    }
-@@ -415,9 +429,21 @@
+@@ -415,9 +429,21 @@ static int ctl_key_for_input(int input) {
      return P1 + input - SDL_CONTROLLER_BUTTON_PADDLE1;
    return -1;
  }
@@ -170,7 +426,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      ctlPtrs[i] = ctlRows[i];
    }
  }
-@@ -448,6 +474,34 @@
+@@ -448,6 +474,34 @@ static void rstick(int dir, bool on) {
      rsKey[dir] = -1;
    }
  }
@@ -205,7 +461,7 @@ diff -ruN a/linux/main.c b/linux/main.c
  static int joy(int n) {
    static const int map[] = {B, A, Y, X, L, R, SELECT, START, MENU, -1, L2, R2};
    return n >= 0 && n < 12 ? map[n] : -1;
-@@ -725,7 +779,7 @@
+@@ -725,7 +779,7 @@ static void events(void) {
      }
      // F11 / Alt+Enter (or the FULLSCREEN row's key): the window's, never the game's. While the KEYBOARD page waits for a
      // key, or a text prompt has the keyboard, it is that key instead.
@@ -214,7 +470,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        continue;
      if (libraryText && !promptOpen) {
        if (e.type == SDL_TEXTINPUT) {
-@@ -746,7 +800,7 @@
+@@ -746,7 +800,7 @@ static void events(void) {
          continue;
        }
      }
@@ -223,7 +479,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        lastKey = (int)e.key.keysym.sym; // the KEYBOARD page's / prompt's next key
      if (e.type == SDL_TEXTINPUT && promptOpen) {
  #ifdef PD_RETROACHIEVEMENTS
-@@ -759,6 +813,7 @@
+@@ -759,6 +813,7 @@ static void events(void) {
                 library_search_shortcut((int)e.key.keysym.sym)) {
        // / opened the game list's SEARCH: the list sees no key for it
      } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat && kbCapture < 0 &&
@@ -231,7 +487,7 @@ diff -ruN a/linux/main.c b/linux/main.c
                 !(promptOpen && e.type == SDL_KEYDOWN))
        // The game sees nothing while a key is being bound, nor a typed letter while a text prompt has it ('x' / 'z' are
        // B / A on a keyboard: typing them cancelled or submitted the RetroAchievements prompt).
-@@ -776,17 +831,21 @@
+@@ -776,17 +831,21 @@ static void events(void) {
          key(ctl_key_for_input(e.cbutton.button), e.type == SDL_CONTROLLERBUTTONDOWN);
      }
      if (e.type == SDL_CONTROLLERAXISMOTION) {
@@ -259,7 +515,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        }
        if (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) {
          rstick(0, e.caxis.value < -16000);
-@@ -1896,6 +1955,7 @@
+@@ -1896,6 +1955,7 @@ static struct {
    bool (*load_game)(const struct retro_game_info *);
    void (*unload_game)(void);
    void (*run)(void);
@@ -267,7 +523,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    size_t (*serialize_size)(void);
    bool (*serialize)(void *, size_t);
    bool (*unserialize)(const void *, size_t);
-@@ -1968,6 +2028,7 @@
+@@ -1968,6 +2028,7 @@ static bool core_open(const char *path) {
    SYM(load_game, "retro_load_game")
    SYM(unload_game, "retro_unload_game")
    SYM(run, "retro_run")
@@ -275,7 +531,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    SYM(serialize_size, "retro_serialize_size")
    SYM(serialize, "retro_serialize")
    SYM(unserialize, "retro_unserialize")
-@@ -3267,6 +3328,18 @@
+@@ -3267,6 +3328,18 @@ static void render_lcd(void) {
      SDL_RenderCopy(renderer, lcdTexture, NULL, NULL);
  }
  static double presentMs;
@@ -294,7 +550,7 @@ diff -ruN a/linux/main.c b/linux/main.c
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3278,7 +3351,12 @@
+@@ -3278,7 +3351,12 @@ static void present_game(const struct pd_menu *menu) {
    }
    // The bar owns the top strip while it is on: the game starts below it, so the game's own map-name banner or menu is
    // never under the bar. The core's canvas is untouched; when the frame still fits the remaining screen it keeps its size.
@@ -308,7 +564,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    // SHADERS (the DS core's page): the game's picture through FILTER / GRID / GBA COLORS / UNLIT SCREEN, drawn at the
    // window's own pixels so a grid line is a screen pixel. The HUD and the touch panel go over it unfiltered, as the
    // app's game view keeps its buttons crisp.
-@@ -3438,6 +3516,8 @@
+@@ -3438,6 +3516,8 @@ static void present_game(const struct pd_menu *menu) {
        companion_close_key(ow, dst, k);
      }
    }
@@ -317,7 +573,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    bool any = false;
    overlay_begin();
  #ifdef POCKET_PC_GAMES
-@@ -3459,6 +3539,13 @@
+@@ -3459,6 +3539,13 @@ static void present_game(const struct pd_menu *menu) {
      any = true;
    }
    any |= overlay_notice();
@@ -331,7 +587,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    if (any)
      overlay_draw(false);
    uint64_t t = SDL_GetPerformanceCounter();
-@@ -3942,6 +4029,8 @@
+@@ -3942,6 +4029,8 @@ static void perf_frame(uint64_t start, double hz) {
  static void panel_follow(void) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
@@ -340,15 +596,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    char v[32];
    const char *fixed = panel_preset(hostSet.panel); // the PANEL preset: the screen the core lays out for
    if (fixed)
-@@ -4298,10 +4387,15 @@
-   return pd_settings_load(&set, ini) && set.cheats;
- }
- #endif
-+#if defined(_WIN32) && !defined(PD_UWP)
-+#define PD_SIMPLE_LIST 1
-+#include "simple_list.h"
-+#endif
- // The host menu's rows, top to bottom (fast-forward is the FAST FORWARD hotkey's, held).
+@@ -4302,6 +4391,7 @@ static bool cheats_loaded_now(bool gcCode) {
  enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE, M_REWIND, M_FFSPEED,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
@@ -356,7 +604,7 @@ diff -ruN a/linux/main.c b/linux/main.c
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4311,6 +4405,8 @@
+@@ -4311,6 +4401,8 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
                                  M_WEB, M_QUIT};
  static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
                                   M_QUIT};
@@ -365,7 +613,50 @@ diff -ruN a/linux/main.c b/linux/main.c
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
  // notices, never the game's: the core has its own tips on Android.
  static const char *const hostTips[] = {
-@@ -4789,7 +4885,9 @@
+@@ -4383,6 +4475,42 @@ static int cloud_ask(struct pd_menu *q) {
+   }
+ }
+ #endif
++/* The library's picture of a game: what the game shows now, squeezed into a square PNG (the list draws it 3:2 again).
++ * DATA/covers/<game file without its extension>.png is where the library looks for it. */
++static void cover_save(const char *rom) {
++  int ow = 0, oh = 0;
++  SDL_GetRendererOutputSize(renderer, &ow, &oh);
++  SDL_Rect from = frameRect;
++  if (from.x < 0)
++    from.w += from.x, from.x = 0;
++  if (from.y < 0)
++    from.h += from.y, from.y = 0;
++  if (from.x + from.w > ow)
++    from.w = ow - from.x;
++  if (from.y + from.h > oh)
++    from.h = oh - from.y;
++  if (from.w < 16 || from.h < 16 || !rom)
++    return;
++  enum { S = 240 };
++  uint32_t *full = malloc((size_t)from.w * from.h * 4), *fine = malloc((size_t)S * S * 4);
++  if (full && fine && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
++    for (int y = 0; y < S; y++)
++      for (int x = 0; x < S; x++)
++        fine[y * S + x] = full[(y * from.h / S) * from.w + x * from.w / S] & 0xFFFFFF;
++    const char *file = strrchr(rom, '/') ? strrchr(rom, '/') + 1 : rom;
++    const char *back = strrchr(file, '\\');
++    if (back)
++      file = back + 1;
++    const char *dot = strrchr(file, '.');
++    char covers[PATH_MAX + 16], path[PATH_MAX * 2 + 32];
++    snprintf(covers, sizeof covers, "%s/covers", root);
++    pd_mkdir(covers);
++    snprintf(path, sizeof path, "%s/%.*s.png", covers, (int)(dot ? dot - file : (long)strlen(file)), file);
++    pd_png_write(path, S, S, fine);
++  }
++  free(full);
++  free(fine);
++}
+ static void run_game(const char *path, int maxFrames, const char *shot, bool fromList) {
+   wideOffRom = path && strstr(path, "hns-legends") != NULL;
+   const char *romPath = path;
+@@ -4789,7 +4917,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    // LOAD STATE and QUIT ask first, CANCEL on top (as the hosts before this one): a stray A never loses the game's progress.
    struct pd_menu confirmMenu;
    static const char *confirmRows[2];
@@ -376,7 +667,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    int frames = 0;
    uint64_t due = SDL_GetPerformanceCounter(), lastStart = 0, lastFrame = due;
    ffQuick = false; // a new game starts at normal speed
-@@ -4819,14 +4917,34 @@
+@@ -4819,14 +4949,34 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -415,7 +706,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      snprintf(rows[M_REWIND], 40, "%s  %s", pd_tr("REWIND"), pd_tr(hostSet.rewind ? "ON" : "OFF"));
      snprintf(rows[M_VOLUME], 40, "%s  %d%%", pd_tr("GAME VOLUME"), hostSet.volume);
      snprintf(rows[M_MUTE], 40, "%s  %s", pd_tr("MUTE GAME"), pd_tr(hostSet.muted ? "ON" : "OFF"));
-@@ -4836,18 +4954,20 @@
+@@ -4836,18 +4986,20 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      snprintf(rows[M_DSCORE], 40, "%s  %s", pd_tr("DS CORE"), hostSet.dsMelon ? "MELONDS" : "DSPERATE");
      snprintf(rows[M_HOTKEYS], 40, "HOTKEYS");
      snprintf(rows[M_KEYBOARD], 40, "KEYBOARD");
@@ -441,7 +732,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      for (int i = 0; i < menuBaseN; i++)
        if ((menuBase[i] != M_DOLPHIN || coreIsDolphin) && (menuBase[i] != M_DSCORE || dsChoice)
  #ifdef PD_SWITCH // offline, and always the whole screen (docs/plans/switch-port.md)
-@@ -4870,6 +4990,7 @@
+@@ -4870,6 +5022,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        kbPtrs[i] = kbRows[i];
      }
      kb_menu_build();
@@ -449,7 +740,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      menuConsumed &= held;
      if (inputReset || menuKey || menuChordDown) {
        quickOpen = false;
-@@ -4881,6 +5002,7 @@
+@@ -4881,6 +5034,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
      if (menuKey) {
        menuOpen = !menuOpen;
@@ -457,7 +748,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        hkPage = false, kbPage = false, ctPage = false, dsPage = false, frontPage = false;
        confirming = 0;
        capturing = -1;
-@@ -4898,7 +5020,10 @@
+@@ -4898,7 +5052,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        if (menuOpen) {
@@ -469,7 +760,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          menu.overlay = true;
        }
      }
-@@ -5062,6 +5187,9 @@
+@@ -5062,6 +5219,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          if (confirmMenu.selected == 1 && confirming == M_LOAD) {
            notice(state_file(ss, false) ? "State loaded" : "State load failed");
            menuOpen = false;
@@ -479,7 +770,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          } else if (confirmMenu.selected == 1 && confirming == M_QUIT) {
            leave = true;
          }
-@@ -5131,8 +5259,21 @@
+@@ -5131,8 +5291,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          notice("Press a key. Esc: cancel   Backspace: off");
        }
      } else if (menuOpen && ctlCapture >= 0) {
@@ -503,7 +794,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          ctlCancel = 0;
          ctlCapture = -1;
          ctlMenu.title = "CONTROLLER";
-@@ -5162,8 +5303,9 @@
+@@ -5162,8 +5335,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          ctlCancel = 0;
          lastCtl = -1;
          held = pressed = 0; // the button it took to get here doesn't assign itself
@@ -515,7 +806,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        }
      } else if (menuOpen && dsPage) {
        if (down(UP))
-@@ -5294,13 +5436,37 @@
+@@ -5294,13 +5468,37 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          menuOpen = false;
        if (menuClicked >= 0)
          menu.selected = menuClicked;
@@ -557,7 +848,7 @@ diff -ruN a/linux/main.c b/linux/main.c
            menuOpen = false;
            break;
          case M_SAVE:
-@@ -5659,7 +5825,22 @@
+@@ -5659,7 +5857,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      if (pcGame)
        pc_test_cheat(frames);
  #endif
@@ -569,18 +860,13 @@ diff -ruN a/linux/main.c b/linux/main.c
 +      notice(capture(picture) ? "Screenshot saved" : "Screenshot failed");
 +      shotWanted = barHidden = false;
 +    }
-+#ifdef PD_SIMPLE_LIST
-+    // The list's picture of this game: a few seconds in, then every 10 s or so.
-+    if (!maxFrames && frames % 600 == 300) {
-+      char covers[PATH_MAX + 16];
-+      snprintf(covers, sizeof covers, "%s/covers", exeDir);
-+      sl_cover_save(renderer, frameRect, covers, romPath);
-+    }
-+#endif
++    // The list's picture of this game: its screen a few seconds in, then every 10 s or so (DATA/covers, the library's own).
++    if (!maxFrames && frames % 600 == 300)
++      cover_save(romPath);
      char testShot[PATH_MAX + 128];
      if (pd_test_run_shot(frames, testShot, sizeof testShot) && !capture(testShot))
        fprintf(stderr, "test run: no picture at frame %d\n", frames);
-@@ -6561,6 +6742,11 @@
+@@ -6561,6 +6769,11 @@ int main(int argc, char **argv) {
      volatile int *nowhere = NULL;
      *nowhere = 1;
    }
@@ -592,39 +878,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
    static char testGame[PATH_MAX];
    if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
-@@ -6710,6 +6896,31 @@
-       pd_switch_relaunch(NULL); // QUIT TO GAME LIST: the list again, in a fresh start
- #endif
-   } else {
-+#ifdef PD_SIMPLE_LIST
-+    // The simple list: EXIT in a game comes back here. "Full library" in its menu opens PokeDaisy's own game library
-+    // (search, cheats, RetroAchievements, cloud, folders, settings), which this program keeps whole.
-+    bool fullLibrary = false;
-+    {
-+      char covers[PATH_MAX + 16];
-+      snprintf(covers, sizeof covers, "%s/covers", exeDir);
-+      while (running && !fullLibrary) {
-+        const char *pick = simple_list_run(window, renderer, romsDir, covers);
-+        if (simple_list_full()) {
-+          fullLibrary = true;
-+          break;
-+        }
-+        if (!pick)
-+          break;
-+        for (int i = 0; i < SDL_NumJoysticks() && !controller; i++)
-+          if (SDL_IsGameController(i))
-+            controller_added(i);
-+        held = pressed = 0;
-+        menuMouseDown = menuMouseUp = pointerHeld = false;
-+        run_game(pick, 0, NULL, false);
-+      }
-+    }
-+    if (fullLibrary) {
-+#endif
-     /* DATA/roms, then the folders POCKET_ROM_DIRS names (colon-separated on Linux: the PortMaster launcher passes
-      * the firmware's own gba / gb / gbc / nds folders; a Windows drive letter owns the colon, so there a semicolon
-      * separates them), by file name. Those hold every other game too, so only their Pokemon games are listed
-@@ -6830,6 +7041,8 @@
+@@ -6830,6 +7043,8 @@ int main(int argc, char **argv) {
          int px = 0, py = 0;
          bool onPage = libraryClick && key_page_pointer(&px, &py);
          if (ctlCapture >= 0) {
@@ -633,19 +887,11 @@ diff -ruN a/linux/main.c b/linux/main.c
            if (ctlCancel) {
              ctlCancel = 0;
              ctlCapture = -1;
-@@ -7039,6 +7252,9 @@
-     }
-     library_close();
-     library_textures_free();
-+#ifdef PD_SIMPLE_LIST
-+    }
-+#endif
-   }
- #ifdef PD_SWITCH
-   pd_switch_exit_watch(true); // every save is on the card: from here the closing down is watched
-diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
---- a/linux/simple_bar.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_bar.h	2026-12-11 15:21:18.347897732 +0530
+diff --git a/linux/simple_bar.h b/linux/simple_bar.h
+new file mode 100644
+index 0000000..9309685
+--- /dev/null
++++ b/linux/simple_bar.h
 @@ -0,0 +1,61 @@
 +/* The simple top bar: SAVE, LOAD on the left, FAST FORWARD and MENU on the right. Drawn with lines, in window pixels. */
 +#ifndef PD_SIMPLE_BAR_H
@@ -707,448 +953,4 @@ diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
 +  }
 +  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
 +}
-+#endif
-diff -ruN a/linux/simple_list.c b/linux/simple_list.c
---- a/linux/simple_list.c	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_list.c	2026-12-11 15:21:18.347912242 +0530
-@@ -0,0 +1,427 @@
-+/* The simple game list (Windows): a coloured header with icons over dark rows (picture, name, last played, size).
-+ * Drawn with GDI so the text is Windows' own font, then shown through SDL. Its own file: windows.h stays out of main.c. */
-+#include <stdbool.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <SDL.h>
-+#include <windows.h>
-+#include <commdlg.h>
-+#include <shellapi.h>
-+#include "simple_list.h"
-+
-+#define SL_ACCENT RGB(255, 157, 0) /* orange: change this line to recolour the header */
-+#define SL_BACK RGB(48, 48, 48)
-+#define SL_LINE RGB(74, 74, 74)
-+#define SL_TEXT RGB(225, 225, 225)
-+#define SL_DIM RGB(150, 150, 150)
-+#define SL_MAX 512
-+
-+typedef struct {
-+  char name[MAX_PATH];
-+  unsigned long long size, played;
-+} sl_game;
-+static sl_game slGames[SL_MAX];
-+static int slCount;
-+static char slPicked[MAX_PATH * 3];
-+static bool slByRecent = true;
-+
-+static unsigned long long sl_time(FILETIME t) { return ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime; }
-+static void sl_cover_path(char *out, size_t cap, const char *covers, const char *rom) {
-+  const char *a = strrchr(rom, '/'), *b = strrchr(rom, '\\');
-+  if (b > a)
-+    a = b;
-+  snprintf(out, cap, "%s/%s.bmp", covers, a ? a + 1 : rom);
-+}
-+/* The picture of the game as it is on screen, kept for the list. */
-+void sl_cover_save(SDL_Renderer *r, SDL_Rect from, const char *covers, const char *rom) {
-+  int ow = 0, oh = 0;
-+  SDL_GetRendererOutputSize(r, &ow, &oh);
-+  if (from.x < 0) from.w += from.x, from.x = 0;
-+  if (from.y < 0) from.h += from.y, from.y = 0;
-+  if (from.x + from.w > ow) from.w = ow - from.x;
-+  if (from.y + from.h > oh) from.h = oh - from.y;
-+  if (from.w < 16 || from.h < 16)
-+    return;
-+  Uint32 *full = (Uint32 *)malloc((size_t)from.w * from.h * 4);
-+  static Uint32 fine[240 * 160];
-+  if (full && SDL_RenderReadPixels(r, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
-+    for (int y = 0; y < 160; y++)
-+      for (int x = 0; x < 240; x++)
-+        fine[y * 240 + x] = full[(y * from.h / 160) * from.w + x * from.w / 240] | 0xFF000000u;
-+    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(fine, 240, 160, 32, 240 * 4, SDL_PIXELFORMAT_ARGB8888);
-+    if (s) {
-+      char path[MAX_PATH * 3];
-+      CreateDirectoryA(covers, NULL);
-+      sl_cover_path(path, sizeof path, covers, rom);
-+      SDL_SaveBMP(s, path);
-+      SDL_FreeSurface(s);
-+    }
-+  }
-+  free(full);
-+}
-+static int sl_compare(const void *a, const void *b) {
-+  const sl_game *x = (const sl_game *)a, *y = (const sl_game *)b;
-+  if (slByRecent && x->played != y->played)
-+    return x->played < y->played ? 1 : -1;
-+  return _stricmp(x->name, y->name);
-+}
-+static void sl_scan(const char *dir, const char *covers) {
-+  char pattern[MAX_PATH * 3];
-+  WIN32_FIND_DATAA f;
-+  slCount = 0;
-+  snprintf(pattern, sizeof pattern, "%s/*.gba", dir);
-+  HANDLE h = FindFirstFileA(pattern, &f);
-+  if (h == INVALID_HANDLE_VALUE)
-+    return;
-+  do {
-+    sl_game *g = &slGames[slCount++];
-+    char cover[MAX_PATH * 3];
-+    WIN32_FILE_ATTRIBUTE_DATA info;
-+    snprintf(g->name, sizeof g->name, "%s", f.cFileName);
-+    g->size = ((unsigned long long)f.nFileSizeHigh << 32) | f.nFileSizeLow;
-+    sl_cover_path(cover, sizeof cover, covers, g->name);
-+    g->played = GetFileAttributesExA(cover, GetFileExInfoStandard, &info) ? sl_time(info.ftLastWriteTime) : 0;
-+  } while (slCount < SL_MAX && FindNextFileA(h, &f));
-+  FindClose(h);
-+  qsort(slGames, slCount, sizeof slGames[0], sl_compare);
-+}
-+static bool sl_matches(const char *name, const char *want) {
-+  const size_t n = strlen(want);
-+  if (!n)
-+    return true;
-+  for (; *name; name++)
-+    if (!_strnicmp(name, want, n))
-+      return true;
-+  return false;
-+}
-+static void sl_add(const char *dir) {
-+  char file[MAX_PATH] = "", to[MAX_PATH * 3];
-+  OPENFILENAMEA o;
-+  memset(&o, 0, sizeof o);
-+  o.lStructSize = sizeof o;
-+  o.lpstrFilter = "GBA games (*.gba)\0*.gba\0";
-+  o.lpstrFile = file;
-+  o.nMaxFile = sizeof file;
-+  o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-+  if (!GetOpenFileNameA(&o))
-+    return;
-+  const char *base = strrchr(file, '\\');
-+  snprintf(to, sizeof to, "%s/%s", dir, base ? base + 1 : file);
-+  CopyFileA(file, to, TRUE); /* never over a game already there */
-+}
-+static void sl_open_folder(const char *dir) {
-+  char full[MAX_PATH * 3];
-+  snprintf(full, sizeof full, "%s", dir);
-+  for (char *c = full; *c; c++)
-+    if (*c == '/')
-+      *c = '\\';
-+  ShellExecuteA(NULL, "open", full, NULL, NULL, SW_SHOWNORMAL);
-+}
-+static void sl_box(HDC dc, int x, int y, int w, int h, COLORREF c) {
-+  RECT r = {x, y, x + w, y + h};
-+  HBRUSH b = CreateSolidBrush(c);
-+  FillRect(dc, &r, b);
-+  DeleteObject(b);
-+}
-+static void sl_label(HDC dc, HFONT font, int x, int y, int w, int h, const char *text, COLORREF c) {
-+  RECT r = {x, y, x + w, y + h};
-+  SelectObject(dc, font);
-+  SetTextColor(dc, c);
-+  DrawTextA(dc, text, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-+}
-+static void sl_line(HDC dc, int x1, int y1, int x2, int y2) {
-+  MoveToEx(dc, x1, y1, NULL);
-+  LineTo(dc, x2, y2);
-+}
-+/* Header icons: 0 menu, 1 search, 2 folder, 3 add a game, 4 more. s is half an icon. */
-+static void sl_icon(HDC dc, int icon, int x, int y, int s) {
-+  HPEN pen = CreatePen(PS_SOLID, s / 4 < 2 ? 2 : s / 4, RGB(255, 255, 255));
-+  HGDIOBJ oldPen = SelectObject(dc, pen), oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-+  if (icon == 0) {
-+    for (int k = -1; k <= 1; k++)
-+      sl_line(dc, x - s, y + k * s * 2 / 3, x + s, y + k * s * 2 / 3);
-+  } else if (icon == 1) {
-+    Ellipse(dc, x - s, y - s, x + s / 2, y + s / 2);
-+    sl_line(dc, x + s / 3, y + s / 3, x + s, y + s);
-+  } else if (icon == 2) {
-+    POINT p[7] = {{x - s, y - s * 3 / 4}, {x - s / 4, y - s * 3 / 4}, {x, y - s / 3}, {x + s, y - s / 3},
-+                  {x + s, y + s * 3 / 4}, {x - s, y + s * 3 / 4}, {x - s, y - s * 3 / 4}};
-+    Polyline(dc, p, 7);
-+  } else if (icon == 3) {
-+    POINT p[6] = {{x - s * 3 / 4, y - s}, {x + s / 4, y - s}, {x + s * 3 / 4, y - s / 2},
-+                  {x + s * 3 / 4, y + s}, {x - s * 3 / 4, y + s}, {x - s * 3 / 4, y - s}};
-+    Polyline(dc, p, 6);
-+    sl_line(dc, x - s / 3, y + s / 5, x + s / 3 + 1, y + s / 5);
-+    sl_line(dc, x, y - s / 6, x, y + s * 3 / 5);
-+  } else {
-+    SelectObject(dc, GetStockObject(WHITE_BRUSH));
-+    for (int k = -1; k <= 1; k++)
-+      Ellipse(dc, x - s / 5, y + k * s * 3 / 4 - s / 5, x + s / 5 + 1, y + k * s * 3 / 4 + s / 5 + 1);
-+  }
-+  SelectObject(dc, oldBrush);
-+  SelectObject(dc, oldPen);
-+  DeleteObject(pen);
-+}
-+static void sl_picture(HDC dc, const char *path, int x, int y, int w, int h) {
-+  sl_box(dc, x, y, w, h, RGB(0, 0, 0));
-+  SDL_Surface *raw = SDL_LoadBMP(path);
-+  if (!raw)
-+    return;
-+  SDL_Surface *s = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
-+  SDL_FreeSurface(raw);
-+  if (!s)
-+    return;
-+  BITMAPINFO info;
-+  memset(&info, 0, sizeof info);
-+  info.bmiHeader.biSize = sizeof info.bmiHeader;
-+  info.bmiHeader.biWidth = s->w;
-+  info.bmiHeader.biHeight = -s->h;
-+  info.bmiHeader.biPlanes = 1;
-+  info.bmiHeader.biBitCount = 32;
-+  SetStretchBltMode(dc, COLORONCOLOR);
-+  StretchDIBits(dc, x, y, w, h, 0, 0, s->w, s->h, s->pixels, &info, DIB_RGB_COLORS, SRCCOPY);
-+  SDL_FreeSurface(s);
-+}
-+
-+/* Shows the list until a game is picked (its path) or the window is closed / Exit chosen (NULL). */
-+static bool slFull;
-+bool simple_list_full(void) {
-+  const bool f = slFull;
-+  slFull = false;
-+  return f;
-+}
-+
-+const char *simple_list_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, const char *covers) {
-+  static const char *const popup[5] = {"Sort: recent / name", "Fullscreen on / off", "Open games folder",
-+                                       "Full library (cheats, more)", "Exit"};
-+  char search[64] = "";
-+  bool searching = false, menu = false, dirty = true, done = false;
-+  const char *result = NULL;
-+  int scroll = 0, selected = 0, shown[SL_MAX], count = 0, W_ = 0, H_ = 0;
-+  HDC dc = CreateCompatibleDC(NULL);
-+  HBITMAP bitmap = NULL;
-+  void *bits = NULL;
-+  SDL_Texture *texture = NULL;
-+  HFONT big = NULL, fine = NULL;
-+  SDL_ShowCursor(SDL_ENABLE);
-+  SDL_StopTextInput();
-+  sl_scan(dir, covers);
-+  while (!done) {
-+    int ow = 0, oh = 0, ww = 0, wh = 0;
-+    SDL_GetRendererOutputSize(ren, &ow, &oh);
-+    SDL_GetWindowSize(win, &ww, &wh);
-+    if (ow < 1 || oh < 1 || ww < 1 || wh < 1) {
-+      SDL_Event wait;
-+      if (SDL_WaitEventTimeout(&wait, 50) && wait.type == SDL_QUIT)
-+        break;
-+      continue;
-+    }
-+    double u = oh / 800.0;
-+    u = u < 0.7 ? 0.7 : u > 2.0 ? 2.0 : u;
-+    const int head = (int)(72 * u), row = (int)(104 * u), pad = (int)(8 * u);
-+    const int iconX[5] = {head / 2, ow - head * 7 / 2, ow - head * 5 / 2, ow - head * 3 / 2, ow - head / 2};
-+    const int popW = (int)(280 * u), popRow = (int)(56 * u), popX = ow - popW - pad;
-+    if (ow != W_ || oh != H_) {
-+      W_ = ow, H_ = oh;
-+      BITMAPINFO info;
-+      memset(&info, 0, sizeof info);
-+      info.bmiHeader.biSize = sizeof info.bmiHeader;
-+      info.bmiHeader.biWidth = ow;
-+      info.bmiHeader.biHeight = -oh;
-+      info.bmiHeader.biPlanes = 1;
-+      info.bmiHeader.biBitCount = 32;
-+      HBITMAP next = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, NULL, 0);
-+      if (!next)
-+        break;
-+      SelectObject(dc, next);
-+      if (bitmap)
-+        DeleteObject(bitmap);
-+      bitmap = next;
-+      if (texture)
-+        SDL_DestroyTexture(texture);
-+      texture = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, ow, oh);
-+      SelectObject(dc, GetStockObject(SYSTEM_FONT));
-+      if (big)
-+        DeleteObject(big), DeleteObject(fine);
-+      big = CreateFontA(-(int)(26 * u), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
-+                        "Segoe UI");
-+      fine = CreateFontA(-(int)(20 * u), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
-+                          "Segoe UI");
-+      SetBkMode(dc, TRANSPARENT);
-+      dirty = true;
-+    }
-+    count = 0;
-+    for (int i = 0; i < slCount; i++)
-+      if (sl_matches(slGames[i].name, search))
-+        shown[count++] = i;
-+    if (selected >= count)
-+      selected = count - 1;
-+    if (selected < 0)
-+      selected = 0;
-+
-+    SDL_Event e;
-+    while (!done && SDL_PollEvent(&e)) {
-+      int pick = -1, move = 0;
-+      dirty = true;
-+      if (e.type == SDL_QUIT) {
-+        done = true;
-+      } else if (e.type == SDL_MOUSEWHEEL) {
-+        scroll -= e.wheel.y * row / 2;
-+      } else if (e.type == SDL_TEXTINPUT && searching) {
-+        if (strlen(search) + strlen(e.text.text) < sizeof search)
-+          strcat(search, e.text.text), scroll = selected = 0;
-+      } else if (e.type == SDL_KEYDOWN) {
-+        const SDL_Keycode k = e.key.keysym.sym;
-+        if (k == SDLK_ESCAPE) {
-+          menu = searching = false;
-+          search[0] = 0;
-+          SDL_StopTextInput();
-+        } else if (k == SDLK_BACKSPACE && search[0]) {
-+          search[strlen(search) - 1] = 0;
-+        } else if (k == SDLK_UP) {
-+          move = -1;
-+        } else if (k == SDLK_DOWN) {
-+          move = 1;
-+        } else if (k == SDLK_RETURN && count) {
-+          pick = selected;
-+        } else if (k == SDLK_F2) {
-+          slFull = true, done = true;
-+        } else if (k == SDLK_F11) {
-+          SDL_SetWindowFullscreen(win, SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-+        }
-+      } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
-+        if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP)
-+          move = -1;
-+        else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-+          move = 1;
-+        else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_Y)
-+          slFull = true, done = true;
-+        else if ((e.cbutton.button == SDL_CONTROLLER_BUTTON_A || e.cbutton.button == SDL_CONTROLLER_BUTTON_B) && count)
-+          pick = selected;
-+      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
-+        const int x = e.button.x * ow / ww, y = e.button.y * oh / wh;
-+        if (menu) {
-+          const int item = x >= popX && y >= pad ? (y - pad) / popRow : -1;
-+          menu = false;
-+          if (item == 0)
-+            slByRecent = !slByRecent, sl_scan(dir, covers), scroll = selected = 0;
-+          else if (item == 1)
-+            SDL_SetWindowFullscreen(win, SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-+          else if (item == 2)
-+            sl_open_folder(dir);
-+          else if (item == 3)
-+            slFull = true, done = true;
-+          else if (item == 4)
-+            done = true;
-+        } else if (y < head) {
-+          if (x < head || x >= ow - head) {
-+            menu = true;
-+          } else if (x >= iconX[1] - head / 2 && x < iconX[1] + head / 2) {
-+            searching = !searching;
-+            search[0] = 0;
-+            if (searching)
-+              SDL_StartTextInput();
-+            else
-+              SDL_StopTextInput();
-+          } else if (x >= iconX[2] - head / 2 && x < iconX[2] + head / 2) {
-+            sl_open_folder(dir);
-+          } else if (x >= iconX[3] - head / 2 && x < iconX[3] + head / 2) {
-+            sl_add(dir);
-+            sl_scan(dir, covers);
-+          }
-+        } else {
-+          const int i = (y - head + scroll) / row;
-+          if (i < count)
-+            pick = i;
-+        }
-+      } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-+        sl_scan(dir, covers); /* games dropped into the folder show up */
-+      }
-+      if (move && count) {
-+        selected += move;
-+        selected = selected < 0 ? 0 : selected >= count ? count - 1 : selected;
-+        if (selected * row < scroll)
-+          scroll = selected * row;
-+        if ((selected + 1) * row > scroll + oh - head)
-+          scroll = (selected + 1) * row - (oh - head);
-+      }
-+      if (pick >= 0 && pick < count) {
-+        snprintf(slPicked, sizeof slPicked, "%s/%s", dir, slGames[shown[pick]].name);
-+        result = slPicked;
-+        done = true;
-+      }
-+    }
-+    if (scroll > count * row - (oh - head))
-+      scroll = count * row - (oh - head);
-+    if (scroll < 0)
-+      scroll = 0;
-+
-+    if (dirty && !done && texture) {
-+      dirty = false;
-+      sl_box(dc, 0, 0, ow, oh, SL_BACK);
-+      for (int i = scroll / row; i < count && head + i * row - scroll < oh; i++) {
-+        const sl_game *g = &slGames[shown[i]];
-+        const int y = head + i * row - scroll, picW = (int)(132 * u), picH = (int)(88 * u), textX = picW + pad * 4;
-+        char cover[MAX_PATH * 3], title[MAX_PATH], date[64] = "Not played", size[32];
-+        if (i == selected)
-+          sl_box(dc, 0, y, ow, row, RGB(62, 62, 62));
-+        sl_cover_path(cover, sizeof cover, covers, g->name);
-+        sl_picture(dc, cover, pad, y + (row - picH) / 2, picW, picH);
-+        snprintf(title, sizeof title, "%s", g->name);
-+        char *dot = strrchr(title, '.');
-+        if (dot)
-+          *dot = 0;
-+        if (g->played) {
-+          FILETIME t = {(DWORD)g->played, (DWORD)(g->played >> 32)}, local;
-+          SYSTEMTIME s;
-+          if (FileTimeToLocalFileTime(&t, &local) && FileTimeToSystemTime(&local, &s))
-+            GetDateFormatA(LOCALE_USER_DEFAULT, 0, &s, "d MMM yyyy", date, sizeof date);
-+        }
-+        snprintf(size, sizeof size, "GBA %.2f MB", g->size / 1048576.0);
-+        sl_label(dc, big, textX, y + pad, ow - textX - pad, (int)(36 * u), title, SL_TEXT);
-+        sl_label(dc, fine, textX, y + (int)(46 * u), ow - textX - pad, (int)(26 * u), date, SL_DIM);
-+        sl_label(dc, fine, textX, y + (int)(72 * u), ow - textX - pad, (int)(26 * u), size, SL_DIM);
-+        sl_box(dc, 0, y + row - 1, ow, 1, SL_LINE);
-+      }
-+      if (!count)
-+        sl_label(dc, fine, pad * 3, head + pad, ow - pad * 6, (int)(40 * u),
-+                 slCount ? "No game matches" : "No games yet. Use the add button at the top.", SL_DIM);
-+      sl_box(dc, 0, 0, ow, head, SL_ACCENT);
-+      for (int i = 0; i < 5; i++)
-+        sl_icon(dc, i, iconX[i], head / 2, (int)(14 * u));
-+      {
-+        char heading[80];
-+        if (searching)
-+          snprintf(heading, sizeof heading, "Search: %s_", search);
-+        else
-+          snprintf(heading, sizeof heading, "All");
-+        sl_label(dc, big, head + pad, 0, iconX[1] - head * 3 / 2 - pad, head, heading, RGB(255, 255, 255));
-+      }
-+      if (menu) {
-+        sl_box(dc, popX, pad, popW, popRow * 5, RGB(66, 66, 66));
-+        for (int i = 0; i < 5; i++) {
-+          sl_label(dc, fine, popX + pad * 3, pad + i * popRow, popW - pad * 4, popRow, popup[i], SL_TEXT);
-+          sl_box(dc, popX, pad + (i + 1) * popRow - 1, popW, 1, SL_LINE);
-+        }
-+      }
-+      GdiFlush();
-+      SDL_UpdateTexture(texture, NULL, bits, ow * 4);
-+    }
-+    if (!done && texture) {
-+      SDL_RenderClear(ren);
-+      SDL_RenderCopy(ren, texture, NULL, NULL);
-+      SDL_RenderPresent(ren);
-+      SDL_Delay(16);
-+    }
-+  }
-+  SDL_StopTextInput();
-+  if (texture)
-+    SDL_DestroyTexture(texture);
-+  DeleteDC(dc);
-+  if (bitmap)
-+    DeleteObject(bitmap);
-+  if (big)
-+    DeleteObject(big), DeleteObject(fine);
-+  return result;
-+}
-diff -ruN a/linux/simple_list.h b/linux/simple_list.h
---- a/linux/simple_list.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_list.h	2026-12-11 15:21:18.347928748 +0530
-@@ -0,0 +1,9 @@
-+#ifndef PD_SIMPLE_LIST_H
-+#define PD_SIMPLE_LIST_H
-+/* Shows the game list until a game is picked (its path) or the window is closed / Exit chosen (NULL). */
-+const char *simple_list_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, const char *covers);
-+/* Keeps the picture of the game on screen for the list. */
-+void sl_cover_save(SDL_Renderer *r, SDL_Rect from, const char *covers, const char *rom);
-+/* True once, after simple_list_run returned NULL because "Full library" was chosen (the original game library). */
-+bool simple_list_full(void);
 +#endif
