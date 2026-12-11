@@ -1127,18 +1127,3 @@ diff -ruN a/linux/simple_list.h b/linux/simple_list.h
 +/* Keeps the picture of the game on screen for the list. */
 +void sl_cover_save(SDL_Renderer *r, SDL_Rect from, const char *covers, const char *rom);
 +#endif
-diff -ruN a/windows/CMakeLists.txt b/windows/CMakeLists.txt
---- a/windows/CMakeLists.txt	2026-12-11 14:30:47.947353650 +0530
-+++ b/windows/CMakeLists.txt	2026-12-11 14:30:47.962435743 +0530
-@@ -95,7 +95,7 @@
- # The resource script embeds the manifest (per-monitor DPI awareness): rebuild it when the manifest changes.
- set_source_files_properties(pokedaisy.rc PROPERTIES OBJECT_DEPENDS
-   "${CMAKE_CURRENT_SOURCE_DIR}/pokedaisy.manifest;${CMAKE_CURRENT_BINARY_DIR}/pokedaisy_version.h")
--add_executable(PokeDaisy ../linux/main.c ../linux/library.c ../linux/licenses.c ../linux/test_runs.c ../linux/status_bar.c ../linux/web.c ../linux/bug_report.c ../linux/cover_png.c ../linux/rom_zip.c ../linux/shared_save.c ../linux/ra.c ../3ds/desktop/pd_png.c ${PD_CORE} pokedaisy.rc)
-+add_executable(PokeDaisy ../linux/main.c ../linux/library.c ../linux/licenses.c ../linux/test_runs.c ../linux/status_bar.c ../linux/web.c ../linux/bug_report.c ../linux/cover_png.c ../linux/rom_zip.c ../linux/shared_save.c ../linux/ra.c ../linux/simple_list.c ../3ds/desktop/pd_png.c ${PD_CORE} pokedaisy.rc)
- target_include_directories(PokeDaisy PRIVATE
-   ${CMAKE_CURRENT_BINARY_DIR} # pokedaisy_version.h, for pokedaisy.rc
-   ../3ds/core
-@@ -117,7 +117,7 @@
- endif()
- # WinHTTP is the Wind... (1 KB left)
