@@ -24,6 +24,7 @@ cmake --build build/win-host -j 4
 out="$here/PokeDaisy-simple"
 mkdir -p "$out"
 cp build/win-host/PokeDaisy.exe "$out/"
+objcopy --subsystem windows "$out/PokeDaisy.exe"
 cp "$(find build/win-gba -name 'pokedaisy_gba_libretro.dll' | head -n 1)" "$out/"
 cp /mingw64/bin/SDL2.dll "$out/"
 # the other MinGW files the program and the core need
