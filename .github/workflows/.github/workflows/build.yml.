@@ -1,6 +1,0 @@
-name: Build simple PokeDaisy
-on:
-  push:
-  workflow_dispatch:
-jobs:
-  windows:
