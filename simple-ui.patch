@@ -1,0 +1,543 @@
+diff -ruN a/linux/main.c b/linux/main.c
+--- a/linux/main.c	2026-12-11 13:29:18.462058538 +0530
++++ b/linux/main.c	2026-12-11 13:29:18.474674735 +0530
+@@ -333,31 +333,33 @@
+ static const char *const ctlLabels[CTL_COUNT] = {"A", "B", "X", "Y", "L1", "R1", "START", "SELECT",
+                                                  "UP", "DOWN", "LEFT", "RIGHT", "MENU", "L3", "R3"};
+ static const int ctlTargets[CTL_COUNT] = {A, B, X, Y, L, R, START, SELECT, UP, DOWN, LEFT, RIGHT, MENU, L3, R3};
+-enum { CTL_RS_UP = 1000, CTL_RS_DOWN, CTL_RS_LEFT, CTL_RS_RIGHT }; // the right stick, past half way
++enum { CTL_RS_UP = 1000, CTL_RS_DOWN, CTL_RS_LEFT, CTL_RS_RIGHT, // the right stick, past half way
++       CTL_LT, CTL_RT, CTL_LS_UP, CTL_LS_DOWN, CTL_LS_LEFT, CTL_LS_RIGHT }; // triggers and the left stick
++#define CTL_AXES 10
+ static int ctlButtons[CTL_COUNT]; // the input per action, -1 off
+ static int ctlCapture = -1;        // the row waiting for a button, -1 none
+ static int lastCtl = -1;           // the input that went down this frame (that page reads it)
+ static int ctlCancel;              // MENU went down while the page waited for a button
+ static bool rsHeld[4];             // the right stick's directions held
+ static int rsKey[4] = {-1, -1, -1, -1}; // the action each pressed (for its release)
+-static char ctlRows[CTL_COUNT][48];
++static char ctlRows[CTL_COUNT][96];
+ static const char *ctlPtrs[CTL_COUNT];
+ static struct pd_menu ctlMenu;
+ static const char *const ctlInputs[] = {
+   "a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick", "leftshoulder", "rightshoulder",
+   "dpad_up", "dpad_down", "dpad_left", "dpad_right", "paddle1", "paddle2", "paddle3", "paddle4",
+-  "rs_up", "rs_down", "rs_left", "rs_right"};
++  "rs_up", "rs_down", "rs_left", "rs_right", "lt", "rt", "ls_up", "ls_down", "ls_left", "ls_right"};
+ #define CTL_INPUTS ((int)(sizeof ctlInputs / sizeof ctlInputs[0]))
+ #define CTL_BUTTONS 19 // the SDL controller buttons ctlInputs names (SDL 2.0.14's paddles are the last)
+ static int ctl_input_id(int input) {
+-  if (input >= CTL_RS_UP && input <= CTL_RS_RIGHT)
+-    return CTL_INPUTS - 4 + input - CTL_RS_UP;
++  if (input >= CTL_RS_UP && input <= CTL_LS_RIGHT)
++    return CTL_INPUTS - CTL_AXES + input - CTL_RS_UP;
+   return input >= 0 && input < CTL_BUTTONS ? input : -1;
+ }
+ static int ctl_input_parse(const char *name) {
+   for (int i = 0; i < CTL_INPUTS; i++)
+     if (!strcmp(name, ctlInputs[i]))
+-      return i < CTL_INPUTS - 4 ? i : CTL_RS_UP + i - (CTL_INPUTS - 4);
++      return i < CTL_INPUTS - CTL_AXES ? i : CTL_RS_UP + i - (CTL_INPUTS - CTL_AXES);
+   return -1;
+ }
+ static const char *ctl_input_id_name(int input) {
+@@ -374,6 +376,18 @@
+     return "RIGHT STICK LEFT";
+   case CTL_RS_RIGHT:
+     return "RIGHT STICK RIGHT";
++  case CTL_LT:
++    return "L TRIGGER";
++  case CTL_RT:
++    return "R TRIGGER";
++  case CTL_LS_UP:
++    return "LEFT STICK UP";
++  case CTL_LS_DOWN:
++    return "LEFT STICK DOWN";
++  case CTL_LS_LEFT:
++    return "LEFT STICK LEFT";
++  case CTL_LS_RIGHT:
++    return "LEFT STICK RIGHT";
+   default:
+     break;
+   }
+@@ -415,9 +429,21 @@
+     return P1 + input - SDL_CONTROLLER_BUTTON_PADDLE1;
+   return -1;
+ }
++/* The keyboard's row for a controller row (the two lists share their ids), -1 none (L3, R3). */
++static int ctl_kb_row(int row) {
++  for (int i = 0; i < KB_COUNT; i++)
++    if (!strcmp(kbIds[i], ctlIds[row]))
++      return i;
++  return -1;
++}
+ static void ctl_menu_build(void) {
+   for (int i = 0; i < CTL_COUNT; i++) {
+-    snprintf(ctlRows[i], sizeof ctlRows[i], "%s  %s", ctlLabels[i], ctlCapture == i ? "..." : ctl_input_name(ctlButtons[i]));
++    const int k = ctl_kb_row(i);
++    const char *keyName = k >= 0 && kbKeys[k] ? SDL_GetKeyName((SDL_Keycode)kbKeys[k]) : "-";
++    if (ctlCapture == i)
++      snprintf(ctlRows[i], sizeof ctlRows[i], "%s  ...", ctlLabels[i]);
++    else
++      snprintf(ctlRows[i], sizeof ctlRows[i], "%s  %s / %s", ctlLabels[i], ctl_input_name(ctlButtons[i]), keyName);
+     ctlPtrs[i] = ctlRows[i];
+   }
+ }
+@@ -448,6 +474,34 @@
+     rsKey[dir] = -1;
+   }
+ }
++static int axisKey[6] = {-1, -1, -1, -1, -1, -1}; // the action a mapped trigger / left stick direction holds
++static bool axisOn[6];
++/* True when this input is being assigned, or is mapped: its usual job (D-pad, L2 / R2) is then skipped. */
++static bool mapped_axis(int n, bool on) {
++  const int input = CTL_LT + n;
++  const bool edge = on != axisOn[n];
++  axisOn[n] = on;
++  if (ctlCapture >= 0) {
++    if (on && edge)
++      lastCtl = input;
++    return true;
++  }
++  if (axisKey[n] >= 0) {
++    if (!on) {
++      key(axisKey[n], false);
++      axisKey[n] = -1;
++    }
++    return true;
++  }
++  const int target = ctl_key_for_input(input);
++  if (target < 0)
++    return false;
++  if (on && edge) {
++    axisKey[n] = target;
++    key(target, true);
++  }
++  return true;
++}
+ static int joy(int n) {
+   static const int map[] = {B, A, Y, X, L, R, SELECT, START, MENU, -1, L2, R2};
+   return n >= 0 && n < 12 ? map[n] : -1;
+@@ -725,7 +779,7 @@
+     }
+     // F11 / Alt+Enter (or the FULLSCREEN row's key): the window's, never the game's. While the KEYBOARD page waits for a
+     // key, or a text prompt has the keyboard, it is that key instead.
+-    if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && kbCapture < 0 && !promptOpen && window_hotkey(&e.key))
++    if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && kbCapture < 0 && ctlCapture < 0 && !promptOpen && window_hotkey(&e.key))
+       continue;
+     if (libraryText && !promptOpen) {
+       if (e.type == SDL_TEXTINPUT) {
+@@ -746,7 +800,7 @@
+         continue;
+       }
+     }
+-    if (e.type == SDL_KEYDOWN && (kbCapture >= 0 || promptOpen))
++    if (e.type == SDL_KEYDOWN && !e.key.repeat && (kbCapture >= 0 || ctlCapture >= 0 || promptOpen))
+       lastKey = (int)e.key.keysym.sym; // the KEYBOARD page's / prompt's next key
+     if (e.type == SDL_TEXTINPUT && promptOpen) {
+ #ifdef PD_RETROACHIEVEMENTS
+@@ -759,6 +813,7 @@
+                library_search_shortcut((int)e.key.keysym.sym)) {
+       // / opened the game list's SEARCH: the list sees no key for it
+     } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat && kbCapture < 0 &&
++               !(ctlCapture >= 0 && e.type == SDL_KEYDOWN) &&
+                !(promptOpen && e.type == SDL_KEYDOWN))
+       // The game sees nothing while a key is being bound, nor a typed letter while a text prompt has it ('x' / 'z' are
+       // B / A on a keyboard: typing them cancelled or submitted the RetroAchievements prompt).
+@@ -776,17 +831,21 @@
+         key(ctl_key_for_input(e.cbutton.button), e.type == SDL_CONTROLLERBUTTONDOWN);
+     }
+     if (e.type == SDL_CONTROLLERAXISMOTION) {
+-      if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT)
++      if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT && !mapped_axis(0, e.caxis.value > 16000))
+         key(L2, e.caxis.value > 16000);
+-      if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)
++      if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && !mapped_axis(1, e.caxis.value > 16000))
+         key(R2, e.caxis.value > 16000);
+       if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+-        stick_dir(SLEFT, LEFT, e.caxis.value < -16000);
+-        stick_dir(SRIGHT, RIGHT, e.caxis.value > 16000);
++        if (!mapped_axis(4, e.caxis.value < -16000))
++          stick_dir(SLEFT, LEFT, e.caxis.value < -16000);
++        if (!mapped_axis(5, e.caxis.value > 16000))
++          stick_dir(SRIGHT, RIGHT, e.caxis.value > 16000);
+       }
+       if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+-        stick_dir(SUP, UP, e.caxis.value < -16000);
+-        stick_dir(SDOWN, DOWN, e.caxis.value > 16000);
++        if (!mapped_axis(2, e.caxis.value < -16000))
++          stick_dir(SUP, UP, e.caxis.value < -16000);
++        if (!mapped_axis(3, e.caxis.value > 16000))
++          stick_dir(SDOWN, DOWN, e.caxis.value > 16000);
+       }
+       if (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) {
+         rstick(0, e.caxis.value < -16000);
+@@ -1896,6 +1955,7 @@
+   bool (*load_game)(const struct retro_game_info *);
+   void (*unload_game)(void);
+   void (*run)(void);
++  void (*reset)(void);
+   size_t (*serialize_size)(void);
+   bool (*serialize)(void *, size_t);
+   bool (*unserialize)(const void *, size_t);
+@@ -1968,6 +2028,7 @@
+   SYM(load_game, "retro_load_game")
+   SYM(unload_game, "retro_unload_game")
+   SYM(run, "retro_run")
++  SYM(reset, "retro_reset")
+   SYM(serialize_size, "retro_serialize_size")
+   SYM(serialize, "retro_serialize")
+   SYM(unserialize, "retro_unserialize")
+@@ -3267,6 +3328,18 @@
+     SDL_RenderCopy(renderer, lcdTexture, NULL, NULL);
+ }
+ static double presentMs;
++#include "simple_bar.h"
++static bool barHidden; // one frame without the bar, for a screenshot
++static bool bar_fullscreen(void) { return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0; }
++static bool bar_visible(void) {
++  static int lastX, lastY;
++  static Uint32 until;
++  if (mouseWindowX != lastX || mouseWindowY != lastY) {
++    lastX = mouseWindowX, lastY = mouseWindowY;
++    until = SDL_GetTicks() + BAR_IDLE_MS;
++  }
++  return !bar_fullscreen() || SDL_GetTicks() < until;
++}
+ static void present_game(const struct pd_menu *menu) {
+   int ow = W, oh = H;
+   SDL_GetRendererOutputSize(renderer, &ow, &oh);
+@@ -3278,7 +3351,12 @@
+   }
+   // The bar owns the top strip while it is on: the game starts below it, so the game's own map-name banner or menu is
+   // never under the bar. The core's canvas is untouched; when the frame still fits the remaining screen it keeps its size.
+-  frameRect = statusH ? frame_place_below(ow, oh, statusH) : frame_place(ow, oh);
++  // In a window the top bar has its own strip; in fullscreen it floats over the game.
++  const int barH = bar_fullscreen() ? 0 : bar_height(oh);
++  if (barH)
++    statusScale = 0, statusH = 0;
++  frameRect = statusH ? frame_place_below(ow, oh, statusH) : frame_place(ow, oh - barH);
++  frameRect.y += barH;
+   // SHADERS (the DS core's page): the game's picture through FILTER / GRID / GBA COLORS / UNLIT SCREEN, drawn at the
+   // window's own pixels so a grid line is a screen pixel. The HUD and the touch panel go over it unfiltered, as the
+   // app's game view keeps its buttons crisp.
+@@ -3438,6 +3516,8 @@
+       companion_close_key(ow, dst, k);
+     }
+   }
++  if (!barHidden && bar_visible())
++    bar_draw(renderer, ow, oh, ffQuick);
+   bool any = false;
+   overlay_begin();
+ #ifdef POCKET_PC_GAMES
+@@ -3942,6 +4022,8 @@
+ static void panel_follow(void) {
+   int ow = W, oh = H;
+   SDL_GetRendererOutputSize(renderer, &ow, &oh);
++  if (!(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN))
++    oh -= oh / 14 < 28 ? 28 : oh / 14 > 72 ? 72 : oh / 14; // simple_bar.h's bar_height
+   char v[32];
+   const char *fixed = panel_preset(hostSet.panel); // the PANEL preset: the screen the core lays out for
+   if (fixed)
+@@ -4302,6 +4384,7 @@
+ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE, M_REWIND, M_FFSPEED,
+        M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
+        M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
++       M_RESET, M_SHOT,
+        M_COUNT };
+ /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
+  * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
+@@ -4311,6 +4394,8 @@
+                                 M_WEB, M_QUIT};
+ static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
+                                  M_QUIT};
++// The simple menu. SETTINGS leads to everything else.
++static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FFSPEED, M_QUIT};
+ // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
+ // notices, never the game's: the core has its own tips on Android.
+ static const char *const hostTips[] = {
+@@ -4789,7 +4874,9 @@
+   // LOAD STATE and QUIT ask first, CANCEL on top (as the hosts before this one): a stray A never loses the game's progress.
+   struct pd_menu confirmMenu;
+   static const char *confirmRows[2];
+-  int confirming = 0; // the menu row asked about (M_LOAD / M_QUIT), 0 = none
++  int confirming = 0; // the menu row asked about (M_LOAD / M_QUIT / M_RESET), 0 = none
++  bool advanced = false;  // SETTINGS was chosen: the full menu
++  bool shotWanted = false;
+   int frames = 0;
+   uint64_t due = SDL_GetPerformanceCounter(), lastStart = 0, lastFrame = due;
+   ffQuick = false; // a new game starts at normal speed
+@@ -4819,14 +4906,34 @@
+     const unsigned menuChord = (1u << START) | (1u << SELECT);
+     const bool menuChordDown = (held & menuChord) == menuChord;
+     bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
++    int barRow = -1; // a menu row the top bar asked for
++    if (menuMouseDown && bar_visible()) {
++      int ow = W, oh = H;
++      SDL_GetRendererOutputSize(renderer, &ow, &oh);
++      const int hit = bar_hit(mouseWindowX, mouseWindowY, ow, oh);
++      if (hit != BAR_NONE) {
++        if (hit == BAR_MENU)
++          menuKey = true;
++        else if (!menuOpen && hit == BAR_SAVE)
++          notice(state_file(ss, true) ? "State saved" : "State save failed");
++        else if (!menuOpen && hit == BAR_LOAD)
++          menuKey = true, barRow = M_LOAD; // asks first, as the menu does
++        else if (!menuOpen && hit == BAR_FF)
++          ffQuick = !ffQuick;
++        menuMouseDown = menuMouseUp = pointerHeld = false;
++        pointerPulse = 0;
++      }
++    }
+     snprintf(rows[M_RESUME], 40, "RESUME");
+     snprintf(rows[M_SAVE], 40, "SAVE STATE");
++    snprintf(rows[M_RESET], 40, "RESET");
++    snprintf(rows[M_SHOT], 40, "SCREENSHOT");
+     snprintf(rows[M_LOAD], 40, "LOAD STATE");
+     // A label and its value, each in the player's language (pd_menu translates whole rows only).
+     if (hostSet.ffSpeed)
+-      snprintf(rows[M_FFSPEED], 40, "%s  %dx", pd_tr("FF SPEED"), hostSet.ffSpeed);
++      snprintf(rows[M_FFSPEED], 40, "%s  %dx", pd_tr("SPEED"), hostSet.ffSpeed);
+     else
+-      snprintf(rows[M_FFSPEED], 40, "%s  %s", pd_tr("FF SPEED"), pd_tr("MAX"));
++      snprintf(rows[M_FFSPEED], 40, "%s  %s", pd_tr("SPEED"), pd_tr("MAX"));
+     snprintf(rows[M_REWIND], 40, "%s  %s", pd_tr("REWIND"), pd_tr(hostSet.rewind ? "ON" : "OFF"));
+     snprintf(rows[M_VOLUME], 40, "%s  %d%%", pd_tr("GAME VOLUME"), hostSet.volume);
+     snprintf(rows[M_MUTE], 40, "%s  %s", pd_tr("MUTE GAME"), pd_tr(hostSet.muted ? "ON" : "OFF"));
+@@ -4840,14 +4947,16 @@
+     snprintf(rows[M_DOLPHIN], 40, "DOLPHIN CORE  %s %dx", hostSet.gcAspect ? "16:9" : "4:3", hostSet.gcScale);
+     snprintf(rows[M_RETROACHIEVEMENTS], 40, "RETROACHIEVEMENTS");
+     snprintf(rows[M_WEB], 40, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
+-    snprintf(rows[M_QUIT], 40, fromList ? "QUIT TO GAME LIST" : "QUIT");
++    snprintf(rows[M_QUIT], 40, "EXIT");
+     snprintf(rows[M_SETTINGS], 40, "SETTINGS");
+     // DOLPHIN CORE is a GameCube game's row and DS CORE the one both DS cores are there for; the others keep their
+     // order.
+     const bool dsChoice = dsGame && core_beside(DS_CORE_MELON);
+     menuCount = 0;
+-    const int *menuBase = frontRowsCore ? MENU_SHORT : MENU_FULL;
+-    const int menuBaseN = frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT) : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
++    const int *menuBase = !advanced ? MENU_SIMPLE : frontRowsCore ? MENU_SHORT : MENU_FULL;
++    const int menuBaseN = !advanced ? (int)(sizeof MENU_SIMPLE / sizeof *MENU_SIMPLE)
++                          : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
++                                          : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
+     for (int i = 0; i < menuBaseN; i++)
+       if ((menuBase[i] != M_DOLPHIN || coreIsDolphin) && (menuBase[i] != M_DSCORE || dsChoice)
+ #ifdef PD_SWITCH // offline, and always the whole screen (docs/plans/switch-port.md)
+@@ -4870,6 +4979,7 @@
+       kbPtrs[i] = kbRows[i];
+     }
+     kb_menu_build();
++    ctl_menu_build();
+     menuConsumed &= held;
+     if (inputReset || menuKey || menuChordDown) {
+       quickOpen = false;
+@@ -4881,6 +4991,7 @@
+     }
+     if (menuKey) {
+       menuOpen = !menuOpen;
++      advanced = false;
+       hkPage = false, kbPage = false, ctPage = false, dsPage = false, frontPage = false;
+       confirming = 0;
+       capturing = -1;
+@@ -4898,7 +5009,10 @@
+       }
+ #endif
+       if (menuOpen) {
+-        pd_menu_init(&menu, "POKEDAISY", rowPtrs, menuCount);
++        menuCount = (int)(sizeof MENU_SIMPLE / sizeof *MENU_SIMPLE); // always opens on the simple menu
++        for (int i = 0; i < menuCount; i++)
++          menuMap[i] = MENU_SIMPLE[i], rowPtrs[i] = rows[MENU_SIMPLE[i]];
++        pd_menu_init(&menu, "MENU", rowPtrs, menuCount);
+         menu.overlay = true;
+       }
+     }
+@@ -5062,6 +5176,9 @@
+         if (confirmMenu.selected == 1 && confirming == M_LOAD) {
+           notice(state_file(ss, false) ? "State loaded" : "State load failed");
+           menuOpen = false;
++        } else if (confirmMenu.selected == 1 && confirming == M_RESET) {
++          core.reset();
++          menuOpen = false;
+         } else if (confirmMenu.selected == 1 && confirming == M_QUIT) {
+           leave = true;
+         }
+@@ -5131,8 +5248,21 @@
+         notice("Press a key. Esc: cancel   Backspace: off");
+       }
+     } else if (menuOpen && ctlCapture >= 0) {
+-      // The button that went down is the row's (taken from any other row that had it); MENU cancels.
+-      if (ctlCancel) {
++      // Whatever goes down next is the row's: a key, a button, a trigger or a stick. Esc / MENU cancel.
++      if (lastKey == SDLK_ESCAPE)
++        ctlCancel = 1, lastKey = 0;
++      const int kbRow = ctl_kb_row(ctlCapture);
++      if (lastKey && !ctlCancel) {
++        const char *why = kbRow < 0 ? "This one is controller only" : kb_assign(kbRow, lastKey);
++        if (why)
++          notice(why);
++        else
++          host_save();
++        ctlCapture = -1;
++        ctlMenu.title = "CONTROLLER";
++        lastCtl = -1;
++        held = pressed = 0;
++      } else if (ctlCancel) {
+         ctlCancel = 0;
+         ctlCapture = -1;
+         ctlMenu.title = "CONTROLLER";
+@@ -5162,8 +5292,9 @@
+         ctlCancel = 0;
+         lastCtl = -1;
+         held = pressed = 0; // the button it took to get here doesn't assign itself
+-        ctlMenu.title = "PRESS A BUTTON";
+-        notice("Press a button. MENU: cancel");
++        lastKey = 0;
++        ctlMenu.title = "PRESS ANY INPUT";
++        notice("Press a key, button or stick. Esc: cancel");
+       }
+     } else if (menuOpen && dsPage) {
+       if (down(UP))
+@@ -5294,13 +5425,37 @@
+         menuOpen = false;
+       if (menuClicked >= 0)
+         menu.selected = menuClicked;
+-      if (down(A) || menuClicked >= 0) {
+-        switch (menuMap[menu.selected]) {
++      if (down(A) || menuClicked >= 0 || barRow >= 0) {
++        switch (barRow >= 0 ? barRow : menuMap[menu.selected]) {
+         case M_RESUME:
+           menuOpen = false;
+           break;
+-        case M_SETTINGS: // the companion opens on its SETTINGS, at the host's rows
+-          frontOpenSettings = true;
++        case M_SETTINGS:
++          if (!advanced) { // every other option, one level down
++            advanced = true;
++            const int *full = frontRowsCore ? MENU_SHORT : MENU_FULL;
++            const int n = frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
++                                        : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
++            menuCount = 0;
++            for (int i = 0; i < n; i++)
++              if (full[i] != M_DOLPHIN && full[i] != M_DSCORE)
++                menuMap[menuCount] = full[i], rowPtrs[menuCount] = rows[full[i]], menuCount++;
++            pd_menu_init(&menu, "SETTINGS", rowPtrs, menuCount);
++            menu.overlay = true;
++          } else { // the companion opens on its SETTINGS, at the host's rows
++            frontOpenSettings = true;
++            menuOpen = false;
++          }
++          break;
++        case M_RESET:
++          confirming = M_RESET;
++          confirmRows[0] = "CANCEL";
++          confirmRows[1] = "RESET";
++          pd_menu_init(&confirmMenu, "RESET THE GAME?", confirmRows, 2);
++          confirmMenu.overlay = true;
++          break;
++        case M_SHOT:
++          shotWanted = true;
+           menuOpen = false;
+           break;
+         case M_SAVE:
+@@ -5659,7 +5814,14 @@
+     if (pcGame)
+       pc_test_cheat(frames);
+ #endif
++    barHidden = shotWanted;
+     present_game(NULL);
++    if (shotWanted) {
++      char picture[PATH_MAX * 2];
++      snprintf(picture, sizeof picture, "%s/screenshot-%lld.png", root, (long long)time(NULL));
++      notice(capture(picture) ? "Screenshot saved" : "Screenshot failed");
++      shotWanted = barHidden = false;
++    }
+     char testShot[PATH_MAX + 128];
+     if (pd_test_run_shot(frames, testShot, sizeof testShot) && !capture(testShot))
+       fprintf(stderr, "test run: no picture at frame %d\n", frames);
+@@ -6561,6 +6723,11 @@
+     volatile int *nowhere = NULL;
+     *nowhere = 1;
+   }
++  // ONE GAME: game.gba beside the program starts straight away, with no game list.
++  static char oneGame[PATH_MAX + 16];
++  snprintf(oneGame, sizeof oneGame, "%s/game.gba", exeDir);
++  if (!rom && access(oneGame, R_OK) == 0)
++    rom = oneGame;
+   // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
+   static char testGame[PATH_MAX];
+   if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
+@@ -6830,6 +6997,8 @@
+         int px = 0, py = 0;
+         bool onPage = libraryClick && key_page_pointer(&px, &py);
+         if (ctlCapture >= 0) {
++          if (lastKey == SDLK_ESCAPE)
++            ctlCancel = 1, lastKey = 0;
+           if (ctlCancel) {
+             ctlCancel = 0;
+             ctlCapture = -1;
+diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
+--- a/linux/simple_bar.h	1970-01-01 05:30:00.000000000 +0530
++++ b/linux/simple_bar.h	2026-12-11 13:29:18.481600466 +0530
+@@ -0,0 +1,61 @@
++/* The simple top bar: SAVE, LOAD on the left, FAST FORWARD and MENU on the right. Drawn with lines, in window pixels. */
++#ifndef PD_SIMPLE_BAR_H
++#define PD_SIMPLE_BAR_H
++enum { BAR_NONE, BAR_SAVE, BAR_LOAD, BAR_FF, BAR_MENU };
++#define BAR_IDLE_MS 2500 /* fullscreen: how long the bar stays after the mouse last moved */
++
++static int bar_height(int oh) {
++  int h = oh / 14;
++  return h < 28 ? 28 : h > 72 ? 72 : h;
++}
++static int bar_centre(int item, int ow, int h) {
++  return item == BAR_SAVE ? h : item == BAR_LOAD ? h * 3 : item == BAR_FF ? ow - h * 3 : ow - h;
++}
++static int bar_hit(int x, int y, int ow, int oh) {
++  const int h = bar_height(oh);
++  if (y < 0 || y >= h)
++    return BAR_NONE;
++  for (int i = BAR_SAVE; i <= BAR_MENU; i++) {
++    const int d = x - bar_centre(i, ow, h);
++    if (d >= -h && d < h)
++      return i;
++  }
++  return BAR_NONE;
++}
++static void bar_line(SDL_Renderer *r, int x1, int y1, int x2, int y2) {
++  for (int i = 0; i < 2; i++) /* two pixels thick */
++    SDL_RenderDrawLine(r, x1, y1 + i, x2, y2 + i);
++}
++static void bar_draw(SDL_Renderer *r, int ow, int oh, int ffOn) {
++  const int h = bar_height(oh), u = h / 4, mid = h / 2;
++  SDL_Rect back = {0, 0, ow, h};
++  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
++  SDL_RenderFillRect(r, &back);
++  for (int i = BAR_SAVE; i <= BAR_MENU; i++) {
++    const int x = bar_centre(i, ow, h);
++    if (i == BAR_FF && ffOn)
++      SDL_SetRenderDrawColor(r, 90, 200, 255, 255);
++    else
++      SDL_SetRenderDrawColor(r, 170, 170, 170, 255);
++    if (i == BAR_SAVE || i == BAR_LOAD) {
++      const int tip = i == BAR_SAVE ? mid + u / 2 : mid - u, tail = i == BAR_SAVE ? mid - u : mid + u / 2;
++      const int wing = i == BAR_SAVE ? tip - u / 2 - 1 : tip + u / 2 + 1;
++      bar_line(r, x, tail, x, tip);
++      bar_line(r, x - u / 2 - 1, wing, x, tip);
++      bar_line(r, x + u / 2 + 1, wing, x, tip);
++      bar_line(r, x - u, mid + u, x + u, mid + u);
++    } else if (i == BAR_FF) {
++      for (int k = -1; k <= 0; k++) {
++        const int left = x + k * u;
++        bar_line(r, left, mid - u, left, mid + u);
++        bar_line(r, left, mid - u, left + u, mid);
++        bar_line(r, left, mid + u, left + u, mid);
++      }
++    } else {
++      for (int k = -1; k <= 1; k++)
++        bar_line(r, x - u, mid + k * (u - 1), x + u, mid + k * (u - 1));
++    }
++  }
++  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
++}
++#endif
