@@ -14,10 +14,6 @@ cd "$src"
 git submodule update --init --depth 1 third_party/mgba third_party/armgba third_party/rcheevos third_party/zlib
 if [ ! -f linux/simple_bar.h ]; then
   git apply --ignore-whitespace "$here/simple-ui.patch"
-  # The CMake change is made here, not in the patch: one long line there is easy to damage when a patch is uploaded.
-  sed -i -e 's# ../linux/main.c # ../linux/main.c ../linux/simple_list.c #' \
-         -e 's#ws2_32 winhttp)#ws2_32 winhttp gdi32 comdlg32 shell32)#' windows/CMakeLists.txt
-  grep -q 'simple_list.c' windows/CMakeLists.txt && grep -q 'comdlg32' windows/CMakeLists.txt || { echo "CMake edit failed"; exit 1; }
 fi
 
 cmake -G "MinGW Makefiles" -S libretro/armgba -B build/win-gba -DARMGBA_JIT=OFF
@@ -37,4 +33,4 @@ for f in "$out"/PokeDaisy.exe "$out"/*.dll; do
 done | sort -u | while read -r dll; do cp "$dll" "$out/"; done
 echo
 echo "Done. Your program is in: $out"
-echo "Copy your game there, rename it to game.gba, then start PokeDaisy.exe."
+echo "Put your games in the roms folder beside PokeDaisy.exe, or copy one as game.gba to start it straight away."
