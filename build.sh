@@ -1,55 +1,36 @@
-name: Build simple PokeDaisy
-on:
-  push:
-  workflow_dispatch:
-permissions:
-  contents: write
-jobs:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - name: Keep Linux line endings
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-      - name: Build
-        shell: msys2 {0}
-        run: SOURCE_DATE_EPOCH=0 bash build.sh
-      - name: Publish release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          @'
-          $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          $base = 'https://github.com/${{ github.repository }}/releases/latest/download'
-          Invoke-WebRequest "$base/files.txt" -OutFile "$PSScriptRoot\files.txt" -UseBasicParsing
-          foreach ($line in Get-Content "$PSScriptRoot\files.txt") {
-            $hash, $asset, $name = $line -split ' ', 3
-            $path = Join-Path $PSScriptRoot $name
-            if ((Test-Path -LiteralPath $path) -and (Get-FileHash -LiteralPath $path).Hash -eq $hash) { continue }
-            Write-Host "Downloading $name"
-            $tmp = Join-Path $PSScriptRoot 'download.zip'
-            Invoke-WebRequest "$base/$asset" -OutFile $tmp -UseBasicParsing
-            Expand-Archive -LiteralPath $tmp -DestinationPath $PSScriptRoot -Force
-            Remove-Item $tmp
-          }
-          Write-Host 'Up to date.'
-          '@ | Set-Content PokeDaisy-simple\update.ps1
-          "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0update.ps1""`r`npause" | Set-Content PokeDaisy-simple\update.bat
+#!/usr/bin/env bash
+# Builds the simple-UI PokeDaisy on Windows. Run it in the "MSYS2 MINGW64" window.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ "${MSYSTEM:-}" != "MINGW64" ]; then echo "Open 'MSYS2 MINGW64' from the Start menu and run this there."; exit 1; fi
 
-          New-Item -ItemType Directory release | Out-Null
-          $list = foreach ($f in Get-ChildItem PokeDaisy-simple -File) {
-            $asset = ($f.Name -replace '[^A-Za-z0-9._-]', '_') + '.zip'
-            Compress-Archive -LiteralPath $f.FullName -DestinationPath "release\$asset"
-            "$((Get-FileHash -LiteralPath $f.FullName).Hash) $asset $($f.Name)"
-          }
-          $list | Set-Content release\files.txt
-          Compress-Archive -Path PokeDaisy-simple\* -DestinationPath release\PokeDaisy-simple.zip
-          $assets = (Get-ChildItem release -File).FullName
-          gh release create "build-${{ github.run_number }}" @assets --title "Build ${{ github.run_number }}" --notes "Automatic build" --target "${{ github.sha }}"
+pacman -S --needed --noconfirm git mingw-w64-x86_64-{gcc,cmake,make,SDL2,zlib,python}
+
+src="$here/source"
+if [ ! -d "$src" ]; then
+  git -c core.autocrlf=false clone --depth 1 --branch v1.7.1-beta.3 https://gitlab.com/pokedaisy/pokedaisy.git "$src"
+fi
+cd "$src"
+git submodule update --init --depth 1 third_party/mgba third_party/armgba third_party/rcheevos third_party/zlib
+if [ ! -f linux/simple_bar.h ]; then
+  git apply --ignore-whitespace "$here/simple-ui.patch"
+fi
+
+cmake -G "MinGW Makefiles" -S libretro/armgba -B build/win-gba -DARMGBA_JIT=OFF
+cmake --build build/win-gba --target pokedaisy_gba_libretro -j 4
+cmake -G "MinGW Makefiles" -S windows -B build/win-host
+cmake --build build/win-host -j 4
+
+out="$here/PokeDaisy-simple"
+mkdir -p "$out"
+cp build/win-host/PokeDaisy.exe "$out/"
+objcopy --subsystem windows "$out/PokeDaisy.exe"
+cp "$(find build/win-gba -name 'pokedaisy_gba_libretro.dll' | head -n 1)" "$out/"
+cp /mingw64/bin/SDL2.dll "$out/"
+# the other MinGW files the program and the core need
+for f in "$out"/PokeDaisy.exe "$out"/*.dll; do
+  ldd "$f" | awk '$3 ~ /^\/mingw64\// {print $3}'
+done | sort -u | while read -r dll; do cp "$dll" "$out/"; done
+echo
+echo "Done. Your program is in: $out"
+echo "Copy your game there, rename it to game.gba, then start PokeDaisy.exe."
