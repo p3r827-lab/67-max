@@ -86,8 +86,8 @@ diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
          if (!m->touching) {
              m->touching = true;
 diff -ruN a/linux/main.c b/linux/main.c
---- a/linux/main.c	2026-12-11 14:30:47.922724785 +0530
-+++ b/linux/main.c	2026-12-11 14:36:22.264414343 +0530
+--- a/linux/main.c	2026-12-11 15:21:18.346224210 +0530
++++ b/linux/main.c	2026-12-11 15:21:18.347789653 +0530
 @@ -333,31 +333,33 @@
  static const char *const ctlLabels[CTL_COUNT] = {"A", "B", "X", "Y", "L1", "R1", "START", "SELECT",
                                                   "UP", "DOWN", "LEFT", "RIGHT", "MENU", "L3", "R3"};
@@ -536,7 +536,7 @@ diff -ruN a/linux/main.c b/linux/main.c
 +                                        : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
 +            menuCount = 0;
 +            for (int i = 0; i < n; i++)
-+              if (full[i] != M_DOLPHIN && full[i] != M_DSCORE)
++              if ((full[i] != M_DOLPHIN || coreIsDolphin) && (full[i] != M_DSCORE || dsChoice))
 +                menuMap[menuCount] = full[i], rowPtrs[menuCount] = rows[full[i]], menuCount++;
 +            pd_menu_init(&menu, "SETTINGS", rowPtrs, menuCount);
 +            menu.overlay = true;
@@ -592,32 +592,39 @@ diff -ruN a/linux/main.c b/linux/main.c
    // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
    static char testGame[PATH_MAX];
    if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
-@@ -6709,6 +6895,24 @@
-     if (romFromList && running)
+@@ -6710,6 +6896,31 @@
        pd_switch_relaunch(NULL); // QUIT TO GAME LIST: the list again, in a fresh start
  #endif
-+#ifdef PD_SIMPLE_LIST
-+  } else {
-+    // The simple list: EXIT in a game comes back here.
-+    char covers[PATH_MAX + 16];
-+    snprintf(covers, sizeof covers, "%s/covers", exeDir);
-+    while (running) {
-+      const char *pick = simple_list_run(window, renderer, romsDir, covers);
-+      if (!pick)
-+        break;
-+      for (int i = 0; i < SDL_NumJoysticks() && !controller; i++)
-+        if (SDL_IsGameController(i))
-+          controller_added(i);
-+      held = pressed = 0;
-+      menuMouseDown = menuMouseUp = pointerHeld = false;
-+      run_game(pick, 0, NULL, false);
-+    }
-+  }
-+#else
    } else {
++#ifdef PD_SIMPLE_LIST
++    // The simple list: EXIT in a game comes back here. "Full library" in its menu opens PokeDaisy's own game library
++    // (search, cheats, RetroAchievements, cloud, folders, settings), which this program keeps whole.
++    bool fullLibrary = false;
++    {
++      char covers[PATH_MAX + 16];
++      snprintf(covers, sizeof covers, "%s/covers", exeDir);
++      while (running && !fullLibrary) {
++        const char *pick = simple_list_run(window, renderer, romsDir, covers);
++        if (simple_list_full()) {
++          fullLibrary = true;
++          break;
++        }
++        if (!pick)
++          break;
++        for (int i = 0; i < SDL_NumJoysticks() && !controller; i++)
++          if (SDL_IsGameController(i))
++            controller_added(i);
++        held = pressed = 0;
++        menuMouseDown = menuMouseUp = pointerHeld = false;
++        run_game(pick, 0, NULL, false);
++      }
++    }
++    if (fullLibrary) {
++#endif
      /* DATA/roms, then the folders POCKET_ROM_DIRS names (colon-separated on Linux: the PortMaster launcher passes
       * the firmware's own gba / gb / gbc / nds folders; a Windows drive letter owns the colon, so there a semicolon
-@@ -6830,6 +7034,8 @@
+      * separates them), by file name. Those hold every other game too, so only their Pokemon games are listed
+@@ -6830,6 +7041,8 @@
          int px = 0, py = 0;
          bool onPage = libraryClick && key_page_pointer(&px, &py);
          if (ctlCapture >= 0) {
@@ -626,17 +633,19 @@ diff -ruN a/linux/main.c b/linux/main.c
            if (ctlCancel) {
              ctlCancel = 0;
              ctlCapture = -1;
-@@ -7040,6 +7246,7 @@
+@@ -7039,6 +7252,9 @@
+     }
      library_close();
      library_textures_free();
-   }
++#ifdef PD_SIMPLE_LIST
++    }
 +#endif
+   }
  #ifdef PD_SWITCH
    pd_switch_exit_watch(true); // every save is on the card: from here the closing down is watched
- #endif
 diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
 --- a/linux/simple_bar.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_bar.h	2026-12-11 14:30:47.945524865 +0530
++++ b/linux/simple_bar.h	2026-12-11 15:21:18.347897732 +0530
 @@ -0,0 +1,61 @@
 +/* The simple top bar: SAVE, LOAD on the left, FAST FORWARD and MENU on the right. Drawn with lines, in window pixels. */
 +#ifndef PD_SIMPLE_BAR_H
@@ -701,8 +710,8 @@ diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
 +#endif
 diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 --- a/linux/simple_list.c	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_list.c	2026-12-11 14:30:47.945552140 +0530
-@@ -0,0 +1,413 @@
++++ b/linux/simple_list.c	2026-12-11 15:21:18.347912242 +0530
+@@ -0,0 +1,427 @@
 +/* The simple game list (Windows): a coloured header with icons over dark rows (picture, name, last played, size).
 + * Drawn with GDI so the text is Windows' own font, then shown through SDL. Its own file: windows.h stays out of main.c. */
 +#include <stdbool.h>
@@ -890,8 +899,16 @@ diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 +}
 +
 +/* Shows the list until a game is picked (its path) or the window is closed / Exit chosen (NULL). */
++static bool slFull;
++bool simple_list_full(void) {
++  const bool f = slFull;
++  slFull = false;
++  return f;
++}
++
 +const char *simple_list_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, const char *covers) {
-+  static const char *const popup[4] = {"Sort: recent / name", "Fullscreen on / off", "Open games folder", "Exit"};
++  static const char *const popup[5] = {"Sort: recent / name", "Fullscreen on / off", "Open games folder",
++                                       "Full library (cheats, more)", "Exit"};
 +  char search[64] = "";
 +  bool searching = false, menu = false, dirty = true, done = false;
 +  const char *result = NULL;
@@ -982,6 +999,8 @@ diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 +          move = 1;
 +        } else if (k == SDLK_RETURN && count) {
 +          pick = selected;
++        } else if (k == SDLK_F2) {
++          slFull = true, done = true;
 +        } else if (k == SDLK_F11) {
 +          SDL_SetWindowFullscreen(win, SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
 +        }
@@ -990,6 +1009,8 @@ diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 +          move = -1;
 +        else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
 +          move = 1;
++        else if (e.cbutton.button == SDL_CONTROLLER_BUTTON_Y)
++          slFull = true, done = true;
 +        else if ((e.cbutton.button == SDL_CONTROLLER_BUTTON_A || e.cbutton.button == SDL_CONTROLLER_BUTTON_B) && count)
 +          pick = selected;
 +      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
@@ -1004,6 +1025,8 @@ diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 +          else if (item == 2)
 +            sl_open_folder(dir);
 +          else if (item == 3)
++            slFull = true, done = true;
++          else if (item == 4)
 +            done = true;
 +        } else if (y < head) {
 +          if (x < head || x >= ow - head) {
@@ -1090,8 +1113,8 @@ diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 +        sl_label(dc, big, head + pad, 0, iconX[1] - head * 3 / 2 - pad, head, heading, RGB(255, 255, 255));
 +      }
 +      if (menu) {
-+        sl_box(dc, popX, pad, popW, popRow * 4, RGB(66, 66, 66));
-+        for (int i = 0; i < 4; i++) {
++        sl_box(dc, popX, pad, popW, popRow * 5, RGB(66, 66, 66));
++        for (int i = 0; i < 5; i++) {
 +          sl_label(dc, fine, popX + pad * 3, pad + i * popRow, popW - pad * 4, popRow, popup[i], SL_TEXT);
 +          sl_box(dc, popX, pad + (i + 1) * popRow - 1, popW, 1, SL_LINE);
 +        }
@@ -1118,12 +1141,14 @@ diff -ruN a/linux/simple_list.c b/linux/simple_list.c
 +}
 diff -ruN a/linux/simple_list.h b/linux/simple_list.h
 --- a/linux/simple_list.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_list.h	2026-12-11 14:30:47.945538895 +0530
-@@ -0,0 +1,7 @@
++++ b/linux/simple_list.h	2026-12-11 15:21:18.347928748 +0530
+@@ -0,0 +1,9 @@
 +#ifndef PD_SIMPLE_LIST_H
 +#define PD_SIMPLE_LIST_H
 +/* Shows the game list until a game is picked (its path) or the window is closed / Exit chosen (NULL). */
 +const char *simple_list_run(SDL_Window *win, SDL_Renderer *ren, const char *dir, const char *covers);
 +/* Keeps the picture of the game on screen for the list. */
 +void sl_cover_save(SDL_Renderer *r, SDL_Rect from, const char *covers, const char *rom);
++/* True once, after simple_list_run returned NULL because "Full library" was chosen (the original game library). */
++bool simple_list_full(void);
 +#endif
