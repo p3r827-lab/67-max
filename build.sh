@@ -7,7 +7,6 @@ if [ "${MSYSTEM:-}" != "MINGW64" ]; then echo "Open 'MSYS2 MINGW64' from the Sta
 for f in simple-ui.patch pokejohn.ico; do
   [ -f "$here/$f" ] || { echo "Missing $f beside build.sh. Put it there and run again."; exit 1; }
 done
-
 pacman -S --needed --noconfirm git mingw-w64-x86_64-{gcc,cmake,make,SDL2,zlib,python}
 
 src="$here/source"
@@ -17,9 +16,9 @@ fi
 cd "$src"
 # mgba: GB / GBC. armgba: GBA. melonds + dsperate-lr: DS. rcheevos: RetroAchievements. zlib: zipped games.
 git submodule update --init --depth 1 third_party/mgba third_party/armgba third_party/rcheevos third_party/zlib \
-    third_party/melonds third_party/dsperate-lr
+  third_party/melonds third_party/dsperate-lr
 if [ ! -f linux/simple_bar.h ]; then
-  git apply --ignore-whitespace "$here/simple-ui.patch" # the whole patch: the UI and the DS fix
+  git apply --ignore-whitespace "$here/simple-ui.patch"   # the whole patch: the UI and the DS fix
 elif [ ! -f shared/src/commonMain/cpp/nds/pk_nds_secure.h ]; then
   # an older source folder that already has the UI: take only the DS fix's files from the same patch
   # (DS: a retail dump's encrypted secure area is decrypted for melonDS, FreeBIOS can't, else DS games stay white)
@@ -27,7 +26,6 @@ elif [ ! -f shared/src/commonMain/cpp/nds/pk_nds_secure.h ]; then
 fi
 [ -f shared/src/commonMain/cpp/nds/pk_nds_secure.h ] || { echo "The DS fix did not apply (pk_nds_secure.h is missing). Send me the error above."; exit 1; }
 grep -q "pk_nds_secure::decrypt_secure_area" shared/src/commonMain/cpp/nds/pk_nds.cpp || { echo "The DS fix is not in pk_nds.cpp. Send me the error above."; exit 1; }
-
 # The FPS box goes below whichever bar is on top (the window's own, or the game's status bar in fullscreen), and smaller.
 sed -i 's|fps_draw(renderer, 6, (bar_fullscreen() ? 0 : bar_height(oh)) + 6, oh, shownFps);|fps_draw(renderer, 6, (barH ? barH : statusH) + 6, oh, shownFps);|' linux/main.c
 sed -i 's|const int s = oh / 150 < 2 ? 2 : oh / 150, cell|const int s = oh / 300 < 2 ? 2 : oh / 300, cell|' linux/simple_bar.h
@@ -46,9 +44,12 @@ cmake --build build/win-gba --target pokedaisy_gba_libretro -j 4
 # the program
 cmake -G "MinGW Makefiles" -S windows -B build/win-host
 cmake --build build/win-host -j 4
-# DS core (melonDS): the biggest build. If it fails, GB / GBC / GBA still work.
+
+# DS core (melonDS): the biggest build. The JIT is turned off (-DPD_DS_JIT=OFF) so DS games run on the interpreter by default:
+# with the JIT on, a DS game opens to a white window. If the build fails, GB / GBC / GBA still work.
+grep -rqs "PD_DS_JIT" windows shared libretro || { echo "PD_DS_JIT is not in the source: the JIT flag does nothing. Send me this message."; exit 1; }
 dsOk=1
-if cmake -G "MinGW Makefiles" -S windows/ds-core -B build/win-ds && cmake --build build/win-ds --target pokedaisy_ds_libretro -j 2; then
+if cmake -G "MinGW Makefiles" -S windows/ds-core -B build/win-ds -DPD_DS_JIT=OFF && cmake --build build/win-ds --target pokedaisy_ds_libretro -j 2; then
   :
 else
   dsOk=0
@@ -71,4 +72,4 @@ echo
 echo "Done. Your program is in: $out"
 echo "Put your games (.gba .gbc .gb .nds, or zips of them) in the roms folder beside PokeJohn.exe, or copy one as game.gba."
 echo "Cores built: GB/GBC, GBA$([ "$dsOk" = 1 ] && echo ', DS')"
-echo "DS check: run  PokeJohn.exe 2> log.txt  with a DS game; log.txt should say 'secure area: was encrypted' (or nothing if the game was already decrypted)."
+echo "DS check: run PokeJohn.exe 2> log.txt with a DS game; log.txt should say 'secure area: was encrypted' (or nothing if the game was already decrypted)."
