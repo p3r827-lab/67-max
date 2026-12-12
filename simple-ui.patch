@@ -1,5 +1,75 @@
+diff --git a/3ds/core/pd_games_gen.c b/3ds/core/pd_games_gen.c
+index 783b6b0..3b1ea92 100644
+--- a/3ds/core/pd_games_gen.c
++++ b/3ds/core/pd_games_gen.c
+@@ -4347,7 +4347,7 @@ const struct pd_game_entry pd_game_entries[] = {
+ const int pd_game_entry_count = 175;
+ 
+ const struct pd_theme pd_themes[] = {
+-    { 8, "POKéDAISY", 0xFFFFFF, false, false,
++    { 8, "POKéJOHN", 0xFFFFFF, false, false,
+       { { { { 0x9C8042, 2 }, { 0xE2D8C2, 1 } }, { { 0xB08524, 1 }, { 0xF5DDA9, 2 }, { 0xEABD5A, 1 } }, { { 0x9C8042, 2 }, { 0xE2D8C2, 1 } }, { { 0x3152CD, 2 }, { 0xA4C5F6, 1 } }, 2, 3, 2, 2, 0xF8F8F7, 0x89723D, 0xE2D8C2, 0xF8F8F7, 0xFFF7E5, 0x403723, 0xEAE3D5, 0xB3800F, 0xE1CCAA, 0x209C08, 0x3152CD, 0xA4C5F6, 0xDCE8FC, 0x3152CD, 0xA4C5F6, 0xA1967F, 0xDAD8D2, 0x383122, 0xD4BC86, 0xFFFFFF, 0x404850, 0xF8F8F7, 0xF8F8F7, PD_NO_SHADOW, 0xB3800F, 0xE1CCAA, 0xF5DDA9, 0xFFFFFF, 0x2F9E44, 0xE0A010, 0x20242C, 0x007BC6, 0x636363, 0 },
+         { { { 0x100F0D, 2 }, { 0x715F36, 1 } }, { { 0x181206, 1 }, { 0x78602A, 2 }, { 0x604C20, 1 } }, { { 0x100F0D, 2 }, { 0x715F36, 1 } }, { { 0x0B0D11, 2 }, { 0x4A62C8, 1 } }, 2, 3, 2, 2, 0x383122, 0xEDEAE2, 0x615230, 0x382E17, 0x614E24, 0xF5EDDC, 0x504222, 0xF7C964, 0x403214, 0x6BD65A, 0x86A6FF, 0x26315E, 0x1C2546, 0x86A6FF, 0x26315E, 0xA89F8A, 0x37352F, 0x070706, 0xC9A85E, 0xFFFFFF, 0x000000, 0x614E24, 0x382E17, PD_NO_SHADOW, 0xF7C964, 0x403214, 0x181206, 0xFFFFFF, 0x3FAF57, 0xF2C24A, 0x0C0E12, 0x0B5C94, 0x06263D, 140 } } },
+     { 20, "CHERRY", 0xFFD6E0, false, false,
+diff --git a/3ds/core/pd_library_draw.c b/3ds/core/pd_library_draw.c
+index dfa7289..aab84c6 100644
+--- a/3ds/core/pd_library_draw.c
++++ b/3ds/core/pd_library_draw.c
+@@ -570,7 +570,7 @@ static void view_chip(struct pd_canvas* c, int x, int y, int w, int h, int view,
+ }
+ 
+ static void games_page(struct pd_library* l, struct pd_canvas* c) {
+-    lib_title(c, "POKéDAISY", NULL, true);
++    lib_title(c, "POKéJOHN", NULL, true);
+     // The views as chips under the title, sharing its width (L / R step them).
+     int y = TITLE_Y + TITLE_H + LIB_M, h = 20, gap = 3, x = PAGE_X;
+     int room = PAGE_W - gap * (PD_VIEW_COUNT - 1);
+diff --git a/3ds/core/pd_library_saves.c b/3ds/core/pd_library_saves.c
+index 27b4ecd..9b63f33 100644
+--- a/3ds/core/pd_library_saves.c
++++ b/3ds/core/pd_library_saves.c
+@@ -1136,7 +1136,7 @@ bool lib_saves_unsaved(const struct pd_library* l) {
+ void lib_saves_ask_quit(struct pd_library* l) {
+     struct pd_library_saves* s = S(l);
+     if (s->dialog != NONE) return;
+-    confirm(s, C_QUIT, 0, "CLOSE POKEDAISY?", s->page == PD_PAGE_TRADE ? "The trades you made aren't saved." : "Your changes aren't saved.",
++    confirm(s, C_QUIT, 0, "CLOSE POKEJOHN?", s->page == PD_PAGE_TRADE ? "The trades you made aren't saved." : "Your changes aren't saved.",
+             "Close without saving them?");
+ }
+ 
+diff --git a/3ds/core/pd_library_top.c b/3ds/core/pd_library_top.c
+index 2c84547..7f1ed97 100644
+--- a/3ds/core/pd_library_top.c
++++ b/3ds/core/pd_library_top.c
+@@ -200,7 +200,7 @@ static void game_top(struct pd_library* l, struct pd_canvas* c) {
+     lib_page_backdrop(c);
+     // The title window: the logo, the game's name, its tags.
+     if (!g) {
+-        lib_top_title(c, -1, pd_tr("POKéDAISY"), NULL);
++        lib_top_title(c, -1, pd_tr("POKéJOHN"), NULL);
+         int lf = pd_list_box(c, TOP_M, TOP_BODY_Y, TOP_W - 2 * TOP_M, 96);
+         pd_text(c, TOP_M + lf + 8, TOP_BODY_Y + lf + 8, l->count ? pd_tr("No games in this view.") : pd_tr("No games yet."), PD_LABEL, PD_LABEL_SHADOW);
+         if (!l->count) {
+@@ -298,7 +298,7 @@ static void game_top(struct pd_library* l, struct pd_canvas* c) {
+ static void settings_top(struct pd_library* l, struct pd_canvas* c) {
+     pd_look_apply(NULL, l->settings);
+     lib_page_backdrop(c);
+-    lib_top_title(c, -1, pd_tr("POKéDAISY"), l->host ? l->host->version : NULL);
++    lib_top_title(c, -1, pd_tr("POKéJOHN"), l->host ? l->host->version : NULL);
+     int bh = TOP_BODY_END - TOP_BODY_Y;
+     pd_title_box(c, TOP_M, TOP_BODY_Y, 160, bh, PD_TITLE_FILL);
+     ui_art_at(c, &PD_LOGO, TOP_M + (160 - 96) / 2, TOP_BODY_Y + (bh - 96) / 2, 3);
+@@ -323,7 +323,7 @@ static void settings_top(struct pd_library* l, struct pd_canvas* c) {
+         { "HUD", "The party and minimap over the overworld." },
+         { "FLY STYLE", "SCENIC flies over the map, CLASSIC is the game's." },
+         { "LANGUAGE", "The menus' language. AUTO follows the game, else the console's." },
+-        { "VERSION", "This build of PokeDaisy." },
++        { "VERSION", "This build of PokeJohn." },
+         { "DEV LINK", "Where the dev tools reach this 3DS." },
+     };
+     for (size_t i = 0; i < sizeof HELP / sizeof HELP[0]; i++)
 diff --git a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
-index 092e18d..54f22b0 100644
+index 092e18d..702b75b 100644
 --- a/3ds/core/pd_menu.c
 +++ b/3ds/core/pd_menu.c
 @@ -28,6 +28,25 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
@@ -86,6 +156,15 @@ index 092e18d..54f22b0 100644
      if (down) {
          if (!m->touching) {
              m->touching = true;
+@@ -152,7 +210,7 @@ void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, c
+     if (h > c->h - 8) h = c->h - 8;
+     int x = (c->w - w) / 2, y = (c->h - h) / 2;
+     int f = pd_title_box(c, x, y, w, h, PD_TITLE_FILL);
+-    const char* name = "POKéDAISY";
++    const char* name = "POKéJOHN";
+     pd_text(c, x + (w - pd_text_width(name)) / 2, y + f + 6, name, PD_VALUE, PD_VALUE_SHADOW);
+     int ty = y + f + 30;
+     for (int i = 0; i < 3 && maxRows > 0; i++) {
 diff --git a/3ds/core/pd_style.c b/3ds/core/pd_style.c
 index 5b71182..f74e7a2 100644
 --- a/3ds/core/pd_style.c
@@ -179,11 +258,124 @@ index 5b71182..f74e7a2 100644
  }
  
  int pd_header_box(struct pd_canvas* c, int x, int y, int w, int h) {
+diff --git a/3ds/core/pd_tr_gen.c b/3ds/core/pd_tr_gen.c
+index 6a83131..8f57ef4 100644
+--- a/3ds/core/pd_tr_gen.c
++++ b/3ds/core/pd_tr_gen.c
+@@ -159,8 +159,8 @@ const struct pd_tr_entry pd_tr_table[990] = {
+     { "CLICK SOUND", { "CLICK SOUND", "SON DES CLICS", "KLICKTON", "SUONO CLIC", "SONIDO CLIC", "SOM DE CLIQUE", "SOM DE CLIQUE" } },
+     { "CLOSE", { "CLOSE", "FERMER", "SCHLIESSEN", "CHIUDI", "CERRAR", "FECHAR", "FECHAR" } },
+     { "CLOSE GAME", { "CLOSE GAME", "QUITTER LE JEU", "SPIEL BEENDEN", "CHIUDI GIOCO", "CERRAR JUEGO", "FECHAR JOGO", "FECHAR JOGO" } },
+-    { "CLOSE POKEDAISY?", { "CLOSE POKEDAISY?", "FERMER POKEDAISY ?", "POKEDAISY BEENDEN?", "CHIUDERE POKEDAISY?", "¿CERRAR POKEDAISY?", "FECHAR O POKEDAISY?", "FECHAR O POKEDAISY?" } },
+-    { "CLOSE POKéDAISY?", { "CLOSE POKéDAISY?", "FERMER POKéDAISY ?", "POKéDAISY SCHLIESSEN?", "CHIUDERE POKéDAISY?", "¿CERRAR POKéDAISY?", "FECHAR O POKéDAISY?", "FECHAR O POKéDAISY?" } },
++    { "CLOSE POKEJOHN?", { "CLOSE POKEJOHN?", "FERMER POKEJOHN ?", "POKEJOHN BEENDEN?", "CHIUDERE POKEJOHN?", "¿CERRAR POKEJOHN?", "FECHAR O POKEJOHN?", "FECHAR O POKEJOHN?" } },
++    { "CLOSE POKéJOHN?", { "CLOSE POKéJOHN?", "FERMER POKéJOHN ?", "POKéJOHN SCHLIESSEN?", "CHIUDERE POKéJOHN?", "¿CERRAR POKéJOHN?", "FECHAR O POKéJOHN?", "FECHAR O POKéJOHN?" } },
+     { "CLOUD SYNC", { "CLOUD SYNC", "SYNCHRO CLOUD", "CLOUD-SYNC", "SYNC CLOUD", "SINCRO EN LA NUBE", "SINCRONIA NA NUVEM", "SINCRONIZAÇÃO NA NUVEM" } },
+     { "CODE", { "CODE", NULL, NULL, "CODICE", "CÓDIGO", "CÓDIGO", "CÓDIGO" } },
+     { "COINS", { "COINS", "JETONS", "MÜNZEN", "GETTONI", "FICHAS", "FICHAS", "FICHAS" } },
+@@ -532,7 +532,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+     { "National", { "National", NULL, "Nationalen", "Nazionale", "Nacional", "Nacional", "Nacional" } },
+     { "National Dex. Both saves are written.", { "National Dex. Both saves are written.", "avant le Dex National. Les deux sont écrites.", "vor dem Nationaldex nimmt. Beide werden geschrieben.", "del Dex Nazionale. Si scrivono entrambi.", "de la Dex Nacional. Se escriben las dos.", "da Dex Nacional. Os dois são gravados.", "da Dex Nacional. Os dois são gravados." } },
+     { "Nickname (10 letters)", { "Nickname (10 letters)", "Surnom (10 lettres)", "Spitzname (10 Zeichen)", "Soprannome (10 lettere)", "Mote (10 letras)", "Apelido (10 letras)", "Alcunha (10 letras)" } },
+-    { "No Pokemon games found. Put them in roms/ beside PokeDaisy.", { "No Pokemon games found. Put them in roms/ beside PokeDaisy.", "Aucun jeu Pokémon trouvé. Mettez-les dans roms/ à côté de PokeDaisy.", "Keine Pokémon-Spiele gefunden. Leg sie in roms/ neben PokeDaisy.", "Nessun gioco Pokémon trovato. Mettili in roms/ accanto a PokeDaisy.", "No se han encontrado juegos de Pokémon. Ponlos en roms/ junto a PokeDaisy.", "Nenhum jogo de Pokémon encontrado. Coloque-os em roms/ ao lado do PokeDaisy.", "Nenhum jogo Pokémon encontrado. Coloca-os em roms/ ao lado do PokeDaisy." } },
++    { "No Pokemon games found. Put them in roms/ beside PokeJohn.", { "No Pokemon games found. Put them in roms/ beside PokeJohn.", "Aucun jeu Pokémon trouvé. Mettez-les dans roms/ à côté de PokeJohn.", "Keine Pokémon-Spiele gefunden. Leg sie in roms/ neben PokeJohn.", "Nessun gioco Pokémon trovato. Mettili in roms/ accanto a PokeJohn.", "No se han encontrado juegos de Pokémon. Ponlos en roms/ junto a PokeJohn.", "Nenhum jogo de Pokémon encontrado. Coloque-os em roms/ ao lado do PokeJohn.", "Nenhum jogo Pokémon encontrado. Coloca-os em roms/ ao lado do PokeJohn." } },
+     { "No Pokémon like that can exist", { "No Pokémon like that can exist", "Un tel Pokémon ne peut pas exister", "So ein Pokémon kann es nicht geben", "Un Pokémon così non può esistere", "No puede existir un Pokémon así", "Não pode existir um Pokémon assim", "Não pode existir um Pokémon assim" } },
+     { "No REPEL in your bag", { "No REPEL in your bag", "Pas de REPOUSSE dans le sac", "Kein SCHUTZ im Beutel", "Nessun REPELLENTE nella borsa", "No hay REPELENTE en la mochila", "Nenhum REPELENTE na mochila", "Nenhum REPELENTE na mochila" } },
+     { "No bike in your bag", { "No bike in your bag", "Pas de vélo dans le sac", "Kein Rad im Beutel", "Nessuna bici nella borsa", "No hay bici en la mochila", "Nenhuma bicicleta na mochila", "Nenhuma bicicleta na mochila" } },
+@@ -561,7 +561,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+     { "None left in the bag.", { "None left in the bag.", "Il n'y en a plus dans le sac.", "Keins mehr im Beutel.", "Non ce ne sono più nella borsa.", "No quedan en la mochila.", "Não sobrou nenhum na mochila.", "Não resta nenhum na mochila." } },
+     { "None of your other GBA saves has one, or one that evolves into it by trading.", { "None of your other GBA saves has one, or one that evolves into it by trading.", "Aucune autre sauvegarde GBA n'en a, ni de Pokémon qui évolue en lui par échange.", "Keiner deiner anderen GBA-Spielstände hat eines oder eines, das sich durch Tausch dazu entwickelt.", "Nessun altro salvataggio GBA ne ha uno, né uno che si evolve in lui con lo scambio.", "Ninguna otra partida de GBA tiene uno ni uno que evolucione a él al cambiarlo.", "Nenhum outro save de GBA tem um, nem um que evolua para ele por troca.", "Nenhum outro jogo de GBA tem um, nem um que evolua para ele por troca." } },
+     { "None yet", { "None yet", "Aucun pour l'instant", "Noch keine", "Ancora nessuno", "Ninguno aún", "Nenhuma ainda", "Ainda nenhuma" } },
+-    { "Not a game PokeDaisy plays:", { "Not a game PokeDaisy plays:", "PokeDaisy ne lance pas ce jeu :", "Kein Spiel, das PokeDaisy startet:", "PokeDaisy non avvia questo gioco:", "PokeDaisy no ejecuta este juego:", "PokeDaisy não roda este jogo:", "O PokeDaisy não corre este jogo:" } },
++    { "Not a game PokeJohn plays:", { "Not a game PokeJohn plays:", "PokeJohn ne lance pas ce jeu :", "Kein Spiel, das PokeJohn startet:", "PokeJohn non avvia questo gioco:", "PokeJohn no ejecuta este juego:", "PokeJohn não roda este jogo:", "O PokeJohn não corre este jogo:" } },
+     { "Not for this game:", { "Not for this game:", "Pas pour ce jeu :", "Nicht für dieses Spiel:", "Non per questo gioco:", "No para este juego:", "Não para este jogo:", "Não para este jogo:" } },
+     { "Not found in the wild.", { "Not found in the wild.", "Introuvable à l'état sauvage.", "Nicht in freier Wildbahn zu finden.", "Non si trova allo stato selvatico.", "No aparece en estado salvaje.", "Não aparece em estado selvagem.", "Não aparece em estado selvagem." } },
+     { "Not now: close the game's menus and battles first.", { "Not now: close the game's menus and battles first.", "Pas maintenant : fermez d'abord les menus et combats du jeu.", "Geht nicht, solange ein Menü offen ist oder ein Kampf läuft.", "Non ora: chiudi prima menu e lotte del gioco.", "Ahora no: cierra antes los menús y combates del juego.", "Agora não: feche antes os menus e batalhas do jogo.", "Agora não: feche antes os menus e batalhas do jogo." } },
+@@ -611,7 +611,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+     { "POCKET FULL", { "POCKET FULL", "POCHE PLEINE", "TASCHE VOLL", "TASCA PIENA", "BOLSILLO LLENO", "BOLSO CHEIO", "BOLSO CHEIO" } },
+     { "POKé BALLS", { "POKé BALLS", NULL, "BÄLLE", "POKé BALL", NULL, "POKé BOLAS", "POKé BOLAS" } },
+     { "POKé TRANSFER", { "POKé TRANSFER", "POKé TRANSFERT", "POKé-TRANSFER", "POKéTRASFERIMENTO", "POKéTRANSFER", NULL, NULL } },
+-    { "POKéDAISY CLOSED UNEXPECTEDLY", { "POKéDAISY CLOSED UNEXPECTEDLY", "POKéDAISY S'EST FERMÉ D'UN COUP", "POKéDAISY WURDE UNERWARTET BEENDET", "POKéDAISY SI È CHIUSO DI COLPO", "POKéDAISY SE CERRÓ DE REPENTE", "O POKéDAISY FECHOU DE REPENTE", "O POKéDAISY FECHOU DE REPENTE" } },
++    { "POKéJOHN CLOSED UNEXPECTEDLY", { "POKéJOHN CLOSED UNEXPECTEDLY", "POKéJOHN S'EST FERMÉ D'UN COUP", "POKéJOHN WURDE UNERWARTET BEENDET", "POKéJOHN SI È CHIUSO DI COLPO", "POKéJOHN SE CERRÓ DE REPENTE", "O POKéJOHN FECHOU DE REPENTE", "O POKéJOHN FECHOU DE REPENTE" } },
+     { "POKéDEX", { "POKéDEX", NULL, NULL, NULL, NULL, NULL, NULL } },
+     { "POKéMON", { "POKéMON", NULL, NULL, NULL, NULL, NULL, NULL } },
+     { "POKéMON %d", { "POKéMON %d", NULL, NULL, NULL, NULL, NULL, NULL } },
+@@ -890,7 +890,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+     { "There's no guide for this game yet.", { "There's no guide for this game yet.", "Pas encore de guide pour ce jeu.", "Für dieses Spiel gibt es noch keinen Guide.", "Non c'è ancora una guida per questo gioco.", "Aún no hay guía para este juego.", "Ainda não há guia para este jogo.", "Ainda não há guia para este jogo." } },
+     { "This Pichu can't be transferred", { "This Pichu can't be transferred", "Ce Pichu ne peut pas être transféré", "Dieses Pichu kann nicht transferiert werden", "Questo Pichu non si può trasferire", "Este Pichu no se puede transferir", "Este Pichu não pode ser transferido", "Este Pichu não pode ser transferido" } },
+     { "This Pokémon can't go to Pal Park", { "This Pokémon can't go to Pal Park", "Ce Pokémon ne peut pas aller au Parc des Amis", "Dieses Pokémon kann nicht in den Park der Freunde", "Questo Pokémon non può andare al Parco Amici", "Este Pokémon no puede ir al Parque Compi", "Este Pokémon não pode ir ao Pal Park", "Este Pokémon não pode ir ao Pal Park" } },
+-    { "This build of PokeDaisy.", { "This build of PokeDaisy.", "Cette version de PokeDaisy.", "Diese Version von PokeDaisy.", "Questa versione di PokeDaisy.", "Esta versión de PokeDaisy.", "Esta versão do PokeDaisy.", "Esta versão do PokeDaisy." } },
++    { "This build of PokeJohn.", { "This build of PokeJohn.", "Cette version de PokeJohn.", "Diese Version von PokeJohn.", "Questa versione di PokeJohn.", "Esta versión de PokeJohn.", "Esta versão do PokeJohn.", "Esta versão do PokeJohn." } },
+     { "This game has no save yet", { "This game has no save yet", "Ce jeu n'a pas encore de sauvegarde", "Dieses Spiel hat noch keinen Spielstand", "Questo gioco non ha ancora un salvataggio", "Este juego aún no tiene partida guardada", "Este jogo ainda não tem save", "Este jogo ainda não tem gravação" } },
+     { "This game has no save yet.", { "This game has no save yet.", "Ce jeu n'a pas encore de sauvegarde.", "Dieses Spiel hat noch keinen Spielstand.", "Questo gioco non ha ancora un salvataggio.", "Este juego aún no tiene partida.", "Este jogo ainda não tem save.", "Este jogo ainda não tem jogo guardado." } },
+     { "This game's map isn't drawn", { "This game's map isn't drawn", "La carte de ce jeu", "Die Karte dieses Spiels", "La mappa di questo gioco", "El mapa de este juego", "O mapa deste jogo", "O mapa deste jogo" } },
+diff --git a/3ds/tools/tr_3ds.txt b/3ds/tools/tr_3ds.txt
+index 53c6e7d..0589a6d 100644
+--- a/3ds/tools/tr_3ds.txt
++++ b/3ds/tools/tr_3ds.txt
+@@ -44,7 +44,7 @@
+ "The party and minimap over the overworld." to Tr(fr = "L'équipe et la mini carte sur le monde.", de = "Das Team und die Minikarte über der Spielwelt.", it = "La squadra e la minimappa sul mondo.", es = "El equipo y el minimapa sobre el mundo.", br = "A equipe e o minimapa sobre o mundo.", pt = "A equipa e o minimapa sobre o mundo."),
+ "Shown over the overworld, off in menus and battles." to Tr(fr = "Sur le monde, caché en menu et en combat.", de = "Über der Spielwelt, aus in Menüs und Kämpfen.", it = "Sul mondo, nascosto in menu e lotte.", es = "Sobre el mundo, oculto en menús y combates.", br = "Sobre o mundo, oculto em menus e batalhas.", pt = "Sobre o mundo, oculto em menus e combates."),
+ "Ratings of each move against the foe." to Tr(fr = "La note de chaque capacité contre l'adversaire.", de = "Bewertung jeder Attacke gegen den Gegner.", it = "Il voto di ogni mossa contro l'avversario.", es = "La nota de cada movimiento contra el rival.", br = "A nota de cada golpe contra o oponente.", pt = "A nota de cada golpe contra o adversário."),
+-"This build of PokeDaisy." to Tr(fr = "Cette version de PokeDaisy.", de = "Diese Version von PokeDaisy.", it = "Questa versione di PokeDaisy.", es = "Esta versión de PokeDaisy.", br = "Esta versão do PokeDaisy.", pt = "Esta versão do PokeDaisy."),
++"This build of PokeJohn." to Tr(fr = "Cette version de PokeJohn.", de = "Diese Version von PokeJohn.", it = "Questa versione di PokeJohn.", es = "Esta versión de PokeJohn.", br = "Esta versão do PokeJohn.", pt = "Esta versão do PokeJohn."),
+ "FireRed, LeafGreen, Ruby, Sapphire and Emerald." to Tr(fr = "Rouge Feu, Vert Feuille, Rubis, Saphir et Émeraude.", de = "Feuerrot, Blattgrün, Rubin, Saphir und Smaragd.", it = "Rosso Fuoco, Verde Foglia, Rubino, Zaffiro e Smeraldo.", es = "Rojo Fuego, Verde Hoja, Rubí, Zafiro y Esmeralda.", br = "FireRed, LeafGreen, Ruby, Sapphire e Emerald.", pt = "FireRed, LeafGreen, Ruby, Sapphire e Emerald."),
+ "FireRed, LeafGreen, Ruby, Sapphire, Emerald" to Tr(fr = "Rouge Feu, Vert Feuille, Rubis, Saphir, Émeraude", de = "Feuerrot, Blattgrün, Rubin, Saphir, Smaragd", it = "Rosso Fuoco, Verde Foglia, Rubino, Zaffiro, Smeraldo", es = "Rojo Fuego, Verde Hoja, Rubí, Zafiro, Esmeralda", br = "FireRed, LeafGreen, Ruby, Sapphire, Emerald", pt = "FireRed, LeafGreen, Ruby, Sapphire, Emerald"),
+ "Loading the game..." to Tr(fr = "Chargement du jeu...", de = "Spiel wird geladen...", it = "Caricamento del gioco...", es = "Cargando el juego...", br = "Carregando o jogo...", pt = "A carregar o jogo..."),
+@@ -54,12 +54,12 @@
+ "Pick one below." to Tr(fr = "Choisissez ci-dessous.", de = "Wähle unten einen aus.", it = "Scegline uno qui sotto.", es = "Elige uno abajo.", br = "Escolha um abaixo.", pt = "Escolhe um abaixo."),
+ "Press B." to Tr(fr = "Appuyez sur B.", de = "Drück B.", it = "Premi B.", es = "Pulsa B.", br = "Aperte B.", pt = "Carrega em B."),
+ "Couldn't open the game:" to Tr(fr = "Impossible d'ouvrir le jeu :", de = "Das Spiel ließ sich nicht öffnen:", it = "Impossibile aprire il gioco:", es = "No se pudo abrir el juego:", br = "Não deu para abrir o jogo:", pt = "Não foi possível abrir o jogo:"),
+-"Not a game PokeDaisy plays:" to Tr(fr = "PokeDaisy ne lance pas ce jeu :", de = "Kein Spiel, das PokeDaisy startet:", it = "PokeDaisy non avvia questo gioco:", es = "PokeDaisy no ejecuta este juego:", br = "PokeDaisy não roda este jogo:", pt = "O PokeDaisy não corre este jogo:"),
++"Not a game PokeJohn plays:" to Tr(fr = "PokeJohn ne lance pas ce jeu :", de = "Kein Spiel, das PokeJohn startet:", it = "PokeJohn non avvia questo gioco:", es = "PokeJohn no ejecuta este juego:", br = "PokeJohn não roda este jogo:", pt = "O PokeJohn não corre este jogo:"),
+ "The game didn't start:" to Tr(fr = "Le jeu n'a pas démarré :", de = "Das Spiel ist nicht gestartet:", it = "Il gioco non è partito:", es = "El juego no ha arrancado:", br = "O jogo não iniciou:", pt = "O jogo não arrancou:"),
+ "The game didn't start (mGBA):" to Tr(fr = "Le jeu n'a pas démarré (mGBA) :", de = "Das Spiel ist nicht gestartet (mGBA):", it = "Il gioco non è partito (mGBA):", es = "El juego no ha arrancado (mGBA):", br = "O jogo não iniciou (mGBA):", pt = "O jogo não arrancou (mGBA):"),
+ "The game didn't start (armGBA):" to Tr(fr = "Le jeu n'a pas démarré (armGBA) :", de = "Das Spiel ist nicht gestartet (armGBA):", it = "Il gioco non è partito (armGBA):", es = "El juego no ha arrancado (armGBA):", br = "O jogo não iniciou (armGBA):", pt = "O jogo não arrancou (armGBA):"),
+ "The game didn't start (gpSP):" to Tr(fr = "Le jeu n'a pas démarré (gpSP) :", de = "Das Spiel ist nicht gestartet (gpSP):", it = "Il gioco non è partito (gpSP):", es = "El juego no ha arrancado (gpSP):", br = "O jogo não iniciou (gpSP):", pt = "O jogo não arrancou (gpSP):"),
+-"CLOSE POKEDAISY?" to Tr(fr = "FERMER POKEDAISY ?", de = "POKEDAISY BEENDEN?", it = "CHIUDERE POKEDAISY?", es = "¿CERRAR POKEDAISY?", br = "FECHAR O POKEDAISY?", pt = "FECHAR O POKEDAISY?"),
++"CLOSE POKEJOHN?" to Tr(fr = "FERMER POKEJOHN ?", de = "POKEJOHN BEENDEN?", it = "CHIUDERE POKEJOHN?", es = "¿CERRAR POKEJOHN?", br = "FECHAR O POKEJOHN?", pt = "FECHAR O POKEJOHN?"),
+ 
+ // --- the save tools (SAVE EDITOR, TRADE SAVES) ---
+ "A: OPEN ITS SAVE   B: GAMES" to Tr(fr = "A : OUVRIR SA SAUVEGARDE   B : JEUX", de = "A: SPIELSTAND ÖFFNEN   B: SPIELE", it = "A: APRI IL SALVATAGGIO   B: GIOCHI", es = "A: ABRIR SU PARTIDA   B: JUEGOS", br = "A: ABRIR O SAVE   B: JOGOS", pt = "A: ABRIR O JOGO GUARDADO   B: JOGOS"),
+@@ -389,7 +389,7 @@
+ "Save folder set to default" to Tr(fr = "Dossier des sauvegardes par défaut", de = "Spielstand-Ordner auf Standard gesetzt", it = "Cartella salvataggi predefinita", es = "Carpeta de partidas por defecto", br = "Pasta de saves no padrão", pt = "Pasta de guardados predefinida"),
+ // --- the desktop game list (linux/library.c) ---
+ "No games in this view yet." to Tr(fr = "Aucun jeu dans cette vue pour l'instant.", de = "Noch keine Spiele in dieser Ansicht.", it = "Ancora nessun gioco in questa vista.", es = "Aún no hay juegos en esta vista.", br = "Ainda não há jogos nesta visão.", pt = "Ainda não há jogos nesta vista."),
+-"No Pokemon games found. Put them in roms/ beside PokeDaisy." to Tr(fr = "Aucun jeu Pokémon trouvé. Mettez-les dans roms/ à côté de PokeDaisy.", de = "Keine Pokémon-Spiele gefunden. Leg sie in roms/ neben PokeDaisy.", it = "Nessun gioco Pokémon trovato. Mettili in roms/ accanto a PokeDaisy.", es = "No se han encontrado juegos de Pokémon. Ponlos en roms/ junto a PokeDaisy.", br = "Nenhum jogo de Pokémon encontrado. Coloque-os em roms/ ao lado do PokeDaisy.", pt = "Nenhum jogo Pokémon encontrado. Coloca-os em roms/ ao lado do PokeDaisy."),
++"No Pokemon games found. Put them in roms/ beside PokeJohn." to Tr(fr = "Aucun jeu Pokémon trouvé. Mettez-les dans roms/ à côté de PokeJohn.", de = "Keine Pokémon-Spiele gefunden. Leg sie in roms/ neben PokeJohn.", it = "Nessun gioco Pokémon trovato. Mettili in roms/ accanto a PokeJohn.", es = "No se han encontrado juegos de Pokémon. Ponlos en roms/ junto a PokeJohn.", br = "Nenhum jogo de Pokémon encontrado. Coloque-os em roms/ ao lado do PokeJohn.", pt = "Nenhum jogo Pokémon encontrado. Coloca-os em roms/ ao lado do PokeJohn."),
+ "SHARED SAVES" to Tr(fr = "SAUVEGARDES PARTAGÉES", de = "GETEILTE SPIELSTÄNDE", it = "SALVATAGGI CONDIVISI", es = "PARTIDAS COMPARTIDAS", br = "SAVES COMPARTILHADOS", pt = "JOGOS GUARDADOS PARTILHADOS"),
+ "LCD FILTER" to Tr(fr = "FILTRE LCD", de = "LCD-FILTER", it = "FILTRO LCD", es = "FILTRO LCD", br = "FILTRO LCD", pt = "FILTRO LCD"),
+ "A/B BUTTONS" to Tr(fr = "BOUTONS A/B", de = "A/B-TASTEN", it = "TASTI A/B", es = "BOTONES A/B", br = "BOTÕES A/B", pt = "BOTÕES A/B"),
+@@ -401,14 +401,14 @@
+ "Your party, PC boxes, money and bag." to Tr(fr = "Votre équipe, vos boîtes PC, votre argent et votre sac.", de = "Dein Team, PC-Boxen, Geld und Beutel.", it = "La tua squadra, i box del PC, i soldi e la borsa.", es = "Tu equipo, las cajas del PC, el dinero y la mochila.", br = "Sua equipe, caixas do PC, dinheiro e mochila.", pt = "A tua equipa, caixas do PC, dinheiro e mochila."),
+ "Trade Pokemon between two of your saves." to Tr(fr = "Échangez des Pokémon entre deux de vos sauvegardes.", de = "Tausche Pokémon zwischen zwei deiner Spielstände.", it = "Scambia Pokémon tra due dei tuoi salvataggi.", es = "Intercambia Pokémon entre dos de tus partidas.", br = "Troque Pokémon entre dois dos seus saves.", pt = "Troca Pokémon entre dois dos teus jogos guardados."),
+ "CHOOSE" to Tr(fr = "CHOISIR", de = "WÄHLEN", it = "SCEGLI", es = "ELEGIR", br = "ESCOLHER", pt = "ESCOLHER"),
+-"CLOSE POKéDAISY?" to Tr(fr = "FERMER POKéDAISY ?", de = "POKéDAISY SCHLIESSEN?", it = "CHIUDERE POKéDAISY?", es = "¿CERRAR POKéDAISY?", br = "FECHAR O POKéDAISY?", pt = "FECHAR O POKéDAISY?"),
++"CLOSE POKéJOHN?" to Tr(fr = "FERMER POKéJOHN ?", de = "POKéJOHN SCHLIESSEN?", it = "CHIUDERE POKéJOHN?", es = "¿CERRAR POKéJOHN?", br = "FECHAR O POKéJOHN?", pt = "FECHAR O POKéJOHN?"),
+ "Sorted by name" to Tr(fr = "Trié par nom", de = "Nach Name sortiert", it = "Ordinati per nome", es = "Ordenados por nombre", br = "Ordenados por nome", pt = "Ordenados por nome"),
+ "Sorted by last played" to Tr(fr = "Trié par dernière partie", de = "Nach zuletzt gespielt sortiert", it = "Ordinati per ultima partita", es = "Ordenados por última partida", br = "Ordenados por último jogado", pt = "Ordenados por último jogado"),
+ "Sorted by date added" to Tr(fr = "Trié par date d'ajout", de = "Nach Hinzufügedatum sortiert", it = "Ordinati per data di aggiunta", es = "Ordenados por fecha de adición", br = "Ordenados por data de adição", pt = "Ordenados por data de adição"),
+ "Coming to the Linux version soon" to Tr(fr = "Bientôt dans la version Linux", de = "Kommt bald in die Linux-Version", it = "In arrivo nella versione Linux", es = "Pronto en la versión de Linux", br = "Em breve na versão Linux", pt = "Em breve na versão Linux"),
+ "Coming to the Windows version soon" to Tr(fr = "Bientôt dans la version Windows", de = "Kommt bald in die Windows-Version", it = "In arrivo nella versione Windows", es = "Pronto en la versión de Windows", br = "Em breve na versão Windows", pt = "Em breve na versão Windows"),
+ "SEND A BUG REPORT?" to Tr(fr = "SIGNALER UN BUG ?", de = "FEHLER MELDEN?", it = "SEGNALARE UN BUG?", es = "¿INFORMAR DE UN ERROR?", br = "RELATAR UM ERRO?", pt = "COMUNICAR UM ERRO?"),
+-"POKéDAISY CLOSED UNEXPECTEDLY" to Tr(fr = "POKéDAISY S'EST FERMÉ D'UN COUP", de = "POKéDAISY WURDE UNERWARTET BEENDET", it = "POKéDAISY SI È CHIUSO DI COLPO", es = "POKéDAISY SE CERRÓ DE REPENTE", br = "O POKéDAISY FECHOU DE REPENTE", pt = "O POKéDAISY FECHOU DE REPENTE"),
++"POKéJOHN CLOSED UNEXPECTEDLY" to Tr(fr = "POKéJOHN S'EST FERMÉ D'UN COUP", de = "POKéJOHN WURDE UNERWARTET BEENDET", it = "POKéJOHN SI È CHIUSO DI COLPO", es = "POKéJOHN SE CERRÓ DE REPENTE", br = "O POKéJOHN FECHOU DE REPENTE", pt = "O POKéJOHN FECHOU DE REPENTE"),
+ "Sending the bug report..." to Tr(fr = "Envoi du rapport de bug...", de = "Fehlerbericht wird gesendet...", it = "Invio della segnalazione...", es = "Enviando el informe de error...", br = "Enviando o relatório de erro...", pt = "A enviar o relatório de erro..."),
+ "Bug report sent: %s (copied)" to Tr(fr = "Rapport envoyé : %s (copié)", de = "Bericht gesendet: %s (kopiert)", it = "Segnalazione inviata: %s (copiata)", es = "Informe enviado: %s (copiado)", br = "Relatório enviado: %s (copiado)", pt = "Relatório enviado: %s (copiado)"),
+ "The bug report couldn't be sent" to Tr(fr = "Le rapport n'a pas pu être envoyé", de = "Der Bericht ließ sich nicht senden", it = "Non è stato possibile inviare la segnalazione", es = "No se pudo enviar el informe", br = "Não foi possível enviar o relatório", pt = "Não foi possível enviar o relatório"),
 diff --git a/linux/library.c b/linux/library.c
-index a8ad2ca..838e462 100644
+index a8ad2ca..2319723 100644
 --- a/linux/library.c
 +++ b/linux/library.c
-@@ -108,7 +108,7 @@ static char dataDir[PATH_MAX], savesDir[PATH_MAX], stateFile[PATH_MAX], titlesFi
+@@ -37,6 +37,7 @@
+ #include "pd_bps.h"
+ #include "pd_ds_save.h"
+ #include "pd_fs.h"
++#include "pokejohn_logo.h"
+ #include "pd_games.h"
+ #include "pd_icons_gen.h"
+ #include "pd_library.h"
+@@ -108,7 +109,7 @@ static char dataDir[PATH_MAX], savesDir[PATH_MAX], stateFile[PATH_MAX], titlesFi
  static const struct lib_host *host;
  static struct pd_settings settings;
  static int page = P_GAMES, focus = F_GAMES, view = V_ALL, sortBy = S_NAME, railCursor, headerCursor;
@@ -192,7 +384,25 @@ index a8ad2ca..838e462 100644
  // A seasonal theme's window opened: its one-time "a limited theme is here" notice (once a season, kept in library.txt).
  static bool seasonalAsk;
  static int seasonalTheme;
-@@ -4223,6 +4223,10 @@ static void ring(struct pd_canvas *c, int x, int y, int w, int h) {
+@@ -1525,7 +1526,7 @@ static const struct pd_library_host toolHost = {
+     .read_card = tool_read_card,
+     .settings_changed = tool_settings_changed,
+     .cache_changed = tool_cache_changed,
+-    .version = "PokeDaisy",
++    .version = "PokeJohn",
+     .edit_text = tool_edit_text,
+ };
+ 
+@@ -3659,7 +3660,7 @@ static void desktop_entry(const struct game *g) {
+     say("Couldn't write the shortcut");
+     return;
+   }
+-  fprintf(f, "[Desktop Entry]\nType=Application\nName=%s\nComment=PokeDaisy\nExec=", g->title);
++  fprintf(f, "[Desktop Entry]\nType=Application\nName=%s\nComment=PokeJohn\nExec=", g->title);
+   exec_quote(f, exePath);
+   fputc(' ', f);
+   exec_quote(f, g->path);
+@@ -4223,6 +4224,10 @@ static void ring(struct pd_canvas *c, int x, int y, int w, int h) {
  static uint32_t *pagePx;
  static int pageW, pageH, pageDark = -1;
  static void backdrop(struct pd_canvas *c) {
@@ -203,7 +413,7 @@ index a8ad2ca..838e462 100644
    if (!pagePx || pageW != c->w || pageH != c->h || pageDark != pd_dark) {
      free(pagePx);
      pagePx = malloc((size_t)c->w * c->h * 4);
-@@ -4285,7 +4289,7 @@ static void draw_rail(struct pd_canvas *c) {
+@@ -4285,7 +4290,7 @@ static void draw_rail(struct pd_canvas *c) {
      ui_art_at(c, art[i], x + (w - 32) / 2, y + 5, 2);
      const char *name = pd_tr(PAGE_NAMES[i]);
      int tw = pd_text_width(name);
@@ -212,15 +422,20 @@ index a8ad2ca..838e462 100644
      if (focus == F_RAIL && railCursor == i)
        ring(c, x, y, w, ih);
      hit_add(x, y, w, ih, LIB_HIT_RAIL, i);
-@@ -4304,13 +4308,15 @@ static void draw_header(struct pd_canvas *c, int x, int w, const char *title, bo
+@@ -4304,13 +4309,20 @@ static void draw_header(struct pd_canvas *c, int x, int w, const char *title, bo
      f = 2;
    } else
      f = pd_title_box(c, x, M, w, HEADER_H, PD_TITLE_FILL);
 -  lib_draw_logo_24(c, x + f + 3, M + (HEADER_H - 24) / 2);
 -  pd_text(c, x + f + 32, pd_text_y(M, HEADER_H), pd_tr(title), PD_HEADER_TEXT, PD_HEADER_SHADOW);
-+  const int titleX = pd_style ? x + f + 10 : x + f + 32; // the simple look has no logo
-+  if (!pd_style)
-+    lib_draw_logo_24(c, x + f + 3, M + (HEADER_H - 24) / 2);
++  const int titleX = x + f + 32;
++  { // the PokeJohn mark
++    const int lx = x + f + 3, ly = M + (HEADER_H - 24) / 2;
++    for (int j = 0; j < 24; j++)
++      for (int i = 0; i < 24; i++)
++        if (POKEJOHN_LOGO[j * 24 + i] >> 24)
++          pd_fill(c, lx + i, ly + j, 1, 1, POKEJOHN_LOGO[j * 24 + i] & 0xFFFFFF);
++  }
 +  pd_text(c, titleX, pd_text_y(M, HEADER_H), pd_tr(title), PD_HEADER_TEXT, PD_HEADER_SHADOW);
    if (!buttons)
      return;
@@ -231,7 +446,7 @@ index a8ad2ca..838e462 100644
      if (fr - fx > 60) {
        int lf = pd_list_box(c, fx, M + f + 2, fr - fx, HEADER_H - 2 * f - 4);
        int tx = fx + lf + 4, tw = fr - fx - 2 * lf - 8, ty = pd_text_y(M + f + 2, HEADER_H - 2 * f - 4);
-@@ -4368,7 +4374,9 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4368,7 +4380,9 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
      int v = vs[i], pw = pill_width(v);
      const struct look *k = &LOOKS[v];
      bool on = v == view;
@@ -242,7 +457,7 @@ index a8ad2ca..838e462 100644
        struct pd_layer edge = {k->shadow, 2};
        pd_layered_box(c, px, y, pw, PILL_H, 5, &edge, 1, k->back);
        for (int sy = y + 2; sy < y + PILL_H - 2; sy += 2)
-@@ -4379,7 +4387,8 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4379,7 +4393,8 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
        struct pd_layer edge = {k->back, 3};
        pd_layered_box(c, px, y, pw, PILL_H, 5, &edge, 1, PD_TITLE_FILL);
      }
@@ -252,7 +467,7 @@ index a8ad2ca..838e462 100644
      int tx = px + 8, ty = pd_text_y(y, PILL_H);
      if (v == V_FAV || v == V_RECENT) {
        mono(c, v == V_FAV ? &PD_ICON_STAR : &PD_ICON_CLOCK, tx, y + (PILL_H - 9) / 2, 1, on ? 0xFFFFFF : k->back);
-@@ -4388,7 +4397,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4388,7 +4403,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
      tx += pd_text(c, tx, ty, pd_tr(VIEW_NAMES[v]), text, shadow) + 5;
      char count[16];
      snprintf(count, sizeof count, "%d", counts[v]);
@@ -261,7 +476,7 @@ index a8ad2ca..838e462 100644
      if (focus == F_PILLS && on)
        ring(c, px, y, pw, PILL_H);
      hit_add_clipped(px, y, pw, PILL_H, x, y - 2, w, PILL_H + 4, LIB_HIT_PILL, v);
-@@ -4496,6 +4505,34 @@ static void title_line(struct pd_canvas *c, const struct game *g, int x, int y,
+@@ -4496,11 +4511,39 @@ static void title_line(struct pd_canvas *c, const struct game *g, int x, int y,
      mono(c, &SAVE_ICON, ix + 2, y + 4, 1, PD_LABEL);
  }
  
@@ -296,7 +511,13 @@ index a8ad2ca..838e462 100644
  static void draw_games(struct pd_canvas *c) {
    if (!shownCount) {
      int f = pd_list_box(c, contentX, contentY, contentW, 44);
-@@ -4528,6 +4565,43 @@ static void draw_games(struct pd_canvas *c) {
+     pd_text_fit(c, contentX + f + 8, contentY + 14, contentW - 2 * f - 16,
+-                pd_tr(*query ? "No games found." : gameCount ? "No games in this view yet." : "No Pokemon games found. Put them in roms/ beside PokeDaisy."),
++                pd_tr(*query ? "No games found." : gameCount ? "No games in this view yet." : "No Pokemon games found. Put them in roms/ beside PokeJohn."),
+                 PD_LABEL, PD_LABEL_SHADOW);
+     return;
+   }
+@@ -4528,6 +4571,43 @@ static void draw_games(struct pd_canvas *c) {
          ring(c, x, y, tw, th);
        hit_add_clipped(x, y, tw, th, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
@@ -340,10 +561,54 @@ index a8ad2ca..838e462 100644
    } else {
      columns = 1;
      int rh = 46, rowH = rh + 6;
+@@ -4732,7 +4812,7 @@ void library_draw(struct pd_canvas *c) {
+   contentX = x;
+   contentW = w;
+   if (page == P_GAMES) {
+-    draw_header(c, x, w, "POKéDAISY", true);
++    draw_header(c, x, w, "POKéJOHN", true);
+     int py = M + HEADER_H + GAP;
+     draw_pills(c, x, py, w);
+     contentY = py + PILL_H + GAP;
+@@ -5074,7 +5154,7 @@ void library_draw_top(struct pd_canvas *c, uint32_t clear) {
+     const char *rows[2] = {"YES", "NO"};
+     int w = 240, h = 2 * 6 + 24 + 2 * 24 + 4;
+     int x = (c->w - w) / 2, y = (c->h - h) / 2;
+-    int f = window(c, x, y, w, h, pd_tr("CLOSE POKéDAISY?"), rows, 2, menuCursor);
++    int f = window(c, x, y, w, h, pd_tr("CLOSE POKéJOHN?"), rows, 2, menuCursor);
+     for (int i = 0; i < 2; i++)
+       hit_add(x + f + 2, y + f + 4 + 24 + i * 24, w - 2 * f - 4, 22, LIB_HIT_CLOSE, i);
+   }
+@@ -5093,7 +5173,7 @@ void library_draw_top(struct pd_canvas *c, uint32_t clear) {
+   }
+   if (bugAsk) {
+     // After a crash: what happened, then the choice; from SETTINGS: the question alone. NO / NOT NOW leaves it be.
+-    const char *title = pd_tr(bugAskCrash ? "POKéDAISY CLOSED UNEXPECTEDLY" : "SEND A BUG REPORT?");
++    const char *title = pd_tr(bugAskCrash ? "POKéJOHN CLOSED UNEXPECTEDLY" : "SEND A BUG REPORT?");
+     const char *rows[2] = {bugAskCrash ? "SEND A BUG REPORT" : "YES", bugAskCrash ? "NOT NOW" : "NO"};
+     int w = pd_text_width(title) + 48;
+     for (int i = 0; i < 2; i++)
 diff --git a/linux/main.c b/linux/main.c
-index 9433535..8964dca 100644
+index 9433535..7c82261 100644
 --- a/linux/main.c
 +++ b/linux/main.c
+@@ -110,13 +110,13 @@ static bool open_url(const char *url) {
+ #include <commdlg.h>
+ #include <windows.h>
+ #define PD_CORE_EXT ".dll"
+-#define PD_HOST_NAME "PokeDaisy"
++#define PD_HOST_NAME "PokeJohn"
+ #elif defined(PD_SWITCH)
+ #define PD_CORE_EXT ".so" // the name static_cores.c knows the linked core by
+-#define PD_HOST_NAME "PokeDaisy"
++#define PD_HOST_NAME "PokeJohn"
+ #else
+ #define PD_CORE_EXT ".so"
+-#define PD_HOST_NAME "PokeDaisy Linux"
++#define PD_HOST_NAME "PokeJohn Linux"
+ #endif
+ 
+ // The window's size without POCKET_FULLSCREEN / POCKET_WINDOW. Windows / Xbox opens at 16:9 so EXPAND has room to widen
 @@ -333,31 +333,33 @@ static const char *const ctlIds[CTL_COUNT] = {"a", "b", "x", "y", "l1", "r1", "s
  static const char *const ctlLabels[CTL_COUNT] = {"A", "B", "X", "Y", "L1", "R1", "START", "SELECT",
                                                   "UP", "DOWN", "LEFT", "RIGHT", "MENU", "L3", "R3"};
@@ -531,12 +796,14 @@ index 9433535..8964dca 100644
    SYM(serialize_size, "retro_serialize_size")
    SYM(serialize, "retro_serialize")
    SYM(unserialize, "retro_unserialize")
-@@ -3267,6 +3328,18 @@ static void render_lcd(void) {
+@@ -3267,6 +3328,20 @@ static void render_lcd(void) {
      SDL_RenderCopy(renderer, lcdTexture, NULL, NULL);
  }
  static double presentMs;
 +#include "simple_bar.h"
 +static bool barHidden; // one frame without the bar, for a screenshot
++static bool coverGrab, coverHave;
++static void cover_grab(void);
 +static bool bar_fullscreen(void) { return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0; }
 +static bool bar_visible(void) {
 +  static int lastX, lastY;
@@ -550,7 +817,7 @@ index 9433535..8964dca 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3278,7 +3351,12 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3278,7 +3353,12 @@ static void present_game(const struct pd_menu *menu) {
    }
    // The bar owns the top strip while it is on: the game starts below it, so the game's own map-name banner or menu is
    // never under the bar. The core's canvas is untouched; when the frame still fits the remaining screen it keeps its size.
@@ -564,16 +831,20 @@ index 9433535..8964dca 100644
    // SHADERS (the DS core's page): the game's picture through FILTER / GRID / GBA COLORS / UNLIT SCREEN, drawn at the
    // window's own pixels so a grid line is a screen pixel. The HUD and the touch panel go over it unfiltered, as the
    // app's game view keeps its buttons crisp.
-@@ -3438,6 +3516,8 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3438,6 +3518,12 @@ static void present_game(const struct pd_menu *menu) {
        companion_close_key(ow, dst, k);
      }
    }
++  if (coverGrab) { // the game as drawn, before the bar, the menu and its dimming
++    coverGrab = false;
++    cover_grab();
++  }
 +  if (!barHidden && bar_visible())
 +    bar_draw(renderer, ow, oh, ffQuick);
    bool any = false;
    overlay_begin();
  #ifdef POCKET_PC_GAMES
-@@ -3459,6 +3539,13 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3459,6 +3545,13 @@ static void present_game(const struct pd_menu *menu) {
      any = true;
    }
    any |= overlay_notice();
@@ -587,7 +858,7 @@ index 9433535..8964dca 100644
    if (any)
      overlay_draw(false);
    uint64_t t = SDL_GetPerformanceCounter();
-@@ -3942,6 +4029,8 @@ static void perf_frame(uint64_t start, double hz) {
+@@ -3942,6 +4035,8 @@ static void perf_frame(uint64_t start, double hz) {
  static void panel_follow(void) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
@@ -596,7 +867,7 @@ index 9433535..8964dca 100644
    char v[32];
    const char *fixed = panel_preset(hostSet.panel); // the PANEL preset: the screen the core lays out for
    if (fixed)
-@@ -4302,6 +4391,7 @@ static bool cheats_loaded_now(bool gcCode) {
+@@ -4302,6 +4397,7 @@ static bool cheats_loaded_now(bool gcCode) {
  enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE, M_REWIND, M_FFSPEED,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
@@ -604,7 +875,7 @@ index 9433535..8964dca 100644
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4311,6 +4401,8 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
+@@ -4311,6 +4407,8 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
                                  M_WEB, M_QUIT};
  static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
                                   M_QUIT};
@@ -613,13 +884,17 @@ index 9433535..8964dca 100644
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
  // notices, never the game's: the core has its own tips on Android.
  static const char *const hostTips[] = {
-@@ -4383,6 +4475,42 @@ static int cloud_ask(struct pd_menu *q) {
+@@ -4383,9 +4481,60 @@ static int cloud_ask(struct pd_menu *q) {
    }
  }
  #endif
-+/* The library's picture of a game: what the game shows now, squeezed into a square PNG (the list draws it 3:2 again).
-+ * DATA/covers/<game file without its extension>.png is where the library looks for it. */
-+static void cover_save(const char *rom) {
++/* The library's picture of a game is its LAST frame, as when it was closed (John GBA's): the game's screen is kept as it is
++ * drawn (before the bar, the menu and its dimming), squeezed into a square (the list draws it 3:2 again), and written to
++ * DATA/covers/<game file without its extension>.png when the game closes. Writing replaces the picture of the game's last
++ * session, so the cover always shows where the player left off. */
++enum { COVER_S = 240 };
++static uint32_t coverSnap[COVER_S * COVER_S];
++static void cover_grab(void) {
 +  int ow = 0, oh = 0;
 +  SDL_GetRendererOutputSize(renderer, &ow, &oh);
 +  SDL_Rect from = frameRect;
@@ -631,32 +906,46 @@ index 9433535..8964dca 100644
 +    from.w = ow - from.x;
 +  if (from.y + from.h > oh)
 +    from.h = oh - from.y;
-+  if (from.w < 16 || from.h < 16 || !rom)
++  if (from.w < 16 || from.h < 16)
 +    return;
-+  enum { S = 240 };
-+  uint32_t *full = malloc((size_t)from.w * from.h * 4), *fine = malloc((size_t)S * S * 4);
-+  if (full && fine && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
-+    for (int y = 0; y < S; y++)
-+      for (int x = 0; x < S; x++)
-+        fine[y * S + x] = full[(y * from.h / S) * from.w + x * from.w / S] & 0xFFFFFF;
-+    const char *file = strrchr(rom, '/') ? strrchr(rom, '/') + 1 : rom;
-+    const char *back = strrchr(file, '\\');
-+    if (back)
-+      file = back + 1;
-+    const char *dot = strrchr(file, '.');
-+    char covers[PATH_MAX + 16], path[PATH_MAX * 2 + 32];
-+    snprintf(covers, sizeof covers, "%s/covers", root);
-+    pd_mkdir(covers);
-+    snprintf(path, sizeof path, "%s/%.*s.png", covers, (int)(dot ? dot - file : (long)strlen(file)), file);
-+    pd_png_write(path, S, S, fine);
++  uint32_t *full = malloc((size_t)from.w * from.h * 4);
++  if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
++    for (int y = 0; y < COVER_S; y++)
++      for (int x = 0; x < COVER_S; x++)
++        coverSnap[y * COVER_S + x] = full[(y * from.h / COVER_S) * from.w + x * from.w / COVER_S] & 0xFFFFFF;
++    coverHave = true;
 +  }
 +  free(full);
-+  free(fine);
++}
++static void cover_write(const char *rom) {
++  if (!coverHave || !rom)
++    return;
++  const char *file = strrchr(rom, '/') ? strrchr(rom, '/') + 1 : rom;
++  const char *back = strrchr(file, '\\');
++  if (back)
++    file = back + 1;
++  const char *dot = strrchr(file, '.');
++  char covers[PATH_MAX + 16], path[PATH_MAX * 2 + 32], tmp[PATH_MAX * 2 + 40];
++  snprintf(covers, sizeof covers, "%s/covers", root);
++  pd_mkdir(covers);
++  snprintf(path, sizeof path, "%s/%.*s.png", covers, (int)(dot ? dot - file : (long)strlen(file)), file);
++  snprintf(tmp, sizeof tmp, "%s.new", path);
++  if (pd_png_write(tmp, COVER_S, COVER_S, coverSnap)) {
++    remove(path); // the old picture goes; this game's last frame is the cover now
++    if (rename(tmp, path) != 0)
++      remove(tmp);
++  } else {
++    remove(tmp);
++  }
 +}
  static void run_game(const char *path, int maxFrames, const char *shot, bool fromList) {
    wideOffRom = path && strstr(path, "hns-legends") != NULL;
    const char *romPath = path;
-@@ -4789,7 +4917,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
++  coverHave = coverGrab = false; // this game's own frames only
+   char unzipped[PATH_MAX - 8]; // its name and .sav still fit sav below
+   if (rom_zipped(path)) {
+     if (!rom_unzip(path, root, saveFile ? NULL : savesDir, fromList ? unpacking_notice : NULL, unzipped,
+@@ -4789,7 +4938,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    // LOAD STATE and QUIT ask first, CANCEL on top (as the hosts before this one): a stray A never loses the game's progress.
    struct pd_menu confirmMenu;
    static const char *confirmRows[2];
@@ -667,7 +956,7 @@ index 9433535..8964dca 100644
    int frames = 0;
    uint64_t due = SDL_GetPerformanceCounter(), lastStart = 0, lastFrame = due;
    ffQuick = false; // a new game starts at normal speed
-@@ -4819,14 +4949,34 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4819,14 +4970,34 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -706,7 +995,7 @@ index 9433535..8964dca 100644
      snprintf(rows[M_REWIND], 40, "%s  %s", pd_tr("REWIND"), pd_tr(hostSet.rewind ? "ON" : "OFF"));
      snprintf(rows[M_VOLUME], 40, "%s  %d%%", pd_tr("GAME VOLUME"), hostSet.volume);
      snprintf(rows[M_MUTE], 40, "%s  %s", pd_tr("MUTE GAME"), pd_tr(hostSet.muted ? "ON" : "OFF"));
-@@ -4836,18 +4986,20 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4836,18 +5007,20 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      snprintf(rows[M_DSCORE], 40, "%s  %s", pd_tr("DS CORE"), hostSet.dsMelon ? "MELONDS" : "DSPERATE");
      snprintf(rows[M_HOTKEYS], 40, "HOTKEYS");
      snprintf(rows[M_KEYBOARD], 40, "KEYBOARD");
@@ -732,7 +1021,7 @@ index 9433535..8964dca 100644
      for (int i = 0; i < menuBaseN; i++)
        if ((menuBase[i] != M_DOLPHIN || coreIsDolphin) && (menuBase[i] != M_DSCORE || dsChoice)
  #ifdef PD_SWITCH // offline, and always the whole screen (docs/plans/switch-port.md)
-@@ -4870,6 +5022,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4870,6 +5043,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        kbPtrs[i] = kbRows[i];
      }
      kb_menu_build();
@@ -740,15 +1029,17 @@ index 9433535..8964dca 100644
      menuConsumed &= held;
      if (inputReset || menuKey || menuChordDown) {
        quickOpen = false;
-@@ -4881,6 +5034,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4881,6 +5055,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
      if (menuKey) {
        menuOpen = !menuOpen;
++      if (menuOpen)
++        coverGrab = true; // the frame the player left on becomes the cover
 +      advanced = false;
        hkPage = false, kbPage = false, ctPage = false, dsPage = false, frontPage = false;
        confirming = 0;
        capturing = -1;
-@@ -4898,7 +5052,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4898,7 +5075,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        if (menuOpen) {
@@ -760,7 +1051,7 @@ index 9433535..8964dca 100644
          menu.overlay = true;
        }
      }
-@@ -5062,6 +5219,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5062,6 +5242,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          if (confirmMenu.selected == 1 && confirming == M_LOAD) {
            notice(state_file(ss, false) ? "State loaded" : "State load failed");
            menuOpen = false;
@@ -770,7 +1061,7 @@ index 9433535..8964dca 100644
          } else if (confirmMenu.selected == 1 && confirming == M_QUIT) {
            leave = true;
          }
-@@ -5131,8 +5291,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5131,8 +5314,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          notice("Press a key. Esc: cancel   Backspace: off");
        }
      } else if (menuOpen && ctlCapture >= 0) {
@@ -794,7 +1085,7 @@ index 9433535..8964dca 100644
          ctlCancel = 0;
          ctlCapture = -1;
          ctlMenu.title = "CONTROLLER";
-@@ -5162,8 +5335,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5162,8 +5358,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          ctlCancel = 0;
          lastCtl = -1;
          held = pressed = 0; // the button it took to get here doesn't assign itself
@@ -806,7 +1097,7 @@ index 9433535..8964dca 100644
        }
      } else if (menuOpen && dsPage) {
        if (down(UP))
-@@ -5294,13 +5468,37 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5294,13 +5491,37 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          menuOpen = false;
        if (menuClicked >= 0)
          menu.selected = menuClicked;
@@ -848,7 +1139,7 @@ index 9433535..8964dca 100644
            menuOpen = false;
            break;
          case M_SAVE:
-@@ -5659,7 +5857,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5659,7 +5880,18 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      if (pcGame)
        pc_test_cheat(frames);
  #endif
@@ -860,25 +1151,37 @@ index 9433535..8964dca 100644
 +      notice(capture(picture) ? "Screenshot saved" : "Screenshot failed");
 +      shotWanted = barHidden = false;
 +    }
-+    // The list's picture of this game: its screen a few seconds in, then every 10 s or so (DATA/covers, the library's own).
-+    if (!maxFrames && frames % 600 == 300)
-+      cover_save(romPath);
++    // The cover: the last frame the game drew. Kept when the menu opens (that frame is the one the player left on) and
++    // every 2 s as the fallback for a window closed without it; written when the game closes (below).
++    if (!maxFrames && frames % 120 == 60)
++      coverGrab = true;
      char testShot[PATH_MAX + 128];
      if (pd_test_run_shot(frames, testShot, sizeof testShot) && !capture(testShot))
        fprintf(stderr, "test run: no picture at frame %d\n", frames);
-@@ -6561,6 +6769,11 @@ int main(int argc, char **argv) {
+@@ -5683,6 +5915,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     perf_frame(frameStart, hz);
+   }
+   pacing_end();
++  if (!maxFrames)
++    cover_write(romPath); // the last frame replaces the game's old cover
+   sram_write(sav, &sramCopy, true);
+   const bool resumeSaved = hostSet.resume && !maxFrames && frames > 0 && state_file(resumeState, true);
+   free(sramCopy.data);
+@@ -6561,6 +6795,13 @@ int main(int argc, char **argv) {
      volatile int *nowhere = NULL;
      *nowhere = 1;
    }
-+  // ONE GAME: game.gba beside the program starts straight away, with no game list.
++  // ONE GAME: game.gba (or game.zip, unpacked as any zipped game is) beside the program starts straight away, with no game list.
 +  static char oneGame[PATH_MAX + 16];
 +  snprintf(oneGame, sizeof oneGame, "%s/game.gba", exeDir);
++  if (!rom && access(oneGame, R_OK) != 0)
++    snprintf(oneGame, sizeof oneGame, "%s/game.zip", exeDir);
 +  if (!rom && access(oneGame, R_OK) == 0)
 +    rom = oneGame;
    // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
    static char testGame[PATH_MAX];
    if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
-@@ -6830,6 +7043,8 @@ int main(int argc, char **argv) {
+@@ -6830,6 +7071,8 @@ int main(int argc, char **argv) {
          int px = 0, py = 0;
          bool onPage = libraryClick && key_page_pointer(&px, &py);
          if (ctlCapture >= 0) {
@@ -887,6 +1190,42 @@ index 9433535..8964dca 100644
            if (ctlCancel) {
              ctlCancel = 0;
              ctlCapture = -1;
+diff --git a/linux/pokejohn_logo.h b/linux/pokejohn_logo.h
+new file mode 100644
+index 0000000..d15e0d4
+--- /dev/null
++++ b/linux/pokejohn_logo.h
+@@ -0,0 +1,30 @@
++/* The 24x24 header mark: the PokeJohn picture, ARGB (alpha 0 = not drawn). Made from the icon's image. */
++#ifndef PD_POKEJOHN_LOGO_H
++#define PD_POKEJOHN_LOGO_H
++static const unsigned POKEJOHN_LOGO[24 * 24] = {
++  0x003941A0, 0x003943A2, 0x003942A1, 0xFF3A429F, 0xFF3A409D, 0xFF3C409C, 0xFF39419B, 0xFF3B419B, 0xFF3B409A, 0xFF3B409A, 0xFF3E419C, 0xFF41409C, 0xFF40409B, 0xFF41409C, 0xFF404298, 0xFF414198, 0xFF404199, 0xFF42419C, 0xFF43429E, 0xFF40459F, 0xFF41449F, 0x004045A0, 0x004047A0, 0x004347A2,
++  0x003B3B92, 0x003C3A8F, 0xFF3E3B8A, 0xFF3D3B89, 0xFF3B3C8D, 0xFF3E3C93, 0xFF3F3E94, 0xFF3D3F93, 0xFF3E3F92, 0xFF3F418F, 0xFF403F89, 0xFF434088, 0xFF45438B, 0xFF44438B, 0xFF43418A, 0xFF494393, 0xFF45429A, 0xFF3E429E, 0xFF3F44A1, 0xFF3E46A1, 0xFF4045A1, 0xFF3E449F, 0x003F46A1, 0x004147A1,
++  0x00413267, 0xFF403164, 0xFF423264, 0xFF41346A, 0xFF413471, 0xFF413379, 0xFF42357B, 0xFF44367C, 0xFF453475, 0xFF423672, 0xFF433471, 0xFF423572, 0xFF423672, 0xFF443A75, 0xFF44387B, 0xFF493C86, 0xFF463D8F, 0xFF413E95, 0xFF413F99, 0xFF41419B, 0xFF40429D, 0xFF42419D, 0xFF42419E, 0x0043429F,
++  0xFF3F3061, 0xFF40305D, 0xFF413061, 0xFF443269, 0xFF403371, 0xFF45337A, 0xFF473379, 0xFF42347A, 0xFF3A337F, 0xFF403484, 0xFF513680, 0xFF5F3677, 0xFF5B3778, 0xFF4E3A81, 0xFF3D3985, 0xFF3C398A, 0xFF473986, 0xFF463B8B, 0xFF453E93, 0xFF443A95, 0xFF433994, 0xFF473793, 0xFF473694, 0xFF493695,
++  0xFF3E3E80, 0xFF403E84, 0xFF3F3D8B, 0xFF3F3C8E, 0xFF3F3D8F, 0xFF453D91, 0xFF394097, 0xFF523D8E, 0xFF963463, 0xFFCA2E3E, 0xFFE42E2D, 0xFFF12D24, 0xFFEC3028, 0xFFDD3338, 0xFFBA344F, 0xFF793E80, 0xFF4449A4, 0xFF3C48A6, 0xFF444DA6, 0xFF4047A3, 0xFF42439F, 0xFF42409A, 0xFF443C98, 0xFF453895,
++  0xFF39479F, 0xFF3A46A1, 0xFF3A459E, 0xFF3D469C, 0xFF3F479B, 0xFF3947A0, 0xFF884175, 0xFFE63232, 0xFFFF2D14, 0xFFFF2C12, 0xFFFC2C13, 0xFFFD2E13, 0xFFFC2D13, 0xFFFC2E13, 0xFFFF2C18, 0xFFFE302B, 0xFFCB3D54, 0xFF775098, 0xFF555AAD, 0xFF4851A9, 0xFF444FA8, 0xFF4146A1, 0xFF4144A0, 0xFF4244A0,
++  0xFF38409F, 0xFF3C3C99, 0xFF423C95, 0xFF443D92, 0xFF3E3D96, 0xFFA33A67, 0xFFFF301F, 0xFFFB2C14, 0xFFF42F18, 0xFFF42E19, 0xFFF62E18, 0xFFF92C16, 0xFFF82E19, 0xFFF82F1B, 0xFFF63028, 0xFFF7322C, 0xFFFD4142, 0xFFEE8D9F, 0xFF967AB4, 0xFF504FA6, 0xFF454DA8, 0xFF40459F, 0xFF43419E, 0xFF443E9A,
++  0xFF6676BC, 0xFF444AA3, 0xFF413493, 0xFF3D389A, 0xFF923875, 0xFFFF3023, 0xFFF3331D, 0xFFF72B15, 0xFFF8250E, 0xFFF74140, 0xFFF6555C, 0xFFF93E41, 0xFFF83027, 0xFFF82F1C, 0xFFF83025, 0xFFF93024, 0xFFF35156, 0xFFEDCDDB, 0xFFEB90A7, 0xFF6C4591, 0xFF3D42A1, 0xFF463B95, 0xFF473691, 0xFF4B368E,
++  0xFFB8C6E3, 0xFF97A8D4, 0xFF5F70B9, 0xFF583C8E, 0xFFF02F3A, 0xFFFE3429, 0xFFF32914, 0xFFF63421, 0xFFF66B67, 0xFFF18F9B, 0xFFF1798A, 0xFFF84C53, 0xFFF93732, 0xFFF82E20, 0xFFF8302A, 0xFFF62F2D, 0xFFF63B34, 0xFFF65760, 0xFFE94859, 0xFF8A3F66, 0xFF453A97, 0xFF493892, 0xFF49348D, 0xFF4B358C,
++  0xFFD0D6EB, 0xFFD3DFEF, 0xFFC8DAEF, 0xFF96A5C5, 0xFFA14852, 0xFFE9221F, 0xFFFE5E57, 0xFFF2D9E1, 0xFFE5F4FB, 0xFFF3FFFF, 0xFFF1F0F8, 0xFFF27684, 0xFFF93334, 0xFFFA3026, 0xFFF12E29, 0xFFE32E3B, 0xFFDD3445, 0xFFCD3447, 0xFFA8364D, 0xFF7E3D56, 0xFF4D327D, 0xFF483392, 0xFF4B328C, 0xFF4C328B,
++  0xFFC1C4E0, 0xFF9896C9, 0xFFB3BADA, 0xFFE2F1F6, 0xFFCFE9F2, 0xFFD2B3B9, 0xFFB9ABB4, 0xFF53585B, 0xFF3A2D2E, 0xFF665454, 0xFFD2D6D6, 0xFFF1F3FC, 0xFFF3586B, 0xFFFA2D38, 0xFFED313A, 0xFFD0343B, 0xFFB8394B, 0xFF9B364C, 0xFF893954, 0xFF6D374C, 0xFF4E3763, 0xFF4449A6, 0xFF46449D, 0xFF44419B,
++  0xFF988FC4, 0xFF4C46A0, 0xFF5E61AD, 0xFFD9E3F3, 0xFFD5E0E4, 0xFFB3C8CE, 0xFF302B2C, 0xFF3B3640, 0xFF656C83, 0xFF6D576E, 0xFF7A4548, 0xFFE3E9E8, 0xFFF1A3B3, 0xFFFA4253, 0xFFEE3C5B, 0xFFBE3747, 0xFF9F3A4B, 0xFF883849, 0xFF783F54, 0xFF5A3042, 0xFF573958, 0xFF5870BD, 0xFF546AB7, 0xFF5265B4,
++  0xFF666DB8, 0xFF5668B6, 0xFF768AC6, 0xFFB9C5DF, 0xFFDAEDF6, 0xFF5A535A, 0xFF3D353E, 0xFF819ABC, 0xFFABAFC7, 0xFFE0D7EC, 0xFFC397A8, 0xFFD8CDD1, 0xFFEFD8E9, 0xFFF86D7F, 0xFFEE4E6E, 0xFFB54364, 0xFF93445E, 0xFF7B4157, 0xFF603849, 0xFF4E2833, 0xFF5B3B59, 0xFF627EC1, 0xFF607FC4, 0xFF5D7BC1,
++  0xFF6181C3, 0xFF5E7EC3, 0xFF7390CB, 0xFF9BAFD7, 0xFFAABDE1, 0xFF443F48, 0xFF484C59, 0xFF7A99C5, 0xFFA1A4C4, 0xFFD9CEE2, 0xFFE7D0DE, 0xFFE6E2E7, 0xFFE7E3EF, 0xFFF07E8D, 0xFFEA5470, 0xFFA94A68, 0xFF803E56, 0xFF653246, 0xFF542C3D, 0xFF592D47, 0xFF604067, 0xFF6681C2, 0xFF637FC4, 0xFF607CC3,
++  0xFF7493D0, 0xFF7293CE, 0xFF7796CF, 0xFF8BA4D5, 0xFF99B1E3, 0xFF4F4E66, 0xFF302727, 0xFF5F7DA2, 0xFF7980A4, 0xFFB3A2C5, 0xFFA37482, 0xFFCAB5B4, 0xFFF1FDFD, 0xFFE2B6BC, 0xFFB15377, 0xFF7A294E, 0xFF67294F, 0xFF643454, 0xFF683C5A, 0xFF67345B, 0xFF6D4D7B, 0xFF718FCE, 0xFF6C88C7, 0xFF6985C8,
++  0xFF7192CF, 0xFF7796D1, 0xFF7394D2, 0xFF6B8EC9, 0xFF8EA9DC, 0xFF7B91C0, 0xFF2A2126, 0xFF231E20, 0xFF373848, 0xFF423442, 0xFF522F31, 0xFFC0A8BA, 0xFFD3CEE0, 0xFFD9E8F1, 0xFFCFDBE7, 0xFFA2A3C0, 0xFF72637F, 0xFF613B5B, 0xFF653257, 0xFF672C52, 0xFF796B97, 0xFF7DA0D9, 0xFF7A96CE, 0xFF7895CF,
++  0xFF7292CF, 0xFF7796D2, 0xFF7E98D3, 0xFF718BC8, 0xFF6F8CCA, 0xFF799AD4, 0xFF617AAD, 0xFF373451, 0xFF251C2A, 0xFF322C40, 0xFF7B7CA6, 0xFFA1A8D9, 0xFF8D90C5, 0xFF787EB8, 0xFF7A89BA, 0xFF94A8CE, 0xFF9FB5D5, 0xFFABB8C7, 0xFF97939A, 0xFF6B596D, 0xFF8794C3, 0xFF87A0D6, 0xFF849BD0, 0xFF8199CF,
++  0xFF7E9BD4, 0xFF84A0D4, 0xFF8EA6D7, 0xFF9BAFDA, 0xFF94A8D7, 0xFF859BCC, 0xFF7B97D4, 0xFF6F8CD2, 0xFF687FC1, 0xFF6F84C9, 0xFF7084CB, 0xFF7085C3, 0xFF6A7CC1, 0xFF667BC1, 0xFF6279C0, 0xFF637ABB, 0xFF6E82B8, 0xFF8D98B7, 0xFFADBED2, 0xFFA5BBD9, 0xFFA0B0D9, 0xFF9CAEDA, 0xFF97ABD7, 0xFF93AAD5,
++  0xFF6C8ACA, 0xFF7290CD, 0xFF7795D0, 0xFF7C97D0, 0xFF879FD4, 0xFF8DA5D5, 0xFF8BA4D3, 0xFF88A2D3, 0xFF86A2D2, 0xFF849DCD, 0xFF899CCE, 0xFF8CA2D1, 0xFF899FD2, 0xFF8BA1D1, 0xFF8BA2D3, 0xFF90A6D8, 0xFF8FA7D9, 0xFF8AA2D8, 0xFF8298CF, 0xFF8093CC, 0xFF8499D2, 0xFF829BD1, 0xFF839BD0, 0xFF879ED2,
++  0xFF7494CE, 0xFF809DD2, 0xFF88A1D4, 0xFF8DA4D9, 0xFF91A7D7, 0xFF98AFDA, 0xFF9FB5DF, 0xFFA4B5DF, 0xFFA6B6DB, 0xFFA9B9DE, 0xFFAABBDE, 0xFFABBCE0, 0xFFA7B7DF, 0xFFA5B8DB, 0xFFA0B2DB, 0xFF98ADD9, 0xFF8FA9D5, 0xFF89A3D5, 0xFF7794CC, 0xFF6E8BC9, 0xFF6D89C9, 0xFF6A88C9, 0xFF6988C8, 0xFF6C8CCA,
++  0xFF4A6BB8, 0xFF5174BD, 0xFF5479C0, 0xFF597DC3, 0xFF5C82C7, 0xFF5679BF, 0xFF6083C2, 0xFF7094CC, 0xFF779AD2, 0xFF7D9BD4, 0xFF82A0D5, 0xFF83A0D2, 0xFF7F9DD0, 0xFF7E9DD0, 0xFF7B9CCF, 0xFF7B9BCE, 0xFF7494CB, 0xFF6A85C6, 0xFF6382C6, 0xFF6282C8, 0xFF607EC6, 0xFF5B7AC3, 0xFF5975C0, 0xFF5570BC,
++  0x00304BA5, 0xFF324EA7, 0xFF324FA7, 0xFF3452A9, 0xFF314CA7, 0xFF363D84, 0xFF363F7B, 0xFF3B4985, 0xFF415798, 0xFF4360A1, 0xFF4766A3, 0xFF4966A3, 0xFF4A66A3, 0xFF4A63A1, 0xFF475E9B, 0xFF405694, 0xFF3B4B8D, 0xFF3E488C, 0xFF3D478B, 0xFF3B458E, 0xFF3C4390, 0xFF3F4192, 0xFF413D8F, 0x003E3A8D,
++  0x003046A3, 0x003144A0, 0xFF30429E, 0xFF31419E, 0xFF31409F, 0xFF393C90, 0xFF3C347F, 0xFF3F2F73, 0xFF3C2F76, 0xFF3E3375, 0xFF403573, 0xFF403574, 0xFF423673, 0xFF443266, 0xFF45305C, 0xFF43305A, 0xFF443258, 0xFF452F54, 0xFF473057, 0xFF45305C, 0xFF453064, 0xFF45316B, 0x00443579, 0x00423889,
++  0x0031409E, 0x003242A0, 0x0031419E, 0xFF33429E, 0xFF3543A0, 0xFF3144A2, 0xFF3142A3, 0xFF363F9B, 0xFF383C94, 0xFF3A388A, 0xFF3F3780, 0xFF403675, 0xFF42336C, 0xFF41356E, 0xFF43346D, 0xFF42336B, 0xFF423569, 0xFF44356B, 0xFF443473, 0xFF43397E, 0xFF423C8D, 0x003F3F95, 0x003C439D, 0x003A45A2,
++};
++#endif
 diff --git a/linux/simple_bar.h b/linux/simple_bar.h
 new file mode 100644
 index 0000000..9309685
@@ -954,3 +1293,26 @@ index 0000000..9309685
 +  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
 +}
 +#endif
+diff --git a/windows/pokedaisy.rc b/windows/pokedaisy.rc
+index bb49be5..88f254b 100644
+--- a/windows/pokedaisy.rc
++++ b/windows/pokedaisy.rc
+@@ -24,13 +24,13 @@ BEGIN
+     BEGIN
+         BLOCK "040904b0"
+         BEGIN
+-            VALUE "CompanyName", "PokeDaisy"
+-            VALUE "FileDescription", "PokeDaisy"
++            VALUE "CompanyName", "PokeJohn"
++            VALUE "FileDescription", "PokeJohn"
+             VALUE "FileVersion", PD_VERSION_TEXT
+-            VALUE "InternalName", "PokeDaisy"
++            VALUE "InternalName", "PokeJohn"
+             VALUE "LegalCopyright", "PokeDaisy contributors, GPL-3.0"
+-            VALUE "OriginalFilename", "PokeDaisy.exe"
+-            VALUE "ProductName", "PokeDaisy"
++            VALUE "OriginalFilename", "PokeJohn.exe"
++            VALUE "ProductName", "PokeJohn"
+             VALUE "ProductVersion", PD_VERSION_TEXT
+         END
+     END
