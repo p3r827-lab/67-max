@@ -61,7 +61,8 @@ jobs:
           $bat = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0update.ps1""`r`npause"
           Set-Content -Path PokeJohn\update.bat -Value $bat
 
-      - name: Publish release
+       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
