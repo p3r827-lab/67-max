@@ -7,7 +7,7 @@ if [ "${MSYSTEM:-}" != "MINGW64" ]; then echo "Open 'MSYS2 MINGW64' from the Sta
 for f in simple-ui.patch pokejohn.ico; do
   [ -f "$here/$f" ] || { echo "Missing $f beside build.sh. Put it there and run again."; exit 1; }
 done
-pacman -S --needed --noconfirm git mingw-w64-x86_64-{gcc,cmake,make,SDL2,zlib,python}
+pacman -S --needed --noconfirm git unzip mingw-w64-x86_64-{gcc,cmake,make,SDL2,zlib,python}
 
 src="$here/source"
 if [ ! -d "$src" ]; then
@@ -31,6 +31,18 @@ sed -i 's|fps_draw(renderer, 6, (bar_fullscreen() ? 0 : bar_height(oh)) + 6, oh,
 sed -i 's|const int s = oh / 150 < 2 ? 2 : oh / 150, cell|const int s = oh / 300 < 2 ? 2 : oh / 300, cell|' linux/simple_bar.h
 grep -q "barH ? barH : statusH" linux/main.c || { echo "The FPS box fix did not apply to linux/main.c. Send me this line."; exit 1; }
 grep -q "oh / 300" linux/simple_bar.h || { echo "The FPS size fix did not apply to linux/simple_bar.h. Send me this line."; exit 1; }
+
+# 3DS (one patch): the built-in Azahar core's host changes (linux/main.c) and the 3DS tab + labels (linux/library.c).
+if [ -f "$here/3ds.patch" ]; then
+  if grep -q "coreIsCitra" linux/main.c; then
+    echo "3ds.patch: already applied."
+  else
+    git apply --ignore-whitespace "$here/3ds.patch" || { echo "3ds.patch did not apply. Send me the error above."; exit 1; }
+  fi
+  grep -q "coreIsCitra" linux/main.c && grep -q "V_3DS" linux/library.c || { echo "The 3DS patch is not in the source. Send me this line."; exit 1; }
+else
+  echo "3ds.patch is not beside build.sh: building without 3DS."
+fi
 
 # the program's icon (exe, taskbar, title bar): pokejohn.ico from beside this script
 cp "$here/pokejohn.ico" windows/pokedaisy.ico
@@ -68,8 +80,35 @@ objcopy --subsystem windows "$out/PokeJohn.exe"
 for f in "$out"/PokeJohn.exe "$out"/*.dll; do
   ldd "$f" | awk '$3 ~ /^\/mingw64\// {print $3}'
 done | sort -u | while read -r dll; do cp "$dll" "$out/"; done
+# 3DS core (Azahar): kept in the repo (core/azahar_libretro.dll, or the release zip in core/); only if neither is there is it downloaded. Never stops the build.
+# It is copied after the ldd loop above: it only needs Windows' own DLLs.
+if [ -f "$here/3ds.patch" ]; then
+  tmp3="$here/core-tmp"; rm -rf "$tmp3"; mkdir -p "$tmp3"
+  if [ -f "$here/core/azahar_libretro.dll" ]; then
+    cp "$here/core/azahar_libretro.dll" "$out/" && echo "3DS core added from the repo: azahar_libretro.dll"
+  else
+    for z in "$here"/core/*.zip; do
+      [ -f "$z" ] || continue
+      if unzip -oq "$z" -d "$tmp3" && [ -n "$(find "$tmp3" -name azahar_libretro.dll | head -n 1)" ]; then
+        cp "$(find "$tmp3" -name azahar_libretro.dll | head -n 1)" "$out/" && echo "3DS core added from the repo: $(basename "$z")"
+        break
+      fi
+    done
+  fi
+  if [ ! -f "$out/azahar_libretro.dll" ]; then
+    echo "No 3DS core in the repo: downloading Azahar's."
+    if curl -fsSL -o "$tmp3/az.zip" "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-libretro-windows-x86_64-2127.1.zip" \
+       && unzip -oq "$tmp3/az.zip" -d "$tmp3" && [ -f "$tmp3/azahar_libretro.dll" ]; then
+      cp "$tmp3/azahar_libretro.dll" "$out/" && echo "3DS core added (downloaded): azahar_libretro.dll"
+    else
+      echo "WARNING: could not get a 3DS core. 3DS games will not show. Send me this line."
+    fi
+  fi
+  rm -rf "$tmp3"
+fi
 echo
 echo "Done. Your program is in: $out"
 echo "Put your games (.gba .gbc .gb .nds, or zips of them) in the roms folder beside PokeJohn.exe, or copy one as game.gba."
 echo "Cores built: GB/GBC, GBA$([ "$dsOk" = 1 ] && echo ', DS')"
+if [ -f "$out/azahar_libretro.dll" ]; then echo "3DS core: in the build."; else echo "3DS core: NOT in the build (3DS games will not show)."; fi
 echo "DS check: run PokeJohn.exe 2> log.txt with a DS game; log.txt should say 'secure area: was encrypted' (or nothing if the game was already decrypted)."
