@@ -1,6 +1,6 @@
 diff -ruN a/3ds/core/pd_games_gen.c b/3ds/core/pd_games_gen.c
---- a/3ds/core/pd_games_gen.c	2026-12-12 12:05:17.115414796 +0530
-+++ b/3ds/core/pd_games_gen.c	2026-12-12 12:05:17.118104049 +0530
+--- a/3ds/core/pd_games_gen.c
++++ b/3ds/core/pd_games_gen.c
 @@ -4347,7 +4347,7 @@
  const int pd_game_entry_count = 175;
  
@@ -11,8 +11,8 @@ diff -ruN a/3ds/core/pd_games_gen.c b/3ds/core/pd_games_gen.c
          { { { 0x100F0D, 2 }, { 0x715F36, 1 } }, { { 0x181206, 1 }, { 0x78602A, 2 }, { 0x604C20, 1 } }, { { 0x100F0D, 2 }, { 0x715F36, 1 } }, { { 0x0B0D11, 2 }, { 0x4A62C8, 1 } }, 2, 3, 2, 2, 0x383122, 0xEDEAE2, 0x615230, 0x382E17, 0x614E24, 0xF5EDDC, 0x504222, 0xF7C964, 0x403214, 0x6BD65A, 0x86A6FF, 0x26315E, 0x1C2546, 0x86A6FF, 0x26315E, 0xA89F8A, 0x37352F, 0x070706, 0xC9A85E, 0xFFFFFF, 0x000000, 0x614E24, 0x382E17, PD_NO_SHADOW, 0xF7C964, 0x403214, 0x181206, 0xFFFFFF, 0x3FAF57, 0xF2C24A, 0x0C0E12, 0x0B5C94, 0x06263D, 140 } } },
      { 20, "CHERRY", 0xFFD6E0, false, false,
 diff -ruN a/3ds/core/pd_library_draw.c b/3ds/core/pd_library_draw.c
---- a/3ds/core/pd_library_draw.c	2026-12-12 12:05:17.124970106 +0530
-+++ b/3ds/core/pd_library_draw.c	2026-12-12 12:05:17.127074888 +0530
+--- a/3ds/core/pd_library_draw.c
++++ b/3ds/core/pd_library_draw.c
 @@ -570,7 +570,7 @@
  }
  
@@ -23,8 +23,8 @@ diff -ruN a/3ds/core/pd_library_draw.c b/3ds/core/pd_library_draw.c
      int y = TITLE_Y + TITLE_H + LIB_M, h = 20, gap = 3, x = PAGE_X;
      int room = PAGE_W - gap * (PD_VIEW_COUNT - 1);
 diff -ruN a/3ds/core/pd_library_saves.c b/3ds/core/pd_library_saves.c
---- a/3ds/core/pd_library_saves.c	2026-12-12 12:05:17.132392079 +0530
-+++ b/3ds/core/pd_library_saves.c	2026-12-12 12:05:17.135547564 +0530
+--- a/3ds/core/pd_library_saves.c
++++ b/3ds/core/pd_library_saves.c
 @@ -1136,7 +1136,7 @@
  void lib_saves_ask_quit(struct pd_library* l) {
      struct pd_library_saves* s = S(l);
@@ -35,8 +35,8 @@ diff -ruN a/3ds/core/pd_library_saves.c b/3ds/core/pd_library_saves.c
  }
  
 diff -ruN a/3ds/core/pd_library_top.c b/3ds/core/pd_library_top.c
---- a/3ds/core/pd_library_top.c	2026-12-12 12:05:17.141408985 +0530
-+++ b/3ds/core/pd_library_top.c	2026-12-12 12:05:17.143003892 +0530
+--- a/3ds/core/pd_library_top.c
++++ b/3ds/core/pd_library_top.c
 @@ -200,7 +200,7 @@
      lib_page_backdrop(c);
      // The title window: the logo, the game's name, its tags.
@@ -65,8 +65,8 @@ diff -ruN a/3ds/core/pd_library_top.c b/3ds/core/pd_library_top.c
      };
      for (size_t i = 0; i < sizeof HELP / sizeof HELP[0]; i++)
 diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
---- a/3ds/core/pd_menu.c	2026-12-12 12:05:17.148398233 +0530
-+++ b/3ds/core/pd_menu.c	2026-12-12 12:05:17.150128194 +0530
+--- a/3ds/core/pd_menu.c
++++ b/3ds/core/pd_menu.c
 @@ -28,6 +28,25 @@
      m->pressed = -1;
  }
@@ -161,8 +161,8 @@ diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
      int ty = y + f + 30;
      for (int i = 0; i < 3 && maxRows > 0; i++) {
 diff -ruN a/3ds/core/pd_style.c b/3ds/core/pd_style.c
---- a/3ds/core/pd_style.c	2026-12-12 12:05:17.155650518 +0530
-+++ b/3ds/core/pd_style.c	2026-12-12 12:05:17.157152032 +0530
+--- a/3ds/core/pd_style.c
++++ b/3ds/core/pd_style.c
 @@ -100,30 +100,18 @@
      struct pd_key button, tab, tabOpen;
      struct pd_cells cells, foeCells;
@@ -253,8 +253,8 @@ diff -ruN a/3ds/core/pd_style.c b/3ds/core/pd_style.c
  
  int pd_header_box(struct pd_canvas* c, int x, int y, int w, int h) {
 diff -ruN a/3ds/core/pd_tr_gen.c b/3ds/core/pd_tr_gen.c
---- a/3ds/core/pd_tr_gen.c	2026-12-12 12:05:17.163063784 +0530
-+++ b/3ds/core/pd_tr_gen.c	2026-12-12 12:05:17.164738267 +0530
+--- a/3ds/core/pd_tr_gen.c
++++ b/3ds/core/pd_tr_gen.c
 @@ -159,8 +159,8 @@
      { "CLICK SOUND", { "CLICK SOUND", "SON DES CLICS", "KLICKTON", "SUONO CLIC", "SONIDO CLIC", "SOM DE CLIQUE", "SOM DE CLIQUE" } },
      { "CLOSE", { "CLOSE", "FERMER", "SCHLIESSEN", "CHIUDI", "CERRAR", "FECHAR", "FECHAR" } },
@@ -303,8 +303,8 @@ diff -ruN a/3ds/core/pd_tr_gen.c b/3ds/core/pd_tr_gen.c
      { "This game has no save yet.", { "This game has no save yet.", "Ce jeu n'a pas encore de sauvegarde.", "Dieses Spiel hat noch keinen Spielstand.", "Questo gioco non ha ancora un salvataggio.", "Este juego aún no tiene partida.", "Este jogo ainda não tem save.", "Este jogo ainda não tem jogo guardado." } },
      { "This game's map isn't drawn", { "This game's map isn't drawn", "La carte de ce jeu", "Die Karte dieses Spiels", "La mappa di questo gioco", "El mapa de este juego", "O mapa deste jogo", "O mapa deste jogo" } },
 diff -ruN a/3ds/tools/tr_3ds.txt b/3ds/tools/tr_3ds.txt
---- a/3ds/tools/tr_3ds.txt	2026-12-12 12:05:17.170682447 +0530
-+++ b/3ds/tools/tr_3ds.txt	2026-12-12 12:05:17.172340717 +0530
+--- a/3ds/tools/tr_3ds.txt
++++ b/3ds/tools/tr_3ds.txt
 @@ -44,7 +44,7 @@
  "The party and minimap over the overworld." to Tr(fr = "L'équipe et la mini carte sur le monde.", de = "Das Team und die Minikarte über der Spielwelt.", it = "La squadra e la minimappa sul mondo.", es = "El equipo y el minimapa sobre el mundo.", br = "A equipe e o minimapa sobre o mundo.", pt = "A equipa e o minimapa sobre o mundo."),
  "Shown over the overworld, off in menus and battles." to Tr(fr = "Sur le monde, caché en menu et en combat.", de = "Über der Spielwelt, aus in Menüs und Kämpfen.", it = "Sul mondo, nascosto in menu e lotte.", es = "Sobre el mundo, oculto en menús y combates.", br = "Sobre o mundo, oculto em menus e batalhas.", pt = "Sobre o mundo, oculto em menus e combates."),
@@ -355,9 +355,30 @@ diff -ruN a/3ds/tools/tr_3ds.txt b/3ds/tools/tr_3ds.txt
  "Sending the bug report..." to Tr(fr = "Envoi du rapport de bug...", de = "Fehlerbericht wird gesendet...", it = "Invio della segnalazione...", es = "Enviando el informe de error...", br = "Enviando o relatório de erro...", pt = "A enviar o relatório de erro..."),
  "Bug report sent: %s (copied)" to Tr(fr = "Rapport envoyé : %s (copié)", de = "Bericht gesendet: %s (kopiert)", it = "Segnalazione inviata: %s (copiata)", es = "Informe enviado: %s (copiado)", br = "Relatório enviado: %s (copiado)", pt = "Relatório enviado: %s (copiado)"),
  "The bug report couldn't be sent" to Tr(fr = "Le rapport n'a pas pu être envoyé", de = "Der Bericht ließ sich nicht senden", it = "Non è stato possibile inviare la segnalazione", es = "No se pudo enviar el informe", br = "Não foi possível enviar o relatório", pt = "Não foi possível enviar o relatório"),
+diff -ruN a/libretro/pd_libretro.c b/libretro/pd_libretro.c
+--- a/libretro/pd_libretro.c
++++ b/libretro/pd_libretro.c
+@@ -2927,6 +2927,8 @@
+ static void quick_size(int *w, int *h) {
+   *w = CW;
+   *h = CH;
++  if (1) // PokeJohn: always draw the menu 1:1 on the canvas; shrinking it and spreading it back up blurred the tiles
++    return;
+   if (!PD_BE_IS_GBA() || !panelW || !panelH || menuW <= 0 || menuH <= 0)
+     return;
+   // canvas -> panel and companion -> panel, in 1/1024ths
+@@ -4180,7 +4182,7 @@
+       canvas = gameCanvas;
+     }
+   } else if (quickOpen && ovPixels) {
+-    if (polishedActions && wideReady && ASPECT() != PD_ASPECT_ORIGINAL)
++    if (wideReady && ASPECT() != PD_ASPECT_ORIGINAL) // the wide picture stays behind the menu, in every GBA/GB game
+       draw_wide_quick_background();
+     else
+       draw_game();
 diff -ruN a/linux/library.c b/linux/library.c
---- a/linux/library.c	2026-12-12 12:05:17.178434658 +0530
-+++ b/linux/library.c	2026-12-12 12:05:17.180468698 +0530
+--- a/linux/library.c
++++ b/linux/library.c
 @@ -37,6 +37,7 @@
  #include "pd_bps.h"
  #include "pd_ds_save.h"
@@ -384,6 +405,24 @@ diff -ruN a/linux/library.c b/linux/library.c
      .edit_text = tool_edit_text,
  };
  
+@@ -2885,7 +2886,7 @@
+     snprintf(g->file, sizeof g->file, "%s", file);
+     snprintf(g->rom, sizeof g->rom, "%s", rom);
+     const char *ext = strrchr(g->rom, '.');
+-    g->console = !ext ? C_GBA : !strcasecmp(ext, ".nds") ? C_DS
++    g->console = !ext ? C_GBA : !strcasecmp(ext, ".nds") || !strcasecmp(ext, ".3ds") ? C_DS
+                  : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
+                    !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
+                  : !strcasecmp(ext, ".gbc") ? C_GBC
+@@ -2939,7 +2940,7 @@
+       snprintf(g->coverPath, sizeof g->coverPath, "%s", box);
+       g->coverFit = true;
+     }
+-    if (g->console == C_DS) {
++    if (g->console == C_DS && strcasecmp(strrchr(g->rom, '.') ? strrchr(g->rom, '.') : "", ".3ds")) {
+       unsigned char h[0x10];
+       if (rom_head(g->path, h, sizeof h) == sizeof h)
+         memcpy(g->code, h + 0x0C, 4);
 @@ -3659,7 +3660,7 @@
      say("Couldn't write the shortcut");
      return;
@@ -580,8 +619,8 @@ diff -ruN a/linux/library.c b/linux/library.c
      int w = pd_text_width(title) + 48;
      for (int i = 0; i < 2; i++)
 diff -ruN a/linux/main.c b/linux/main.c
---- a/linux/main.c	2026-12-12 12:05:17.186693422 +0530
-+++ b/linux/main.c	2026-12-12 12:05:17.188425546 +0530
+--- a/linux/main.c
++++ b/linux/main.c
 @@ -110,13 +110,13 @@
  #include <commdlg.h>
  #include <windows.h>
@@ -813,7 +852,105 @@ diff -ruN a/linux/main.c b/linux/main.c
    if (!windowedHost || !(f11 || altEnter))
      return false;
    if (k->type == SDL_KEYDOWN && !k->repeat)
-@@ -1896,6 +1970,7 @@
+@@ -1428,6 +1502,77 @@
+   }
+   return false;
+ }
++#ifdef _WIN32
++/* PokeJohn keeps saves and save states OUTSIDE its own folder, in Documents\PokeJohn (saves, states, 3ds), so deleting the
++ * program or running several versions side by side leaves one set of saves that every version uses. A folder picked in
++ * SETTINGS > FOLDERS still wins. */
++static char sharedDir[PATH_MAX]; // "" when Documents is not found: the program's own folder is used then
++static bool sv_wide(const char *u, wchar_t *w, int n) { return MultiByteToWideChar(CP_UTF8, 0, u, -1, w, n) > 0; }
++static bool sv_copy_missing(const wchar_t *from, const wchar_t *to, int depth) {
++  if (depth > 12)
++    return false;
++  CreateDirectoryW(to, NULL);
++  wchar_t pat[4096];
++  if (swprintf(pat, 4096, L"%ls\\*", from) < 0)
++    return false;
++  WIN32_FIND_DATAW fd;
++  HANDLE h = FindFirstFileW(pat, &fd);
++  if (h == INVALID_HANDLE_VALUE)
++    return false;
++  bool ok = true;
++  do {
++    if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L".."))
++      continue;
++    wchar_t x[4096], y[4096];
++    if (swprintf(x, 4096, L"%ls\\%ls", from, fd.cFileName) < 0 || swprintf(y, 4096, L"%ls\\%ls", to, fd.cFileName) < 0) {
++      ok = false;
++      continue;
++    }
++    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++      ok = sv_copy_missing(x, y, depth + 1) && ok;
++    else if (GetFileAttributesW(y) == INVALID_FILE_ATTRIBUTES)
++      ok = CopyFileW(x, y, TRUE) && ok;
++  } while (FindNextFileW(h, &fd));
++  FindClose(h);
++  return ok;
++}
++/* Whether a folder exists. */
++static bool sv_dir(const char *u) {
++  wchar_t w[4096];
++  const DWORD a = sv_wide(u, w, 4096) ? GetFileAttributesW(w) : INVALID_FILE_ATTRIBUTES;
++  return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
++}
++/* Makes Documents\PokeJohn (sharedDir) and, the first time, copies the saves and states the program's own folder has
++ * into it (never replacing a file), so an install made before this still finds its saves. */
++static void shared_dirs(void) {
++  sharedDir[0] = 0;
++  const char *home = getenv("USERPROFILE");
++  char docs[PATH_MAX], oldSaves[PATH_MAX], oldStates[PATH_MAX], saves[PATH_MAX], states[PATH_MAX];
++  if (!home || !*home)
++    return;
++  snprintf(docs, sizeof docs, "%s/Documents", home);
++  if (!sv_dir(docs))
++    return;
++  snprintf(sharedDir, sizeof sharedDir, "%s/Documents/PokeJohn", home);
++  for (char *c = sharedDir; *c; c++)
++    if (*c == '\\')
++      *c = '/';
++  pd_mkdir(sharedDir);
++  if (!sv_dir(sharedDir)) {
++    sharedDir[0] = 0;
++    return;
++  }
++  snprintf(saves, sizeof saves, "%s/saves", sharedDir);
++  snprintf(states, sizeof states, "%s/states", sharedDir);
++  snprintf(oldSaves, sizeof oldSaves, "%s/saves", root);
++  snprintf(oldStates, sizeof oldStates, "%s/states", root);
++  wchar_t wf[4096], wt[4096];
++  if (!sv_dir(saves) && sv_dir(oldSaves) && sv_wide(oldSaves, wf, 4096) && sv_wide(saves, wt, 4096))
++    sv_copy_missing(wf, wt, 0);
++  if (!sv_dir(states) && sv_dir(oldStates) && sv_wide(oldStates, wf, 4096) && sv_wide(states, wt, 4096))
++    sv_copy_missing(wf, wt, 0);
++}
++#endif
+ /* The folders this run uses: LocalState's roms / saves / states unless host.ini picked others. A save folder on a drive
+  * keeps its states in a states folder beside it, where the cores look for them. */
+ static void set_paths(void) {
+@@ -1439,8 +1584,17 @@
+     snprintf(savesDir, sizeof savesDir, "%s", hostSet.saveDir);
+     path_beside(statesDir, sizeof statesDir, savesDir, "states");
+   } else {
+-    path_child(savesDir, sizeof savesDir, root, "saves");
+-    path_child(statesDir, sizeof statesDir, root, "states");
++#ifdef _WIN32
++    shared_dirs();
++    if (sharedDir[0]) {
++      path_child(savesDir, sizeof savesDir, sharedDir, "saves");
++      path_child(statesDir, sizeof statesDir, sharedDir, "states");
++    } else
++#endif
++    {
++      path_child(savesDir, sizeof savesDir, root, "saves");
++      path_child(statesDir, sizeof statesDir, root, "states");
++    }
+   }
+   path_normalize(romsDir);
+   path_normalize(savesDir);
+@@ -1896,6 +2050,7 @@
    bool (*load_game)(const struct retro_game_info *);
    void (*unload_game)(void);
    void (*run)(void);
@@ -821,7 +958,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    size_t (*serialize_size)(void);
    bool (*serialize)(void *, size_t);
    bool (*unserialize)(const void *, size_t);
-@@ -1968,6 +2043,7 @@
+@@ -1968,6 +2123,7 @@
    SYM(load_game, "retro_load_game")
    SYM(unload_game, "retro_unload_game")
    SYM(run, "retro_run")
@@ -829,7 +966,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    SYM(serialize_size, "retro_serialize_size")
    SYM(serialize, "retro_serialize")
    SYM(unserialize, "retro_unserialize")
-@@ -3267,6 +3343,20 @@
+@@ -3267,6 +3423,20 @@
      SDL_RenderCopy(renderer, lcdTexture, NULL, NULL);
  }
  static double presentMs;
@@ -850,7 +987,7 @@ diff -ruN a/linux/main.c b/linux/main.c
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3278,7 +3368,12 @@
+@@ -3278,7 +3448,12 @@
    }
    // The bar owns the top strip while it is on: the game starts below it, so the game's own map-name banner or menu is
    // never under the bar. The core's canvas is untouched; when the frame still fits the remaining screen it keeps its size.
@@ -864,7 +1001,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    // SHADERS (the DS core's page): the game's picture through FILTER / GRID / GBA COLORS / UNLIT SCREEN, drawn at the
    // window's own pixels so a grid line is a screen pixel. The HUD and the touch panel go over it unfiltered, as the
    // app's game view keeps its buttons crisp.
-@@ -3438,6 +3533,17 @@
+@@ -3438,6 +3613,17 @@
        companion_close_key(ow, dst, k);
      }
    }
@@ -882,7 +1019,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    bool any = false;
    overlay_begin();
  #ifdef POCKET_PC_GAMES
-@@ -3459,6 +3565,13 @@
+@@ -3459,6 +3645,13 @@
      any = true;
    }
    any |= overlay_notice();
@@ -896,7 +1033,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    if (any)
      overlay_draw(false);
    uint64_t t = SDL_GetPerformanceCounter();
-@@ -3942,6 +4055,8 @@
+@@ -3942,6 +4135,8 @@
  static void panel_follow(void) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
@@ -905,7 +1042,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    char v[32];
    const char *fixed = panel_preset(hostSet.panel); // the PANEL preset: the screen the core lays out for
    if (fixed)
-@@ -4302,15 +4417,18 @@
+@@ -4302,15 +4497,18 @@
  enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE, M_REWIND, M_FFSPEED,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
@@ -926,7 +1063,57 @@ diff -ruN a/linux/main.c b/linux/main.c
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
  // notices, never the game's: the core has its own tips on Android.
  static const char *const hostTips[] = {
-@@ -4383,9 +4501,60 @@
+@@ -4340,6 +4538,49 @@
+   library_present(NULL);
+   libraryBusy = NULL;
+ }
++#ifdef _WIN32
++/* 3DS games (X, Y, ORAS, USUM) from a .3ds dump, played by the game program of the FullDex download (linux/n3ds_launch.h). */
++#include "n3ds_launch.h"
++static bool n3ds_show(const char *msg) {
++  if (!msg) { // the game program is about to run: the list's window gets out of its way
++    SDL_HideWindow(window);
++    return false;
++  }
++  if (!*msg) { // it ended
++    SDL_ShowWindow(window);
++    SDL_RaiseWindow(window);
++    return false;
++  }
++  SDL_Event e;
++  bool quit = false;
++  while (SDL_PollEvent(&e))
++    if (e.type == SDL_QUIT)
++      quit = true;
++  libraryBusy = msg;
++  library_present(NULL);
++  libraryBusy = NULL;
++  if (quit)
++    running = 0;
++  return quit;
++}
++static void run_3ds(const char *path) {
++  char err[512];
++  const char *why;
++  if (audio) {
++    SDL_CloseAudioDevice(audio);
++    audio = 0;
++  }
++  why = n3ds_play(exeDir, sharedDir[0] ? sharedDir : exeDir, path, n3ds_show, err, sizeof err);
++  if (why && strcmp(why, "STOPPED")) {
++    fprintf(stderr, "[3ds] %s\n", why);
++    appError = 1;
++    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "PokeJohn", why, window);
++  }
++  audio_open();
++  audioLost = !audio;
++  held = pressed = 0;
++}
++#endif
+ #ifdef POCKET_CLOUD
+ /* CLOUD SYNC's waits and questions before a game starts, drawn over the game list (cloud_host.h). */
+ static bool key_page_pointer(int *px, int *py);
+@@ -4383,9 +4624,66 @@
    }
  }
  #endif
@@ -981,13 +1168,19 @@ diff -ruN a/linux/main.c b/linux/main.c
 +  }
 +}
  static void run_game(const char *path, int maxFrames, const char *shot, bool fromList) {
++#ifdef _WIN32
++  if (n3ds_is_ext(path)) {
++    run_3ds(path);
++    return;
++  }
++#endif
    wideOffRom = path && strstr(path, "hns-legends") != NULL;
    const char *romPath = path;
 +  coverHave = coverGrab = false; // this game's own frames only
    char unzipped[PATH_MAX - 8]; // its name and .sav still fit sav below
    if (rom_zipped(path)) {
      if (!rom_unzip(path, root, saveFile ? NULL : savesDir, fromList ? unpacking_notice : NULL, unzipped,
-@@ -4789,7 +4958,9 @@
+@@ -4789,7 +5087,9 @@
    // LOAD STATE and QUIT ask first, CANCEL on top (as the hosts before this one): a stray A never loses the game's progress.
    struct pd_menu confirmMenu;
    static const char *confirmRows[2];
@@ -998,7 +1191,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    int frames = 0;
    uint64_t due = SDL_GetPerformanceCounter(), lastStart = 0, lastFrame = due;
    ffQuick = false; // a new game starts at normal speed
-@@ -4819,35 +4990,58 @@
+@@ -4819,35 +5119,58 @@
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -1066,7 +1259,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      for (int i = 0; i < menuBaseN; i++)
        if ((menuBase[i] != M_DOLPHIN || coreIsDolphin) && (menuBase[i] != M_DSCORE || dsChoice)
  #ifdef PD_SWITCH // offline, and always the whole screen (docs/plans/switch-port.md)
-@@ -4870,6 +5064,7 @@
+@@ -4870,6 +5193,7 @@
        kbPtrs[i] = kbRows[i];
      }
      kb_menu_build();
@@ -1074,7 +1267,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      menuConsumed &= held;
      if (inputReset || menuKey || menuChordDown) {
        quickOpen = false;
-@@ -4881,6 +5076,9 @@
+@@ -4881,6 +5205,9 @@
      }
      if (menuKey) {
        menuOpen = !menuOpen;
@@ -1084,7 +1277,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        hkPage = false, kbPage = false, ctPage = false, dsPage = false, frontPage = false;
        confirming = 0;
        capturing = -1;
-@@ -4898,7 +5096,10 @@
+@@ -4898,7 +5225,10 @@
        }
  #endif
        if (menuOpen) {
@@ -1096,7 +1289,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          menu.overlay = true;
        }
      }
-@@ -5062,6 +5263,9 @@
+@@ -5062,6 +5392,9 @@
          if (confirmMenu.selected == 1 && confirming == M_LOAD) {
            notice(state_file(ss, false) ? "State loaded" : "State load failed");
            menuOpen = false;
@@ -1106,7 +1299,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          } else if (confirmMenu.selected == 1 && confirming == M_QUIT) {
            leave = true;
          }
-@@ -5131,8 +5335,21 @@
+@@ -5131,8 +5464,21 @@
          notice("Press a key. Esc: cancel   Backspace: off");
        }
      } else if (menuOpen && ctlCapture >= 0) {
@@ -1130,7 +1323,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          ctlCancel = 0;
          ctlCapture = -1;
          ctlMenu.title = "CONTROLLER";
-@@ -5162,8 +5379,9 @@
+@@ -5162,8 +5508,9 @@
          ctlCancel = 0;
          lastCtl = -1;
          held = pressed = 0; // the button it took to get here doesn't assign itself
@@ -1142,7 +1335,7 @@ diff -ruN a/linux/main.c b/linux/main.c
        }
      } else if (menuOpen && dsPage) {
        if (down(UP))
-@@ -5294,13 +5512,37 @@
+@@ -5294,13 +5641,37 @@
          menuOpen = false;
        if (menuClicked >= 0)
          menu.selected = menuClicked;
@@ -1184,7 +1377,7 @@ diff -ruN a/linux/main.c b/linux/main.c
            menuOpen = false;
            break;
          case M_SAVE:
-@@ -5341,6 +5583,10 @@
+@@ -5341,6 +5712,10 @@
            hostSet.lcd = !hostSet.lcd;
            host_save();
            break;
@@ -1195,7 +1388,7 @@ diff -ruN a/linux/main.c b/linux/main.c
          case M_FULLSCREEN:
            fullscreen_toggle();
            break;
-@@ -5659,7 +5905,18 @@
+@@ -5659,7 +6034,18 @@
      if (pcGame)
        pc_test_cheat(frames);
  #endif
@@ -1214,7 +1407,7 @@ diff -ruN a/linux/main.c b/linux/main.c
      char testShot[PATH_MAX + 128];
      if (pd_test_run_shot(frames, testShot, sizeof testShot) && !capture(testShot))
        fprintf(stderr, "test run: no picture at frame %d\n", frames);
-@@ -5683,6 +5940,8 @@
+@@ -5683,6 +6069,8 @@
      perf_frame(frameStart, hz);
    }
    pacing_end();
@@ -1223,7 +1416,21 @@ diff -ruN a/linux/main.c b/linux/main.c
    sram_write(sav, &sramCopy, true);
    const bool resumeSaved = hostSet.resume && !maxFrames && frames > 0 && state_file(resumeState, true);
    free(sramCopy.data);
-@@ -6561,6 +6820,13 @@
+@@ -6218,6 +6606,13 @@
+       continue;
+     if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, e->d_name) >= sizeof path)
+       continue;
++#ifdef _WIN32
++    if (n3ds_is_ext(e->d_name)) { // a 3DS dump: listed only when the FullDex program is beside the exe and the dump is a game it plays
++      if (n3ds_listable(exeDir, path))
++        libPaths[count++] = strdup(path);
++      continue;
++    }
++#endif
+     if (!core_for(e->d_name) && !rom_zipped(e->d_name)) {
+       struct stat st;
+       if (depth > 0 && !stat(path, &st) && S_ISDIR(st.st_mode))
+@@ -6561,6 +6956,13 @@
      volatile int *nowhere = NULL;
      *nowhere = 1;
    }
@@ -1237,7 +1444,7 @@ diff -ruN a/linux/main.c b/linux/main.c
    // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
    static char testGame[PATH_MAX];
    if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
-@@ -6830,6 +7096,8 @@
+@@ -6830,6 +7232,8 @@
          int px = 0, py = 0;
          bool onPage = libraryClick && key_page_pointer(&px, &py);
          if (ctlCapture >= 0) {
@@ -1246,9 +1453,328 @@ diff -ruN a/linux/main.c b/linux/main.c
            if (ctlCancel) {
              ctlCancel = 0;
              ctlCapture = -1;
+diff -ruN a/linux/n3ds_launch.h b/linux/n3ds_launch.h
+--- a/linux/n3ds_launch.h
++++ b/linux/n3ds_launch.h
+@@ -0,0 +1,315 @@
++/* 3DS games (Pokemon X, Y, Omega Ruby, Alpha Sapphire, Ultra Sun, Ultra Moon) from the player's own .3ds dump, played by
++ * the game program of the FullDex download (github.com/mamesj/fulldex, GPL-3.0). This file is a C port of the launcher half of
++ * FullDex's frontend/n3ds.h for Windows: list the dumps, make a folder of its own for a game (3ds\<title id>, a copy of the
++ * program), make the game's code from the dump once ("Pokemon ORAS.exe" --prepare, 5 to 15 minutes), then run it.
++ *
++ * The program is NOT part of PokeJohn: copy the "3ds\program" folder of the FullDex Windows download to
++ * <PokeJohn folder>\3ds\program. Without it, .3ds files are not listed. */
++#ifndef PD_N3DS_LAUNCH_H
++#define PD_N3DS_LAUNCH_H
++#ifdef _WIN32
++#include <limits.h>
++#include <windows.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <strings.h>
++
++static const struct n3ds_title { const char *id, *name; } n3dsTitles[] = {
++    {"0004000000055D00", "POKEMON X"},        {"0004000000055E00", "POKEMON Y"},
++    {"000400000011C400", "POKEMON OMEGA RUBY"}, {"000400000011C500", "POKEMON ALPHA SAPPHIRE"},
++    {"00040000001B5000", "POKEMON ULTRA SUN"}, {"00040000001B5100", "POKEMON ULTRA MOON"},
++};
++
++static bool n3ds_is_ext(const char *path) {
++  const char *dot = path ? strrchr(path, '.') : NULL;
++  return dot && !strcasecmp(dot, ".3ds");
++}
++
++static bool n3ds_wide(const char *utf8, wchar_t *out, int n) {
++  return MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, n) > 0;
++}
++static bool n3ds_exists(const char *utf8) {
++  wchar_t w[4096];
++  return n3ds_wide(utf8, w, 4096) && GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
++}
++static FILE *n3ds_open(const char *utf8, const wchar_t *mode) {
++  wchar_t w[4096];
++  return n3ds_wide(utf8, w, 4096) ? _wfopen(w, mode) : NULL;
++}
++
++/* The title id of a dump (8 bytes at 0x108, little-endian) as 16 capital hex digits. */
++static bool n3ds_dump_title(const char *path, char id[17]) {
++  FILE *f = n3ds_open(path, L"rb");
++  if (!f)
++    return false;
++  unsigned char b[8] = {0};
++  const bool ok = fseek(f, 0x108, SEEK_SET) == 0 && fread(b, 1, 8, f) == 8;
++  fclose(f);
++  if (!ok)
++    return false;
++  uint64_t v = 0;
++  for (int i = 7; i >= 0; i--)
++    v = v << 8 | b[i];
++  snprintf(id, 17, "%016llX", (unsigned long long)v);
++  return true;
++}
++static const struct n3ds_title *n3ds_by_id(const char *id) {
++  for (size_t i = 0; i < sizeof n3dsTitles / sizeof *n3dsTitles; i++)
++    if (!strcmp(id, n3dsTitles[i].id))
++      return &n3dsTitles[i];
++  return NULL;
++}
++
++/* 1 encrypted, 0 decrypted, -1 not a .3ds dump (FullDex's DumpCrypt). With mark, a plaintext dump that lacks the "no
++ * encryption" flag gets it (one byte in the player's own file: the game program asks for it). */
++static int n3ds_crypt(const char *path, bool mark) {
++  FILE *f = n3ds_open(path, mark ? L"r+b" : L"rb");
++  if (!f)
++    return -1;
++  unsigned char h[0x200] = {0}, n[0x200] = {0}, ex[0x208] = {0};
++  bool ok = fread(h, 1, sizeof h, f) == sizeof h && !memcmp(h + 0x100, "NCSD", 4);
++  const long at = ok ? (long)((uint32_t)h[0x120] | (uint32_t)h[0x121] << 8 | (uint32_t)h[0x122] << 16 | (uint32_t)h[0x123] << 24) * 0x200 : 0;
++  ok = ok && at > 0 && fseek(f, at, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n && !memcmp(n + 0x100, "NCCH", 4);
++  if (!ok) {
++    fclose(f);
++    return -1;
++  }
++  bool plain = false;
++  if (!(n[0x18F] & 4))
++    plain = fseek(f, at + 0x200, SEEK_SET) == 0 && fread(ex, 1, sizeof ex, f) == sizeof ex && !memcmp(ex + 0x200, n + 0x118, 8);
++  if (mark && plain) {
++    const unsigned char marked = (unsigned char)(n[0x18F] | 4);
++    if (fseek(f, at + 0x18F, SEEK_SET) == 0 && fwrite(&marked, 1, 1, f) == 1)
++      fflush(f);
++  }
++  fclose(f);
++  return (n[0x18F] & 4) || plain ? 0 : 1;
++}
++
++static void n3ds_program(const char *exeDir, char *out, size_t size) { snprintf(out, size, "%s/3ds/program", exeDir); }
++static bool n3ds_program_here(const char *exeDir) {
++  char p[PATH_MAX];
++  snprintf(p, sizeof p, "%s/3ds/program/Pokemon ORAS.exe", exeDir);
++  return n3ds_exists(p);
++}
++/* Whether a .3ds file with the ROMs is a game to list: one of the six, decrypted, and the program is there. */
++static bool n3ds_listable(const char *exeDir, const char *path) {
++  char id[17];
++  return n3ds_program_here(exeDir) && n3ds_dump_title(path, id) && n3ds_by_id(id) && n3ds_crypt(path, false) == 0;
++}
++
++/* A folder's files copied to another, never replacing one (FullDex's CopyMissing): a game's settings and saves stay. */
++static bool n3ds_copy_missing(const wchar_t *from, const wchar_t *to, int depth) {
++  if (depth > 12)
++    return false;
++  CreateDirectoryW(to, NULL);
++  wchar_t pat[4096];
++  if (swprintf(pat, 4096, L"%ls\\*", from) < 0)
++    return false;
++  WIN32_FIND_DATAW fd;
++  HANDLE h = FindFirstFileW(pat, &fd);
++  if (h == INVALID_HANDLE_VALUE)
++    return false;
++  bool ok = true;
++  do {
++    if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L".."))
++      continue;
++    wchar_t a[4096], b[4096];
++    if (swprintf(a, 4096, L"%ls\\%ls", from, fd.cFileName) < 0 || swprintf(b, 4096, L"%ls\\%ls", to, fd.cFileName) < 0) {
++      ok = false;
++      continue;
++    }
++    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++      ok = n3ds_copy_missing(a, b, depth + 1) && ok;
++    else if (GetFileAttributesW(b) == INVALID_FILE_ATTRIBUTES)
++      ok = CopyFileW(a, b, TRUE) && ok;
++  } while (FindNextFileW(h, &fd));
++  FindClose(h);
++  return ok;
++}
++
++/* show: draws the message over the list; true when the player closed the window. */
++typedef bool (*n3ds_show_fn)(const char *message); /* NULL hides the window, "" shows it again */
++
++/* The game's code made from the dump, once: "Pokemon ORAS.exe" --prepare <dump>, its "step" / "progress" / "error" lines
++ * read from a pipe. Returns NULL when done, else why not. */
++static const char *n3ds_prepare(const char *folder, const char *rom, const char *name, n3ds_show_fn show, char *err, size_t errSize) {
++  SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
++  HANDLE rd = NULL, wr = NULL;
++  if (!CreatePipe(&rd, &wr, &sa, 0))
++    return "COULDN'T START IT";
++  SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
++  STARTUPINFOW si;
++  memset(&si, 0, sizeof si);
++  si.cb = sizeof si;
++  si.dwFlags = STARTF_USESTDHANDLES;
++  si.hStdOutput = wr;
++  si.hStdError = wr;
++  si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
++  wchar_t wfolder[4096], wrom[4096], wexe[4096], cmd[12500];
++  char exe[PATH_MAX];
++  snprintf(exe, sizeof exe, "%s/Pokemon ORAS.exe", folder);
++  if (!n3ds_wide(folder, wfolder, 4096) || !n3ds_wide(rom, wrom, 4096) || !n3ds_wide(exe, wexe, 4096)) {
++    CloseHandle(rd);
++    CloseHandle(wr);
++    return "COULDN'T START IT";
++  }
++  swprintf(cmd, 12500, L"\"%ls\" --prepare \"%ls\"", wexe, wrom);
++  PROCESS_INFORMATION pi;
++  memset(&pi, 0, sizeof pi);
++  const BOOL started = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, wfolder, &si, &pi);
++  CloseHandle(wr);
++  if (!started) {
++    CloseHandle(rd);
++    return "COULDN'T START IT";
++  }
++  char line[512], msg[256], step[64] = "GETTING READY";
++  size_t len = 0;
++  int done = 0, total = 0;
++  DWORD begin = GetTickCount();
++  bool gone = false;
++  err[0] = 0;
++  for (;;) {
++    DWORD avail = 0;
++    char buf[512];
++    while (PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL) && avail > 0) {
++      DWORD got = 0;
++      if (!ReadFile(rd, buf, avail > sizeof buf ? (DWORD)sizeof buf : avail, &got, NULL) || !got)
++        break;
++      for (DWORD i = 0; i < got; i++) {
++        if (buf[i] == '\n' || buf[i] == '\r' || len + 1 >= sizeof line) {
++          line[len] = 0;
++          int a = 0, b = 0;
++          fprintf(stderr, "[3ds] prepare: %s\n", line);
++          if (!strncmp(line, "progress ", 9) && sscanf(line + 9, "%d %d", &a, &b) == 2) {
++            done = a;
++            total = b;
++          } else if (!strncmp(line, "step ", 5)) {
++            const char *s = line + 5;
++            snprintf(step, sizeof step, "%s",
++                     !strcmp(s, "unpack-compiler") ? "UNPACKING THE COMPILER"
++                     : !strcmp(s, "translate")     ? "TRANSLATING THE GAME'S CODE"
++                     : !strcmp(s, "compile")       ? "BUILDING THE GAME'S CODE"
++                     : !strcmp(s, "shaders")       ? "FINDING THE SHADERS"
++                     : !strcmp(s, "compile-shaders") ? "PREPARING THE SHADERS"
++                     : !strcmp(s, "finish")        ? "FINISHING"
++                                                   : "WORKING");
++          } else if (!strncmp(line, "error ", 6)) {
++            snprintf(err, errSize, "%s", line + 6);
++          }
++          len = 0;
++        } else {
++          line[len++] = buf[i];
++        }
++      }
++    }
++    if (gone)
++      break;
++    const DWORD secs = (GetTickCount() - begin) / 1000;
++    if (total > 0)
++      snprintf(msg, sizeof msg, "Making %s: %s %d/%d (%lum%02lus). This takes 5 to 15 minutes, once.", name, step, done, total,
++               (unsigned long)(secs / 60), (unsigned long)(secs % 60));
++    else
++      snprintf(msg, sizeof msg, "Making %s: %s (%lum%02lus). This takes 5 to 15 minutes, once.", name, step,
++               (unsigned long)(secs / 60), (unsigned long)(secs % 60));
++    if (show(msg)) {
++      TerminateProcess(pi.hProcess, 1);
++      WaitForSingleObject(pi.hProcess, 5000);
++      CloseHandle(pi.hProcess);
++      CloseHandle(pi.hThread);
++      CloseHandle(rd);
++      return "STOPPED";
++    }
++    gone = WaitForSingleObject(pi.hProcess, 200) == WAIT_OBJECT_0; // one more read of the pipe, then out
++  }
++  DWORD code = 1;
++  GetExitCodeProcess(pi.hProcess, &code);
++  CloseHandle(pi.hProcess);
++  CloseHandle(pi.hThread);
++  CloseHandle(rd);
++  if (code != 0 || err[0])
++    return "IT STOPPED (SEE data\\prepare.log IN THE GAME'S FOLDER UNDER 3ds)";
++  return NULL;
++}
++
++/* Plays a dump: its folder, its code made if needed, then the game until it quits (code 3 is a restart the game asks for).
++ * The program is read from <exeDir>\\3ds\\program; the game's own folder is made under dataDir. Returns NULL when it ran, else why not. */
++static const char *n3ds_play(const char *exeDir, const char *dataDir, const char *rom, n3ds_show_fn show, char *err, size_t errSize) {
++  char id[17];
++  if (!n3ds_program_here(exeDir))
++    return "THE 3DS FOLDER FROM THE FULLDEX DOWNLOAD IS MISSING: COPY ITS 3ds\\program FOLDER BESIDE POKEJOHN.EXE";
++  if (!n3ds_dump_title(rom, id) || !n3ds_by_id(id))
++    return "NOT A 3DS GAME THIS PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)";
++  const int crypt = n3ds_crypt(rom, true);
++  if (crypt < 0)
++    return "NOT A 3DS CARTRIDGE DUMP";
++  if (crypt == 1)
++    return "ENCRYPTED: DECRYPT THE DUMP FIRST (GODMODE9 ON YOUR 3DS)";
++  const struct n3ds_title *t = n3ds_by_id(id);
++  char threeds[PATH_MAX], folder[PATH_MAX], from[PATH_MAX], file[PATH_MAX];
++  snprintf(threeds, sizeof threeds, "%s/3ds", dataDir); /* the games' folders (their saves, their built code) live in dataDir: Documents\\PokeJohn */
++  snprintf(folder, sizeof folder, "%s/3ds/%s", dataDir, id);
++  n3ds_program(exeDir, from, sizeof from);
++  wchar_t wt[4096], wf[4096], wfrom[4096];
++  if (!n3ds_wide(threeds, wt, 4096) || !n3ds_wide(folder, wf, 4096) || !n3ds_wide(from, wfrom, 4096))
++    return "BAD PATH";
++  CreateDirectoryW(wt, NULL);
++  CreateDirectoryW(wf, NULL);
++  if (!n3ds_copy_missing(wfrom, wf, 0))
++    return "COULDN'T COPY THE GAME PROGRAM INTO ITS FOLDER";
++  snprintf(file, sizeof file, "%s/rom.txt", folder);
++  FILE *f = n3ds_open(file, L"wb");
++  if (!f)
++    return "COULDN'T WRITE ITS FOLDER";
++  fprintf(f, "%s\n", rom);
++  fclose(f);
++  snprintf(file, sizeof file, "%s/title.dll", folder);
++  if (!n3ds_exists(file)) {
++    const char *why = n3ds_prepare(folder, rom, t->name, show, err, errSize);
++    if (why) {
++      if (err[0]) {
++        char more[512];
++        snprintf(more, sizeof more, "%s: %s", why, err);
++        snprintf(err, errSize, "%s", more);
++        return err;
++      }
++      return why;
++    }
++    if (!n3ds_exists(file))
++      return "THE GAME'S CODE WAS NOT MADE (SEE data\\prepare.log IN THE GAME'S FOLDER UNDER 3ds)";
++  }
++  show(NULL); // (NULL: hide the list's window while the game runs; "" below: show it again)
++  for (;;) {
++    char exe[PATH_MAX];
++    snprintf(exe, sizeof exe, "%s/Pokemon ORAS.exe", folder);
++    wchar_t wexe[4096], cmd[4200];
++    if (!n3ds_wide(exe, wexe, 4096)) {
++      show("");
++      return "BAD PATH";
++    }
++    swprintf(cmd, 4200, L"\"%ls\"", wexe);
++    STARTUPINFOW si;
++    memset(&si, 0, sizeof si);
++    si.cb = sizeof si;
++    PROCESS_INFORMATION pi;
++    memset(&pi, 0, sizeof pi);
++    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, wf, &si, &pi)) {
++      show("");
++      return "COULDN'T START THE GAME";
++    }
++    WaitForSingleObject(pi.hProcess, INFINITE);
++    DWORD code = 0;
++    GetExitCodeProcess(pi.hProcess, &code);
++    CloseHandle(pi.hProcess);
++    CloseHandle(pi.hThread);
++    fprintf(stderr, "[3ds] %s ended (%lu)\n", t->name, (unsigned long)code);
++    if (code != 3) {
++      show("");
++      return NULL;
++    }
++  }
++}
++#endif
++#endif
 diff -ruN a/linux/pokejohn_logo.h b/linux/pokejohn_logo.h
---- a/linux/pokejohn_logo.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/pokejohn_logo.h	2026-12-12 12:05:17.195112255 +0530
+--- a/linux/pokejohn_logo.h
++++ b/linux/pokejohn_logo.h
 @@ -0,0 +1,30 @@
 +/* The 24x24 header mark: the PokeJohn picture, ARGB (alpha 0 = not drawn). Made from the icon's image. */
 +#ifndef PD_POKEJOHN_LOGO_H
@@ -1281,8 +1807,8 @@ diff -ruN a/linux/pokejohn_logo.h b/linux/pokejohn_logo.h
 +};
 +#endif
 diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
---- a/linux/simple_bar.h	1970-01-01 05:30:00.000000000 +0530
-+++ b/linux/simple_bar.h	2026-12-12 12:05:17.201215142 +0530
+--- a/linux/simple_bar.h
++++ b/linux/simple_bar.h
 @@ -0,0 +1,106 @@
 +/* The simple top bar: SAVE, LOAD on the left, FAST FORWARD and MENU on the right. Drawn with lines, in window pixels. */
 +#ifndef PD_SIMPLE_BAR_H
@@ -1390,52 +1916,9 @@ diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
 +  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
 +}
 +#endif
-diff -ruN a/windows/pokedaisy.rc b/windows/pokedaisy.rc
---- a/windows/pokedaisy.rc	2026-12-12 12:05:17.207816258 +0530
-+++ b/windows/pokedaisy.rc	2026-12-12 12:05:17.209377324 +0530
-@@ -24,13 +24,13 @@
-     BEGIN
-         BLOCK "040904b0"
-         BEGIN
--            VALUE "CompanyName", "PokeDaisy"
--            VALUE "FileDescription", "PokeDaisy"
-+            VALUE "CompanyName", "PokeJohn"
-+            VALUE "FileDescription", "PokeJohn"
-             VALUE "FileVersion", PD_VERSION_TEXT
--            VALUE "InternalName", "PokeDaisy"
-+            VALUE "InternalName", "PokeJohn"
-             VALUE "LegalCopyright", "PokeDaisy contributors, GPL-3.0"
--            VALUE "OriginalFilename", "PokeDaisy.exe"
--            VALUE "ProductName", "PokeDaisy"
-+            VALUE "OriginalFilename", "PokeJohn.exe"
-+            VALUE "ProductName", "PokeJohn"
-             VALUE "ProductVersion", PD_VERSION_TEXT
-         END
-     END
-diff -ruN a/libretro/pd_libretro.c b/libretro/pd_libretro.c
---- a/libretro/pd_libretro.c
-+++ b/libretro/pd_libretro.c
-@@ -2927,6 +2927,8 @@
- static void quick_size(int *w, int *h) {
-   *w = CW;
-   *h = CH;
-+  if (1) // PokeJohn: always draw the menu 1:1 on the canvas; shrinking it and spreading it back up blurred the tiles
-+    return;
-   if (!PD_BE_IS_GBA() || !panelW || !panelH || menuW <= 0 || menuH <= 0)
-     return;
-   // canvas -> panel and companion -> panel, in 1/1024ths
-@@ -4180,7 +4182,7 @@
-       canvas = gameCanvas;
-     }
-   } else if (quickOpen && ovPixels) {
--    if (polishedActions && wideReady && ASPECT() != PD_ASPECT_ORIGINAL)
-+    if (wideReady && ASPECT() != PD_ASPECT_ORIGINAL) // the wide picture stays behind the menu, in every GBA/GB game
-       draw_wide_quick_background();
-     else
-       draw_game();
 diff -ruN a/shared/src/commonMain/cpp/nds/pk_nds.cpp b/shared/src/commonMain/cpp/nds/pk_nds.cpp
---- a/shared/src/commonMain/cpp/nds/pk_nds.cpp	2026-12-12 08:07:38.833875527 +0000
-+++ b/shared/src/commonMain/cpp/nds/pk_nds.cpp	2026-12-12 08:07:38.848886466 +0000
+--- a/shared/src/commonMain/cpp/nds/pk_nds.cpp
++++ b/shared/src/commonMain/cpp/nds/pk_nds.cpp
 @@ -21,6 +21,7 @@
  #endif
  #include "pk_nds_save.h"
@@ -1460,8 +1943,8 @@ diff -ruN a/shared/src/commonMain/cpp/nds/pk_nds.cpp b/shared/src/commonMain/cpp
      if (savePath && *savePath) {
          ds->battery.path = savePath;
 diff -ruN a/shared/src/commonMain/cpp/nds/pk_nds_secure.h b/shared/src/commonMain/cpp/nds/pk_nds_secure.h
---- a/shared/src/commonMain/cpp/nds/pk_nds_secure.h	1970-01-01 00:00:00.000000000 +0000
-+++ b/shared/src/commonMain/cpp/nds/pk_nds_secure.h	2026-12-12 08:07:38.840485407 +0000
+--- a/shared/src/commonMain/cpp/nds/pk_nds_secure.h
++++ b/shared/src/commonMain/cpp/nds/pk_nds_secure.h
 @@ -0,0 +1,378 @@
 +// Encrypted retail DS cartridges: the 2 KB secure area at the start of the ARM9 program is stored KEY1-encrypted on the
 +// cartridge, and a dump keeps it so. melonDS decrypts it with the key table of the console's ARM7 BIOS, which FreeBIOS
@@ -1841,3 +2324,25 @@ diff -ruN a/shared/src/commonMain/cpp/nds/pk_nds_secure.h b/shared/src/commonMai
 +}
 +
 +} // namespace pk_nds_secure
+diff -ruN a/windows/pokedaisy.rc b/windows/pokedaisy.rc
+--- a/windows/pokedaisy.rc
++++ b/windows/pokedaisy.rc
+@@ -24,13 +24,13 @@
+     BEGIN
+         BLOCK "040904b0"
+         BEGIN
+-            VALUE "CompanyName", "PokeDaisy"
+-            VALUE "FileDescription", "PokeDaisy"
++            VALUE "CompanyName", "PokeJohn"
++            VALUE "FileDescription", "PokeJohn"
+             VALUE "FileVersion", PD_VERSION_TEXT
+-            VALUE "InternalName", "PokeDaisy"
++            VALUE "InternalName", "PokeJohn"
+             VALUE "LegalCopyright", "PokeDaisy contributors, GPL-3.0"
+-            VALUE "OriginalFilename", "PokeDaisy.exe"
+-            VALUE "ProductName", "PokeDaisy"
++            VALUE "OriginalFilename", "PokeJohn.exe"
++            VALUE "ProductName", "PokeJohn"
+             VALUE "ProductVersion", PD_VERSION_TEXT
+         END
+     END
