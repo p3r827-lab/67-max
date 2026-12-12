@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Builds PokeJohn (the simple-UI emulator) on Windows with all its cores (GB/GBC, GBA, DS). Run it in the "MSYS2 MINGW64" window.
+# Needs beside it: simple-ui.patch (UI + DS fix in one), pokejohn.ico
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 if [ "${MSYSTEM:-}" != "MINGW64" ]; then echo "Open 'MSYS2 MINGW64' from the Start menu and run this there."; exit 1; fi
+for f in simple-ui.patch pokejohn.ico; do
+  [ -f "$here/$f" ] || { echo "Missing $f beside build.sh. Put it there and run again."; exit 1; }
+done
 
 pacman -S --needed --noconfirm git mingw-w64-x86_64-{gcc,cmake,make,SDL2,zlib,python}
 
@@ -15,8 +19,20 @@ cd "$src"
 git submodule update --init --depth 1 third_party/mgba third_party/armgba third_party/rcheevos third_party/zlib \
     third_party/melonds third_party/dsperate-lr
 if [ ! -f linux/simple_bar.h ]; then
-  git apply --ignore-whitespace "$here/simple-ui.patch"
+  git apply --ignore-whitespace "$here/simple-ui.patch" # the whole patch: the UI and the DS fix
+elif [ ! -f shared/src/commonMain/cpp/nds/pk_nds_secure.h ]; then
+  # an older source folder that already has the UI: take only the DS fix's files from the same patch
+  # (DS: a retail dump's encrypted secure area is decrypted for melonDS, FreeBIOS can't, else DS games stay white)
+  git apply --ignore-whitespace --include='shared/src/commonMain/cpp/nds/*' "$here/simple-ui.patch"
 fi
+[ -f shared/src/commonMain/cpp/nds/pk_nds_secure.h ] || { echo "The DS fix did not apply (pk_nds_secure.h is missing). Send me the error above."; exit 1; }
+grep -q "pk_nds_secure::decrypt_secure_area" shared/src/commonMain/cpp/nds/pk_nds.cpp || { echo "The DS fix is not in pk_nds.cpp. Send me the error above."; exit 1; }
+
+# The FPS box goes below whichever bar is on top (the window's own, or the game's status bar in fullscreen), and smaller.
+sed -i 's|fps_draw(renderer, 6, (bar_fullscreen() ? 0 : bar_height(oh)) + 6, oh, shownFps);|fps_draw(renderer, 6, (barH ? barH : statusH) + 6, oh, shownFps);|' linux/main.c
+sed -i 's|const int s = oh / 150 < 2 ? 2 : oh / 150, cell|const int s = oh / 300 < 2 ? 2 : oh / 300, cell|' linux/simple_bar.h
+grep -q "barH ? barH : statusH" linux/main.c || { echo "The FPS box fix did not apply to linux/main.c. Send me this line."; exit 1; }
+grep -q "oh / 300" linux/simple_bar.h || { echo "The FPS size fix did not apply to linux/simple_bar.h. Send me this line."; exit 1; }
 
 # the program's icon (exe, taskbar, title bar): pokejohn.ico from beside this script
 cp "$here/pokejohn.ico" windows/pokedaisy.ico
@@ -55,3 +71,4 @@ echo
 echo "Done. Your program is in: $out"
 echo "Put your games (.gba .gbc .gb .nds, or zips of them) in the roms folder beside PokeJohn.exe, or copy one as game.gba."
 echo "Cores built: GB/GBC, GBA$([ "$dsOk" = 1 ] && echo ', DS')"
+echo "DS check: run  PokeJohn.exe 2> log.txt  with a DS game; log.txt should say 'secure area: was encrypted' (or nothing if the game was already decrypted)."
