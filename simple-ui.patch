@@ -1412,4 +1412,24 @@ diff -ruN a/windows/pokedaisy.rc b/windows/pokedaisy.rc
              VALUE "ProductVersion", PD_VERSION_TEXT
          END
      END
-    
+diff -ruN a/libretro/pd_libretro.c b/libretro/pd_libretro.c
+--- a/libretro/pd_libretro.c
++++ b/libretro/pd_libretro.c
+@@ -2927,6 +2927,8 @@
+ static void quick_size(int *w, int *h) {
+   *w = CW;
+   *h = CH;
++  if (1) // PokeJohn: always draw the menu 1:1 on the canvas; shrinking it and spreading it back up blurred the tiles
++    return;
+   if (!PD_BE_IS_GBA() || !panelW || !panelH || menuW <= 0 || menuH <= 0)
+     return;
+   // canvas -> panel and companion -> panel, in 1/1024ths
+@@ -4180,7 +4182,7 @@
+       canvas = gameCanvas;
+     }
+   } else if (quickOpen && ovPixels) {
+-    if (polishedActions && wideReady && ASPECT() != PD_ASPECT_ORIGINAL)
++    if (wideReady && ASPECT() != PD_ASPECT_ORIGINAL) // the wide picture stays behind the menu, in every GBA/GB game
+       draw_wide_quick_background();
+     else
+       draw_game();
