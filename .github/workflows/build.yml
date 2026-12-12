@@ -1,4 +1,4 @@
-name: Build simple PokeDaisy
+name: Build PokeJohn
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Keep Linux line endings
         run: git config --global core.autocrlf false
@@ -57,9 +57,9 @@ jobs:
           }
           Write-Host 'Up to date.'
           '@
-          Set-Content -Path PokeDaisy-simple\update.ps1 -Value $script
+          Set-Content -Path PokeJohn\update.ps1 -Value $script
           $bat = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0update.ps1""`r`npause"
-          Set-Content -Path PokeDaisy-simple\update.bat -Value $bat
+          Set-Content -Path PokeJohn\update.bat -Value $bat
 
       - name: Publish release
         shell: pwsh
@@ -68,7 +68,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory release | Out-Null
-          $list = foreach ($f in Get-ChildItem PokeDaisy-simple -File) {
+          $list = foreach ($f in Get-ChildItem PokeJohn -File) {
             # The updater is not in the list: it cannot replace itself while it runs.
             if ($f.Name -in 'update.ps1', 'update.bat') { continue }
             $asset = ($f.Name -replace '[^A-Za-z0-9._-]', '_') + '.zip'
@@ -76,6 +76,6 @@ jobs:
             "$((Get-FileHash -LiteralPath $f.FullName).Hash) $asset $($f.Name)"
           }
           $list | Set-Content release\files.txt
-          Compress-Archive -Path PokeDaisy-simple\* -DestinationPath release\PokeDaisy-simple.zip
+          Compress-Archive -Path PokeJohn\* -DestinationPath release\PokeJohn.zip
           $assets = (Get-ChildItem release -File).FullName
           gh release create "build-${{ github.run_number }}" @assets --title "Build ${{ github.run_number }}" --notes "Automatic build" --target "${{ github.sha }}" --latest
