@@ -1,0 +1,230 @@
+diff --git a/linux/library.c b/linux/library.c
+index 2319723..e10587e 100644
+--- a/linux/library.c
++++ b/linux/library.c
+@@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
+ #define GAP 8
+ 
+ enum console { C_GB, C_GBC, C_GBA, C_DS, C_GC };
+-enum view { V_ALL, V_FAV, V_RECENT, V_GB, V_GBC, V_GBA, V_DS, V_GC, V_HACKS, V_COUNT };
++enum view { V_ALL, V_FAV, V_RECENT, V_GB, V_GBC, V_GBA, V_DS, V_GC, V_3DS, V_HACKS, V_COUNT };
+ enum page {
+   P_GAMES, P_TOOLS, P_SETTINGS,
+ #ifdef PD_RETROACHIEVEMENTS
+@@ -1894,7 +1894,8 @@ static const char *const RETAIL[] = {
+     "Red", "Blue", "Green", "Yellow", "Gold", "Silver", "Crystal", "Ruby", "Sapphire", "Emerald", "FireRed", "LeafGreen",
+     "Diamond", "Pearl", "Platinum", "HeartGold", "SoulSilver", "Black", "White", "Rote", "Blaue", "Grune", "Gelbe",
+     "Goldene", "Silberne", "Kristall", "Rubin", "Saphir", "Smaragd", "Feuerrote", "Blattgrune", "Diamant", "Perl",
+-    "Platin", "Schwarze", "Weisse", "Weiße", "Kin", "Gin", "Aka", "Midori", "Ao", "Pikachu"};
++    "Platin", "Schwarze", "Weisse", "Weiße", "Kin", "Gin", "Aka", "Midori", "Ao", "Pikachu",
++    "X", "Y", "Omega Ruby", "Alpha Sapphire", "Sun", "Moon", "Ultra Sun", "Ultra Moon"};
+ 
+ /* A retail cart's name: "<Pokemon> - <word>" with nothing after but Version / Edition (and its other half) or a 2. */
+ static bool retail_name(const char *title) {
+@@ -2743,6 +2744,13 @@ static int work(void *unused) {
+ 
+ /* ---- the views and the order ---- */
+ 
++/* A 3DS game: a DS-console game whose own file is a 3DS one (it has its own tab). */
++static bool is_3ds_file(const struct game *g) {
++  const char *e = g->console == C_DS ? strrchr(g->file, '.') : NULL;
++  return e && (!strcasecmp(e, ".3ds") || !strcasecmp(e, ".cci") || !strcasecmp(e, ".cxi") || !strcasecmp(e, ".3dsx") ||
++               !strcasecmp(e, ".zcci") || !strcasecmp(e, ".zcxi"));
++}
++
+ static bool in_view(const struct game *g, int v) {
+   if (g->hidden)
+     return false;
+@@ -2753,8 +2761,9 @@ static bool in_view(const struct game *g, int v) {
+   case V_GB: return g->console == C_GB;
+   case V_GBC: return g->console == C_GBC;
+   case V_GBA: return g->console == C_GBA;
+-  case V_DS: return g->console == C_DS;
++  case V_DS: return g->console == C_DS && !is_3ds_file(g);
+   case V_GC: return g->console == C_GC;
++  case V_3DS: return is_3ds_file(g);
+   case V_HACKS: return g->hack;
+   default: return false;
+   }
+@@ -2886,7 +2895,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+     snprintf(g->file, sizeof g->file, "%s", file);
+     snprintf(g->rom, sizeof g->rom, "%s", rom);
+     const char *ext = strrchr(g->rom, '.');
+-    g->console = !ext ? C_GBA : !strcasecmp(ext, ".nds") ? C_DS
++    g->console = !ext ? C_GBA : (!strcasecmp(ext, ".nds") || !strcasecmp(ext, ".3ds") || !strcasecmp(ext, ".cci") || !strcasecmp(ext, ".cxi") ||
++                   !strcasecmp(ext, ".3dsx") || !strcasecmp(ext, ".zcci") || !strcasecmp(ext, ".zcxi")) ? C_DS
+                  : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
+                    !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
+                  : !strcasecmp(ext, ".gbc") ? C_GBC
+@@ -4163,9 +4173,10 @@ static const struct look LOOKS[V_COUNT] = {
+     {0x2F7FD8, 0x2670C4, 0xFFFFFF, 0x0C315E}, {0x8A8A94, 0x7A7A84, 0xFFFFFF, 0x3A3A42},
+     {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
+     {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
++    {0xE8661A, 0xD05A12, 0xFFFFFF, 0x6A2A00}, // 3DS
+     {0xD9302E, 0xC22422, 0xFFFFFF, 0x5C0A0A},
+ };
+-static const char *const VIEW_NAMES[V_COUNT] = {"ALL", "FAVORITES", "RECENT", "GB", "GBC", "GBA", "DS", "GC", "HACKS"};
++static const char *const VIEW_NAMES[V_COUNT] = {"ALL", "FAVORITES", "RECENT", "GB", "GBC", "GBA", "DS", "GC", "3DS", "HACKS"};
+ static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
+ #ifdef PD_RETROACHIEVEMENTS
+                                                 , "RETRO"
+@@ -4416,6 +4427,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+  * diagonal stripes in the kind's colours, on one grid of whole pixels. */
+ static const char *glyph(char ch) {
+   switch (ch) {
++  case '3': return "111001011001111";
+   case 'A': return "010101111101101";
+   case 'B': return "110101110101110";
+   case 'C': return "011100100100011";
+@@ -4434,13 +4446,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
+           : g->console == C_GBC ? V_GBC
+           : g->console == C_GBA ? V_GBA
+           : g->console == C_GC ? V_GC
+-                               : V_DS;
++                               : is_3ds_file(g) ? V_3DS : V_DS;
+   const char *label = g->hack ? "HACK"
+                       : g->console == C_GB ? "GB"
+                       : g->console == C_GBC ? "GBC"
+                       : g->console == C_GBA ? "GBA"
+                       : g->console == C_GC ? "GC"
+-                                           : "NDS";
++                                           : is_3ds_file(g) ? "3DS" : "NDS";
+   const struct look *k = &LOOKS[v];
+   enum { GRID = 18 };
+   int cell = s / GRID > 0 ? s / GRID : 1, left = x + (s - cell * GRID) / 2, top = y + (s - cell * GRID) / 2;
+@@ -4539,6 +4551,15 @@ static void played_text(unsigned long long played, char *out, int len) {
+   snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
+ }
+ 
++/* The console's name on a game's row / tag. 3DS files share the DS console, so the file's own extension tells them apart. */
++static const char *kind_name(const struct game *g, int v) {
++  const char *e = strrchr(g->file, '.');
++  if (e && (!strcasecmp(e, ".3ds") || !strcasecmp(e, ".cci") || !strcasecmp(e, ".cxi") || !strcasecmp(e, ".3dsx") ||
++            !strcasecmp(e, ".zcci") || !strcasecmp(e, ".zcxi")))
++    return "3DS";
++  return pd_tr(VIEW_NAMES[v]);
++}
++
+ static void draw_games(struct pd_canvas *c) {
+   if (!shownCount) {
+     int f = pd_list_box(c, contentX, contentY, contentW, 44);
+@@ -4600,11 +4621,11 @@ static void draw_games(struct pd_canvas *c) {
+               : g->console == C_GBC ? V_GBC
+               : g->console == C_GBA ? V_GBA
+               : g->console == C_GC ? V_GC
+-                                   : V_DS;
++                                   : is_3ds_file(g) ? V_3DS : V_DS;
+       if (g->size > 0)
+-        snprintf(info, sizeof info, "%s%s  %.2f MB", pd_tr(VIEW_NAMES[v]), g->hack ? " HACK" : "", g->size / 1048576.0);
++        snprintf(info, sizeof info, "%s%s  %.2f MB", kind_name(g, v), g->hack ? " HACK" : "", g->size / 1048576.0);
+       else
+-        snprintf(info, sizeof info, "%s%s", pd_tr(VIEW_NAMES[v]), g->hack ? " HACK" : "");
++        snprintf(info, sizeof info, "%s%s", kind_name(g, v), g->hack ? " HACK" : "");
+       pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
+       hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
+     }
+@@ -4629,8 +4650,8 @@ static void draw_games(struct pd_canvas *c) {
+               : g->console == C_GBC ? V_GBC
+               : g->console == C_GBA ? V_GBA
+               : g->console == C_GC ? V_GC
+-                                   : V_DS;
+-      const char *tags[2] = {pd_tr(VIEW_NAMES[v]), g->hack ? pd_tr("HACK") : NULL};
++                                   : is_3ds_file(g) ? V_3DS : V_DS;
++      const char *tags[2] = {kind_name(g, v), g->hack ? pd_tr("HACK") : NULL};
+       int lv[2] = {v, V_HACKS};
+       for (int k = 0; k < 2 && tags[k]; k++) {
+         int bw = pd_text_width(tags[k]) + 8;
+diff --git a/linux/main.c b/linux/main.c
+index 65cd9db..d74c981 100644
+--- a/linux/main.c
++++ b/linux/main.c
+@@ -2257,6 +2257,7 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+ static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
+ static bool optionsChanged;
+ static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
++static bool coreIsCitra;   // the 3DS core (Azahar), which draws with OpenGL like the GameCube one
+ static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
+ static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
+ static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
+@@ -2552,7 +2553,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+ }
+ static bool hw_render_request(void *data) {
+   struct retro_hw_render_callback *cb = data;
+-  if (!coreIsDolphin || !cb)
++  if (!(coreIsDolphin || coreIsCitra) || !cb)
+     return false;
+   if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
+     return false;
+@@ -2563,7 +2564,7 @@ static bool hw_render_request(void *data) {
+     fflush(stderr);
+     return false;
+   }
+-  if (!gl_fbo_make(640, 528)) {
++  if (!gl_fbo_make(coreIsCitra ? 2400 : 640, coreIsCitra ? 1440 : 528)) { // 3DS: room for 6x its screens
+     fprintf(stderr, "GL: no framebuffer\n");
+     fflush(stderr);
+     return false;
+@@ -2707,6 +2708,13 @@ static bool environment(unsigned cmd, void *data) {
+       v->value = gc_efb_scale();
+     if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
+       v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
++    // 3DS (Azahar): one screen at a time (the top one), drawn with OpenGL. Its saves go to the saves folder (its default).
++    if (coreIsCitra && !strcmp(v->key, "citra_layout_option"))
++      v->value = "Single Screen Only";
++    if (coreIsCitra && !strcmp(v->key, "citra_swap_screen"))
++      v->value = "Top Screen";
++    if (coreIsCitra && !strcmp(v->key, "citra_graphics_api"))
++      v->value = "OpenGL";
+     for (int i = 0; i < optionN && !v->value; i++)
+       if (!strcmp(options[i].key, v->key))
+         v->value = options[i].value;
+@@ -2764,7 +2772,7 @@ static bool environment(unsigned cmd, void *data) {
+   }
+   case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+     // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
+-    if (!coreIsDolphin)
++    if (!coreIsDolphin && !coreIsCitra)
+       return false;
+     *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
+     return true;
+@@ -4375,6 +4383,14 @@ static const char *core_for(const char *path) {
+   if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
+     return "mkxp-z_libretro" PD_CORE_EXT;
+ #endif
++  // 3DS games (the Azahar core): decrypted dumps, only when the core's DLL is beside the exe.
++  if (ext && (!strcasecmp(ext, ".3ds") || !strcasecmp(ext, ".cci") || !strcasecmp(ext, ".cxi") ||
++              !strcasecmp(ext, ".3dsx") || !strcasecmp(ext, ".zcci") || !strcasecmp(ext, ".zcxi"))) {
++    if (core_beside("azahar_libretro" PD_CORE_EXT))
++      return "azahar_libretro" PD_CORE_EXT;
++    if (core_beside("citra_libretro" PD_CORE_EXT))
++      return "citra_libretro" PD_CORE_EXT;
++  }
+   // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
+   if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
+               !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
+@@ -4720,6 +4736,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     }
+   }
+   coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
++  coreIsCitra = strstr(coreName, "azahar_libretro") != NULL || strstr(coreName, "citra_libretro") != NULL;
+   gc_detect_game(path);
+   gcActiveAspect = hostSet.gcAspect;
+   struct retro_system_info system = {0};
+@@ -4905,7 +4922,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     hwgl_stop();
+ #endif
+     dlclose(core.dl);
+-    coreIsDolphin = false;
++    coreIsDolphin = coreIsCitra = false;
+     free(rom);
+     appError = 1;
+     notice("ROM load failed");
+@@ -6053,7 +6070,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+   // pair file's saves itself as it closes): resume_matches_save.
+   if (resumeSaved)
+     resume_stamp_write(resumeState, sav, pairFile ? path : NULL);
+-  coreIsDolphin = false;
++  coreIsDolphin = coreIsCitra = false;
+   coreIsDs = false;
+   free(rom);
+   if (audio)
