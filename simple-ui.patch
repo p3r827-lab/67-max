@@ -1,8 +1,7 @@
-diff --git a/3ds/core/pd_games_gen.c b/3ds/core/pd_games_gen.c
-index 783b6b0..3b1ea92 100644
---- a/3ds/core/pd_games_gen.c
-+++ b/3ds/core/pd_games_gen.c
-@@ -4347,7 +4347,7 @@ const struct pd_game_entry pd_game_entries[] = {
+diff -ruN a/3ds/core/pd_games_gen.c b/3ds/core/pd_games_gen.c
+--- a/3ds/core/pd_games_gen.c	2026-12-12 12:05:17.115414796 +0530
++++ b/3ds/core/pd_games_gen.c	2026-12-12 12:05:17.118104049 +0530
+@@ -4347,7 +4347,7 @@
  const int pd_game_entry_count = 175;
  
  const struct pd_theme pd_themes[] = {
@@ -11,11 +10,10 @@ index 783b6b0..3b1ea92 100644
        { { { { 0x9C8042, 2 }, { 0xE2D8C2, 1 } }, { { 0xB08524, 1 }, { 0xF5DDA9, 2 }, { 0xEABD5A, 1 } }, { { 0x9C8042, 2 }, { 0xE2D8C2, 1 } }, { { 0x3152CD, 2 }, { 0xA4C5F6, 1 } }, 2, 3, 2, 2, 0xF8F8F7, 0x89723D, 0xE2D8C2, 0xF8F8F7, 0xFFF7E5, 0x403723, 0xEAE3D5, 0xB3800F, 0xE1CCAA, 0x209C08, 0x3152CD, 0xA4C5F6, 0xDCE8FC, 0x3152CD, 0xA4C5F6, 0xA1967F, 0xDAD8D2, 0x383122, 0xD4BC86, 0xFFFFFF, 0x404850, 0xF8F8F7, 0xF8F8F7, PD_NO_SHADOW, 0xB3800F, 0xE1CCAA, 0xF5DDA9, 0xFFFFFF, 0x2F9E44, 0xE0A010, 0x20242C, 0x007BC6, 0x636363, 0 },
          { { { 0x100F0D, 2 }, { 0x715F36, 1 } }, { { 0x181206, 1 }, { 0x78602A, 2 }, { 0x604C20, 1 } }, { { 0x100F0D, 2 }, { 0x715F36, 1 } }, { { 0x0B0D11, 2 }, { 0x4A62C8, 1 } }, 2, 3, 2, 2, 0x383122, 0xEDEAE2, 0x615230, 0x382E17, 0x614E24, 0xF5EDDC, 0x504222, 0xF7C964, 0x403214, 0x6BD65A, 0x86A6FF, 0x26315E, 0x1C2546, 0x86A6FF, 0x26315E, 0xA89F8A, 0x37352F, 0x070706, 0xC9A85E, 0xFFFFFF, 0x000000, 0x614E24, 0x382E17, PD_NO_SHADOW, 0xF7C964, 0x403214, 0x181206, 0xFFFFFF, 0x3FAF57, 0xF2C24A, 0x0C0E12, 0x0B5C94, 0x06263D, 140 } } },
      { 20, "CHERRY", 0xFFD6E0, false, false,
-diff --git a/3ds/core/pd_library_draw.c b/3ds/core/pd_library_draw.c
-index dfa7289..aab84c6 100644
---- a/3ds/core/pd_library_draw.c
-+++ b/3ds/core/pd_library_draw.c
-@@ -570,7 +570,7 @@ static void view_chip(struct pd_canvas* c, int x, int y, int w, int h, int view,
+diff -ruN a/3ds/core/pd_library_draw.c b/3ds/core/pd_library_draw.c
+--- a/3ds/core/pd_library_draw.c	2026-12-12 12:05:17.124970106 +0530
++++ b/3ds/core/pd_library_draw.c	2026-12-12 12:05:17.127074888 +0530
+@@ -570,7 +570,7 @@
  }
  
  static void games_page(struct pd_library* l, struct pd_canvas* c) {
@@ -24,11 +22,10 @@ index dfa7289..aab84c6 100644
      // The views as chips under the title, sharing its width (L / R step them).
      int y = TITLE_Y + TITLE_H + LIB_M, h = 20, gap = 3, x = PAGE_X;
      int room = PAGE_W - gap * (PD_VIEW_COUNT - 1);
-diff --git a/3ds/core/pd_library_saves.c b/3ds/core/pd_library_saves.c
-index 27b4ecd..9b63f33 100644
---- a/3ds/core/pd_library_saves.c
-+++ b/3ds/core/pd_library_saves.c
-@@ -1136,7 +1136,7 @@ bool lib_saves_unsaved(const struct pd_library* l) {
+diff -ruN a/3ds/core/pd_library_saves.c b/3ds/core/pd_library_saves.c
+--- a/3ds/core/pd_library_saves.c	2026-12-12 12:05:17.132392079 +0530
++++ b/3ds/core/pd_library_saves.c	2026-12-12 12:05:17.135547564 +0530
+@@ -1136,7 +1136,7 @@
  void lib_saves_ask_quit(struct pd_library* l) {
      struct pd_library_saves* s = S(l);
      if (s->dialog != NONE) return;
@@ -37,11 +34,10 @@ index 27b4ecd..9b63f33 100644
              "Close without saving them?");
  }
  
-diff --git a/3ds/core/pd_library_top.c b/3ds/core/pd_library_top.c
-index 2c84547..7f1ed97 100644
---- a/3ds/core/pd_library_top.c
-+++ b/3ds/core/pd_library_top.c
-@@ -200,7 +200,7 @@ static void game_top(struct pd_library* l, struct pd_canvas* c) {
+diff -ruN a/3ds/core/pd_library_top.c b/3ds/core/pd_library_top.c
+--- a/3ds/core/pd_library_top.c	2026-12-12 12:05:17.141408985 +0530
++++ b/3ds/core/pd_library_top.c	2026-12-12 12:05:17.143003892 +0530
+@@ -200,7 +200,7 @@
      lib_page_backdrop(c);
      // The title window: the logo, the game's name, its tags.
      if (!g) {
@@ -50,7 +46,7 @@ index 2c84547..7f1ed97 100644
          int lf = pd_list_box(c, TOP_M, TOP_BODY_Y, TOP_W - 2 * TOP_M, 96);
          pd_text(c, TOP_M + lf + 8, TOP_BODY_Y + lf + 8, l->count ? pd_tr("No games in this view.") : pd_tr("No games yet."), PD_LABEL, PD_LABEL_SHADOW);
          if (!l->count) {
-@@ -298,7 +298,7 @@ static void game_top(struct pd_library* l, struct pd_canvas* c) {
+@@ -298,7 +298,7 @@
  static void settings_top(struct pd_library* l, struct pd_canvas* c) {
      pd_look_apply(NULL, l->settings);
      lib_page_backdrop(c);
@@ -59,7 +55,7 @@ index 2c84547..7f1ed97 100644
      int bh = TOP_BODY_END - TOP_BODY_Y;
      pd_title_box(c, TOP_M, TOP_BODY_Y, 160, bh, PD_TITLE_FILL);
      ui_art_at(c, &PD_LOGO, TOP_M + (160 - 96) / 2, TOP_BODY_Y + (bh - 96) / 2, 3);
-@@ -323,7 +323,7 @@ static void settings_top(struct pd_library* l, struct pd_canvas* c) {
+@@ -323,7 +323,7 @@
          { "HUD", "The party and minimap over the overworld." },
          { "FLY STYLE", "SCENIC flies over the map, CLASSIC is the game's." },
          { "LANGUAGE", "The menus' language. AUTO follows the game, else the console's." },
@@ -68,11 +64,10 @@ index 2c84547..7f1ed97 100644
          { "DEV LINK", "Where the dev tools reach this 3DS." },
      };
      for (size_t i = 0; i < sizeof HELP / sizeof HELP[0]; i++)
-diff --git a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
-index 092e18d..702b75b 100644
---- a/3ds/core/pd_menu.c
-+++ b/3ds/core/pd_menu.c
-@@ -28,6 +28,25 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
+diff -ruN a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
+--- a/3ds/core/pd_menu.c	2026-12-12 12:05:17.148398233 +0530
++++ b/3ds/core/pd_menu.c	2026-12-12 12:05:17.150128194 +0530
+@@ -28,6 +28,25 @@
      m->pressed = -1;
  }
  
@@ -98,7 +93,7 @@ index 092e18d..702b75b 100644
  static int fixed_rows(const struct pd_menu* m, int rows) {
      int fixed = m->fixed;
      if (fixed > rows) fixed = rows;
-@@ -45,7 +64,36 @@ static void keep_visible(struct pd_menu* m, int rows) {
+@@ -45,7 +64,36 @@
      if (m->scroll < 0) m->scroll = 0;
  }
  
@@ -135,7 +130,7 @@ index 092e18d..702b75b 100644
      if (!m->overlay) pd_backdrop(c);
      int w = c->w - 2 * MARGIN;
      int f = pd_header_box(c, MARGIN, MARGIN, w, TITLE_H);
-@@ -104,8 +152,18 @@ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
+@@ -104,8 +152,18 @@
  }
  
  int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h) {
@@ -156,7 +151,7 @@ index 092e18d..702b75b 100644
      if (down) {
          if (!m->touching) {
              m->touching = true;
-@@ -152,7 +210,7 @@ void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, c
+@@ -152,7 +210,7 @@
      if (h > c->h - 8) h = c->h - 8;
      int x = (c->w - w) / 2, y = (c->h - h) / 2;
      int f = pd_title_box(c, x, y, w, h, PD_TITLE_FILL);
@@ -165,11 +160,10 @@ index 092e18d..702b75b 100644
      pd_text(c, x + (w - pd_text_width(name)) / 2, y + f + 6, name, PD_VALUE, PD_VALUE_SHADOW);
      int ty = y + f + 30;
      for (int i = 0; i < 3 && maxRows > 0; i++) {
-diff --git a/3ds/core/pd_style.c b/3ds/core/pd_style.c
-index 5b71182..f74e7a2 100644
---- a/3ds/core/pd_style.c
-+++ b/3ds/core/pd_style.c
-@@ -100,30 +100,18 @@ struct retro_palette {
+diff -ruN a/3ds/core/pd_style.c b/3ds/core/pd_style.c
+--- a/3ds/core/pd_style.c	2026-12-12 12:05:17.155650518 +0530
++++ b/3ds/core/pd_style.c	2026-12-12 12:05:17.157152032 +0530
+@@ -100,30 +100,18 @@
      struct pd_key button, tab, tabOpen;
      struct pd_cells cells, foeCells;
  };
@@ -212,7 +206,7 @@ index 5b71182..f74e7a2 100644
  static bool styleOn;
  const struct pd_style_colors* pd_style;
  void pd_style_enable(bool on) { styleOn = on; }
-@@ -172,9 +160,8 @@ static struct pd_look styledLook;
+@@ -172,9 +160,8 @@
  static struct pd_style_colors styleColors;
  static void style_build(const struct pd_look* base, int themeId, int dark) {
      struct retro_palette p = RETRO[dark];
@@ -224,7 +218,7 @@ index 5b71182..f74e7a2 100644
      if (hue >= 0) {
          uint32_t* cols[] = { &p.titleFill, &p.titleText, &p.titleShadow, &p.title[0].color, &p.title[1].color, &p.listFill,
                               &p.list[0].color, &p.list[1].color, &p.list[2].color, &p.stripe, &p.selected, &p.label,
-@@ -194,6 +181,14 @@ static void style_build(const struct pd_look* base, int themeId, int dark) {
+@@ -194,6 +181,14 @@
      l->listFill = p.listFill, l->rowSelected = p.selected, l->label = p.label, l->labelShadow = p.labelShadow;
      l->groupTitleFill = p.sectionFill, l->groupTitleText = p.sectionText, l->groupTitleShadow = p.sectionShadow;
      l->divider = p.separatorDark, l->imageWell = p.well;
@@ -239,7 +233,7 @@ index 5b71182..f74e7a2 100644
      l->chip[0] = (struct pd_layer) { p.tab.outline, 1 };
      l->chipCount = 1;
      l->tabSelectedFill = p.tabOpen.face, l->tabIdleFill = p.tab.face;
-@@ -404,6 +399,7 @@ void pd_look_apply(const struct pd_game* g, const struct pd_settings* s) {
+@@ -404,6 +399,7 @@
          pd_cur = &styledLook;
          pd_style = &styleColors;
      }
@@ -247,7 +241,7 @@ index 5b71182..f74e7a2 100644
      pd_party_cur = e ? e->party[dark] : pd_party_default[dark];
      pd_bag_cur = e ? e->bag[dark] : pd_bag_default[dark];
      static const uint32_t FIRERED[3] = { 0x4AADA5, 0x398C8C, 0x216B63 };
-@@ -418,6 +414,10 @@ void pd_look_apply(const struct pd_game* g, const struct pd_settings* s) {
+@@ -418,6 +414,10 @@
          if (!(gb)) c = channels(c, theme->wash, multiply, 0);
          pd_backdrop_colors[i] = channels(c, NIGHT, mix, scrim);
      }
@@ -258,11 +252,10 @@ index 5b71182..f74e7a2 100644
  }
  
  int pd_header_box(struct pd_canvas* c, int x, int y, int w, int h) {
-diff --git a/3ds/core/pd_tr_gen.c b/3ds/core/pd_tr_gen.c
-index 6a83131..8f57ef4 100644
---- a/3ds/core/pd_tr_gen.c
-+++ b/3ds/core/pd_tr_gen.c
-@@ -159,8 +159,8 @@ const struct pd_tr_entry pd_tr_table[990] = {
+diff -ruN a/3ds/core/pd_tr_gen.c b/3ds/core/pd_tr_gen.c
+--- a/3ds/core/pd_tr_gen.c	2026-12-12 12:05:17.163063784 +0530
++++ b/3ds/core/pd_tr_gen.c	2026-12-12 12:05:17.164738267 +0530
+@@ -159,8 +159,8 @@
      { "CLICK SOUND", { "CLICK SOUND", "SON DES CLICS", "KLICKTON", "SUONO CLIC", "SONIDO CLIC", "SOM DE CLIQUE", "SOM DE CLIQUE" } },
      { "CLOSE", { "CLOSE", "FERMER", "SCHLIESSEN", "CHIUDI", "CERRAR", "FECHAR", "FECHAR" } },
      { "CLOSE GAME", { "CLOSE GAME", "QUITTER LE JEU", "SPIEL BEENDEN", "CHIUDI GIOCO", "CERRAR JUEGO", "FECHAR JOGO", "FECHAR JOGO" } },
@@ -273,7 +266,7 @@ index 6a83131..8f57ef4 100644
      { "CLOUD SYNC", { "CLOUD SYNC", "SYNCHRO CLOUD", "CLOUD-SYNC", "SYNC CLOUD", "SINCRO EN LA NUBE", "SINCRONIA NA NUVEM", "SINCRONIZAÇÃO NA NUVEM" } },
      { "CODE", { "CODE", NULL, NULL, "CODICE", "CÓDIGO", "CÓDIGO", "CÓDIGO" } },
      { "COINS", { "COINS", "JETONS", "MÜNZEN", "GETTONI", "FICHAS", "FICHAS", "FICHAS" } },
-@@ -532,7 +532,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+@@ -532,7 +532,7 @@
      { "National", { "National", NULL, "Nationalen", "Nazionale", "Nacional", "Nacional", "Nacional" } },
      { "National Dex. Both saves are written.", { "National Dex. Both saves are written.", "avant le Dex National. Les deux sont écrites.", "vor dem Nationaldex nimmt. Beide werden geschrieben.", "del Dex Nazionale. Si scrivono entrambi.", "de la Dex Nacional. Se escriben las dos.", "da Dex Nacional. Os dois são gravados.", "da Dex Nacional. Os dois são gravados." } },
      { "Nickname (10 letters)", { "Nickname (10 letters)", "Surnom (10 lettres)", "Spitzname (10 Zeichen)", "Soprannome (10 lettere)", "Mote (10 letras)", "Apelido (10 letras)", "Alcunha (10 letras)" } },
@@ -282,7 +275,7 @@ index 6a83131..8f57ef4 100644
      { "No Pokémon like that can exist", { "No Pokémon like that can exist", "Un tel Pokémon ne peut pas exister", "So ein Pokémon kann es nicht geben", "Un Pokémon così non può esistere", "No puede existir un Pokémon así", "Não pode existir um Pokémon assim", "Não pode existir um Pokémon assim" } },
      { "No REPEL in your bag", { "No REPEL in your bag", "Pas de REPOUSSE dans le sac", "Kein SCHUTZ im Beutel", "Nessun REPELLENTE nella borsa", "No hay REPELENTE en la mochila", "Nenhum REPELENTE na mochila", "Nenhum REPELENTE na mochila" } },
      { "No bike in your bag", { "No bike in your bag", "Pas de vélo dans le sac", "Kein Rad im Beutel", "Nessuna bici nella borsa", "No hay bici en la mochila", "Nenhuma bicicleta na mochila", "Nenhuma bicicleta na mochila" } },
-@@ -561,7 +561,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+@@ -561,7 +561,7 @@
      { "None left in the bag.", { "None left in the bag.", "Il n'y en a plus dans le sac.", "Keins mehr im Beutel.", "Non ce ne sono più nella borsa.", "No quedan en la mochila.", "Não sobrou nenhum na mochila.", "Não resta nenhum na mochila." } },
      { "None of your other GBA saves has one, or one that evolves into it by trading.", { "None of your other GBA saves has one, or one that evolves into it by trading.", "Aucune autre sauvegarde GBA n'en a, ni de Pokémon qui évolue en lui par échange.", "Keiner deiner anderen GBA-Spielstände hat eines oder eines, das sich durch Tausch dazu entwickelt.", "Nessun altro salvataggio GBA ne ha uno, né uno che si evolve in lui con lo scambio.", "Ninguna otra partida de GBA tiene uno ni uno que evolucione a él al cambiarlo.", "Nenhum outro save de GBA tem um, nem um que evolua para ele por troca.", "Nenhum outro jogo de GBA tem um, nem um que evolua para ele por troca." } },
      { "None yet", { "None yet", "Aucun pour l'instant", "Noch keine", "Ancora nessuno", "Ninguno aún", "Nenhuma ainda", "Ainda nenhuma" } },
@@ -291,7 +284,7 @@ index 6a83131..8f57ef4 100644
      { "Not for this game:", { "Not for this game:", "Pas pour ce jeu :", "Nicht für dieses Spiel:", "Non per questo gioco:", "No para este juego:", "Não para este jogo:", "Não para este jogo:" } },
      { "Not found in the wild.", { "Not found in the wild.", "Introuvable à l'état sauvage.", "Nicht in freier Wildbahn zu finden.", "Non si trova allo stato selvatico.", "No aparece en estado salvaje.", "Não aparece em estado selvagem.", "Não aparece em estado selvagem." } },
      { "Not now: close the game's menus and battles first.", { "Not now: close the game's menus and battles first.", "Pas maintenant : fermez d'abord les menus et combats du jeu.", "Geht nicht, solange ein Menü offen ist oder ein Kampf läuft.", "Non ora: chiudi prima menu e lotte del gioco.", "Ahora no: cierra antes los menús y combates del juego.", "Agora não: feche antes os menus e batalhas do jogo.", "Agora não: feche antes os menus e batalhas do jogo." } },
-@@ -611,7 +611,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+@@ -611,7 +611,7 @@
      { "POCKET FULL", { "POCKET FULL", "POCHE PLEINE", "TASCHE VOLL", "TASCA PIENA", "BOLSILLO LLENO", "BOLSO CHEIO", "BOLSO CHEIO" } },
      { "POKé BALLS", { "POKé BALLS", NULL, "BÄLLE", "POKé BALL", NULL, "POKé BOLAS", "POKé BOLAS" } },
      { "POKé TRANSFER", { "POKé TRANSFER", "POKé TRANSFERT", "POKé-TRANSFER", "POKéTRASFERIMENTO", "POKéTRANSFER", NULL, NULL } },
@@ -300,7 +293,7 @@ index 6a83131..8f57ef4 100644
      { "POKéDEX", { "POKéDEX", NULL, NULL, NULL, NULL, NULL, NULL } },
      { "POKéMON", { "POKéMON", NULL, NULL, NULL, NULL, NULL, NULL } },
      { "POKéMON %d", { "POKéMON %d", NULL, NULL, NULL, NULL, NULL, NULL } },
-@@ -890,7 +890,7 @@ const struct pd_tr_entry pd_tr_table[990] = {
+@@ -890,7 +890,7 @@
      { "There's no guide for this game yet.", { "There's no guide for this game yet.", "Pas encore de guide pour ce jeu.", "Für dieses Spiel gibt es noch keinen Guide.", "Non c'è ancora una guida per questo gioco.", "Aún no hay guía para este juego.", "Ainda não há guia para este jogo.", "Ainda não há guia para este jogo." } },
      { "This Pichu can't be transferred", { "This Pichu can't be transferred", "Ce Pichu ne peut pas être transféré", "Dieses Pichu kann nicht transferiert werden", "Questo Pichu non si può trasferire", "Este Pichu no se puede transferir", "Este Pichu não pode ser transferido", "Este Pichu não pode ser transferido" } },
      { "This Pokémon can't go to Pal Park", { "This Pokémon can't go to Pal Park", "Ce Pokémon ne peut pas aller au Parc des Amis", "Dieses Pokémon kann nicht in den Park der Freunde", "Questo Pokémon non può andare al Parco Amici", "Este Pokémon no puede ir al Parque Compi", "Este Pokémon não pode ir ao Pal Park", "Este Pokémon não pode ir ao Pal Park" } },
@@ -309,10 +302,9 @@ index 6a83131..8f57ef4 100644
      { "This game has no save yet", { "This game has no save yet", "Ce jeu n'a pas encore de sauvegarde", "Dieses Spiel hat noch keinen Spielstand", "Questo gioco non ha ancora un salvataggio", "Este juego aún no tiene partida guardada", "Este jogo ainda não tem save", "Este jogo ainda não tem gravação" } },
      { "This game has no save yet.", { "This game has no save yet.", "Ce jeu n'a pas encore de sauvegarde.", "Dieses Spiel hat noch keinen Spielstand.", "Questo gioco non ha ancora un salvataggio.", "Este juego aún no tiene partida.", "Este jogo ainda não tem save.", "Este jogo ainda não tem jogo guardado." } },
      { "This game's map isn't drawn", { "This game's map isn't drawn", "La carte de ce jeu", "Die Karte dieses Spiels", "La mappa di questo gioco", "El mapa de este juego", "O mapa deste jogo", "O mapa deste jogo" } },
-diff --git a/3ds/tools/tr_3ds.txt b/3ds/tools/tr_3ds.txt
-index 53c6e7d..0589a6d 100644
---- a/3ds/tools/tr_3ds.txt
-+++ b/3ds/tools/tr_3ds.txt
+diff -ruN a/3ds/tools/tr_3ds.txt b/3ds/tools/tr_3ds.txt
+--- a/3ds/tools/tr_3ds.txt	2026-12-12 12:05:17.170682447 +0530
++++ b/3ds/tools/tr_3ds.txt	2026-12-12 12:05:17.172340717 +0530
 @@ -44,7 +44,7 @@
  "The party and minimap over the overworld." to Tr(fr = "L'équipe et la mini carte sur le monde.", de = "Das Team und die Minikarte über der Spielwelt.", it = "La squadra e la minimappa sul mondo.", es = "El equipo y el minimapa sobre el mundo.", br = "A equipe e o minimapa sobre o mundo.", pt = "A equipa e o minimapa sobre o mundo."),
  "Shown over the overworld, off in menus and battles." to Tr(fr = "Sur le monde, caché en menu et en combat.", de = "Über der Spielwelt, aus in Menüs und Kämpfen.", it = "Sul mondo, nascosto in menu e lotte.", es = "Sobre el mundo, oculto en menús y combates.", br = "Sobre o mundo, oculto em menus e batalhas.", pt = "Sobre o mundo, oculto em menus e combates."),
@@ -363,10 +355,9 @@ index 53c6e7d..0589a6d 100644
  "Sending the bug report..." to Tr(fr = "Envoi du rapport de bug...", de = "Fehlerbericht wird gesendet...", it = "Invio della segnalazione...", es = "Enviando el informe de error...", br = "Enviando o relatório de erro...", pt = "A enviar o relatório de erro..."),
  "Bug report sent: %s (copied)" to Tr(fr = "Rapport envoyé : %s (copié)", de = "Bericht gesendet: %s (kopiert)", it = "Segnalazione inviata: %s (copiata)", es = "Informe enviado: %s (copiado)", br = "Relatório enviado: %s (copiado)", pt = "Relatório enviado: %s (copiado)"),
  "The bug report couldn't be sent" to Tr(fr = "Le rapport n'a pas pu être envoyé", de = "Der Bericht ließ sich nicht senden", it = "Non è stato possibile inviare la segnalazione", es = "No se pudo enviar el informe", br = "Não foi possível enviar o relatório", pt = "Não foi possível enviar o relatório"),
-diff --git a/linux/library.c b/linux/library.c
-index a8ad2ca..2319723 100644
---- a/linux/library.c
-+++ b/linux/library.c
+diff -ruN a/linux/library.c b/linux/library.c
+--- a/linux/library.c	2026-12-12 12:05:17.178434658 +0530
++++ b/linux/library.c	2026-12-12 12:05:17.180468698 +0530
 @@ -37,6 +37,7 @@
  #include "pd_bps.h"
  #include "pd_ds_save.h"
@@ -375,7 +366,7 @@ index a8ad2ca..2319723 100644
  #include "pd_games.h"
  #include "pd_icons_gen.h"
  #include "pd_library.h"
-@@ -108,7 +109,7 @@ static char dataDir[PATH_MAX], savesDir[PATH_MAX], stateFile[PATH_MAX], titlesFi
+@@ -108,7 +109,7 @@
  static const struct lib_host *host;
  static struct pd_settings settings;
  static int page = P_GAMES, focus = F_GAMES, view = V_ALL, sortBy = S_NAME, railCursor, headerCursor;
@@ -384,7 +375,7 @@ index a8ad2ca..2319723 100644
  // A seasonal theme's window opened: its one-time "a limited theme is here" notice (once a season, kept in library.txt).
  static bool seasonalAsk;
  static int seasonalTheme;
-@@ -1525,7 +1526,7 @@ static const struct pd_library_host toolHost = {
+@@ -1525,7 +1526,7 @@
      .read_card = tool_read_card,
      .settings_changed = tool_settings_changed,
      .cache_changed = tool_cache_changed,
@@ -393,7 +384,7 @@ index a8ad2ca..2319723 100644
      .edit_text = tool_edit_text,
  };
  
-@@ -3659,7 +3660,7 @@ static void desktop_entry(const struct game *g) {
+@@ -3659,7 +3660,7 @@
      say("Couldn't write the shortcut");
      return;
    }
@@ -402,7 +393,7 @@ index a8ad2ca..2319723 100644
    exec_quote(f, exePath);
    fputc(' ', f);
    exec_quote(f, g->path);
-@@ -4223,6 +4224,10 @@ static void ring(struct pd_canvas *c, int x, int y, int w, int h) {
+@@ -4223,6 +4224,10 @@
  static uint32_t *pagePx;
  static int pageW, pageH, pageDark = -1;
  static void backdrop(struct pd_canvas *c) {
@@ -413,7 +404,7 @@ index a8ad2ca..2319723 100644
    if (!pagePx || pageW != c->w || pageH != c->h || pageDark != pd_dark) {
      free(pagePx);
      pagePx = malloc((size_t)c->w * c->h * 4);
-@@ -4285,7 +4290,7 @@ static void draw_rail(struct pd_canvas *c) {
+@@ -4285,7 +4290,7 @@
      ui_art_at(c, art[i], x + (w - 32) / 2, y + 5, 2);
      const char *name = pd_tr(PAGE_NAMES[i]);
      int tw = pd_text_width(name);
@@ -422,7 +413,7 @@ index a8ad2ca..2319723 100644
      if (focus == F_RAIL && railCursor == i)
        ring(c, x, y, w, ih);
      hit_add(x, y, w, ih, LIB_HIT_RAIL, i);
-@@ -4304,13 +4309,20 @@ static void draw_header(struct pd_canvas *c, int x, int w, const char *title, bo
+@@ -4304,13 +4309,20 @@
      f = 2;
    } else
      f = pd_title_box(c, x, M, w, HEADER_H, PD_TITLE_FILL);
@@ -446,7 +437,7 @@ index a8ad2ca..2319723 100644
      if (fr - fx > 60) {
        int lf = pd_list_box(c, fx, M + f + 2, fr - fx, HEADER_H - 2 * f - 4);
        int tx = fx + lf + 4, tw = fr - fx - 2 * lf - 8, ty = pd_text_y(M + f + 2, HEADER_H - 2 * f - 4);
-@@ -4368,7 +4380,9 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4368,7 +4380,9 @@
      int v = vs[i], pw = pill_width(v);
      const struct look *k = &LOOKS[v];
      bool on = v == view;
@@ -457,7 +448,7 @@ index a8ad2ca..2319723 100644
        struct pd_layer edge = {k->shadow, 2};
        pd_layered_box(c, px, y, pw, PILL_H, 5, &edge, 1, k->back);
        for (int sy = y + 2; sy < y + PILL_H - 2; sy += 2)
-@@ -4379,7 +4393,8 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4379,7 +4393,8 @@
        struct pd_layer edge = {k->back, 3};
        pd_layered_box(c, px, y, pw, PILL_H, 5, &edge, 1, PD_TITLE_FILL);
      }
@@ -467,7 +458,7 @@ index a8ad2ca..2319723 100644
      int tx = px + 8, ty = pd_text_y(y, PILL_H);
      if (v == V_FAV || v == V_RECENT) {
        mono(c, v == V_FAV ? &PD_ICON_STAR : &PD_ICON_CLOCK, tx, y + (PILL_H - 9) / 2, 1, on ? 0xFFFFFF : k->back);
-@@ -4388,7 +4403,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4388,7 +4403,7 @@
      tx += pd_text(c, tx, ty, pd_tr(VIEW_NAMES[v]), text, shadow) + 5;
      char count[16];
      snprintf(count, sizeof count, "%d", counts[v]);
@@ -476,7 +467,7 @@ index a8ad2ca..2319723 100644
      if (focus == F_PILLS && on)
        ring(c, px, y, pw, PILL_H);
      hit_add_clipped(px, y, pw, PILL_H, x, y - 2, w, PILL_H + 4, LIB_HIT_PILL, v);
-@@ -4496,11 +4511,39 @@ static void title_line(struct pd_canvas *c, const struct game *g, int x, int y,
+@@ -4496,11 +4511,39 @@
      mono(c, &SAVE_ICON, ix + 2, y + 4, 1, PD_LABEL);
  }
  
@@ -517,7 +508,7 @@ index a8ad2ca..2319723 100644
                  PD_LABEL, PD_LABEL_SHADOW);
      return;
    }
-@@ -4528,6 +4571,43 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4528,6 +4571,43 @@
          ring(c, x, y, tw, th);
        hit_add_clipped(x, y, tw, th, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
@@ -561,7 +552,7 @@ index a8ad2ca..2319723 100644
    } else {
      columns = 1;
      int rh = 46, rowH = rh + 6;
-@@ -4732,7 +4812,7 @@ void library_draw(struct pd_canvas *c) {
+@@ -4732,7 +4812,7 @@
    contentX = x;
    contentW = w;
    if (page == P_GAMES) {
@@ -570,7 +561,7 @@ index a8ad2ca..2319723 100644
      int py = M + HEADER_H + GAP;
      draw_pills(c, x, py, w);
      contentY = py + PILL_H + GAP;
-@@ -5074,7 +5154,7 @@ void library_draw_top(struct pd_canvas *c, uint32_t clear) {
+@@ -5074,7 +5154,7 @@
      const char *rows[2] = {"YES", "NO"};
      int w = 240, h = 2 * 6 + 24 + 2 * 24 + 4;
      int x = (c->w - w) / 2, y = (c->h - h) / 2;
@@ -579,7 +570,7 @@ index a8ad2ca..2319723 100644
      for (int i = 0; i < 2; i++)
        hit_add(x + f + 2, y + f + 4 + 24 + i * 24, w - 2 * f - 4, 22, LIB_HIT_CLOSE, i);
    }
-@@ -5093,7 +5173,7 @@ void library_draw_top(struct pd_canvas *c, uint32_t clear) {
+@@ -5093,7 +5173,7 @@
    }
    if (bugAsk) {
      // After a crash: what happened, then the choice; from SETTINGS: the question alone. NO / NOT NOW leaves it be.
@@ -588,11 +579,10 @@ index a8ad2ca..2319723 100644
      const char *rows[2] = {bugAskCrash ? "SEND A BUG REPORT" : "YES", bugAskCrash ? "NOT NOW" : "NO"};
      int w = pd_text_width(title) + 48;
      for (int i = 0; i < 2; i++)
-diff --git a/linux/main.c b/linux/main.c
-index 9433535..7c82261 100644
---- a/linux/main.c
-+++ b/linux/main.c
-@@ -110,13 +110,13 @@ static bool open_url(const char *url) {
+diff -ruN a/linux/main.c b/linux/main.c
+--- a/linux/main.c	2026-12-12 12:05:17.186693422 +0530
++++ b/linux/main.c	2026-12-12 12:05:17.188425546 +0530
+@@ -110,13 +110,13 @@
  #include <commdlg.h>
  #include <windows.h>
  #define PD_CORE_EXT ".dll"
@@ -609,7 +599,7 @@ index 9433535..7c82261 100644
  #endif
  
  // The window's size without POCKET_FULLSCREEN / POCKET_WINDOW. Windows / Xbox opens at 16:9 so EXPAND has room to widen
-@@ -333,31 +333,33 @@ static const char *const ctlIds[CTL_COUNT] = {"a", "b", "x", "y", "l1", "r1", "s
+@@ -333,31 +333,33 @@
  static const char *const ctlLabels[CTL_COUNT] = {"A", "B", "X", "Y", "L1", "R1", "START", "SELECT",
                                                   "UP", "DOWN", "LEFT", "RIGHT", "MENU", "L3", "R3"};
  static const int ctlTargets[CTL_COUNT] = {A, B, X, Y, L, R, START, SELECT, UP, DOWN, LEFT, RIGHT, MENU, L3, R3};
@@ -649,7 +639,7 @@ index 9433535..7c82261 100644
    return -1;
  }
  static const char *ctl_input_id_name(int input) {
-@@ -374,6 +376,18 @@ static const char *ctl_input_name(int input) {
+@@ -374,6 +376,18 @@
      return "RIGHT STICK LEFT";
    case CTL_RS_RIGHT:
      return "RIGHT STICK RIGHT";
@@ -668,7 +658,7 @@ index 9433535..7c82261 100644
    default:
      break;
    }
-@@ -415,9 +429,21 @@ static int ctl_key_for_input(int input) {
+@@ -415,9 +429,21 @@
      return P1 + input - SDL_CONTROLLER_BUTTON_PADDLE1;
    return -1;
  }
@@ -691,7 +681,7 @@ index 9433535..7c82261 100644
      ctlPtrs[i] = ctlRows[i];
    }
  }
-@@ -448,6 +474,34 @@ static void rstick(int dir, bool on) {
+@@ -448,6 +474,34 @@
      rsKey[dir] = -1;
    }
  }
@@ -726,7 +716,7 @@ index 9433535..7c82261 100644
  static int joy(int n) {
    static const int map[] = {B, A, Y, X, L, R, SELECT, START, MENU, -1, L2, R2};
    return n >= 0 && n < 12 ? map[n] : -1;
-@@ -725,7 +779,7 @@ static void events(void) {
+@@ -725,7 +779,7 @@
      }
      // F11 / Alt+Enter (or the FULLSCREEN row's key): the window's, never the game's. While the KEYBOARD page waits for a
      // key, or a text prompt has the keyboard, it is that key instead.
@@ -735,7 +725,7 @@ index 9433535..7c82261 100644
        continue;
      if (libraryText && !promptOpen) {
        if (e.type == SDL_TEXTINPUT) {
-@@ -746,7 +800,7 @@ static void events(void) {
+@@ -746,7 +800,7 @@
          continue;
        }
      }
@@ -744,7 +734,7 @@ index 9433535..7c82261 100644
        lastKey = (int)e.key.keysym.sym; // the KEYBOARD page's / prompt's next key
      if (e.type == SDL_TEXTINPUT && promptOpen) {
  #ifdef PD_RETROACHIEVEMENTS
-@@ -759,6 +813,7 @@ static void events(void) {
+@@ -759,6 +813,7 @@
                 library_search_shortcut((int)e.key.keysym.sym)) {
        // / opened the game list's SEARCH: the list sees no key for it
      } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat && kbCapture < 0 &&
@@ -752,7 +742,7 @@ index 9433535..7c82261 100644
                 !(promptOpen && e.type == SDL_KEYDOWN))
        // The game sees nothing while a key is being bound, nor a typed letter while a text prompt has it ('x' / 'z' are
        // B / A on a keyboard: typing them cancelled or submitted the RetroAchievements prompt).
-@@ -776,17 +831,21 @@ static void events(void) {
+@@ -776,17 +831,21 @@
          key(ctl_key_for_input(e.cbutton.button), e.type == SDL_CONTROLLERBUTTONDOWN);
      }
      if (e.type == SDL_CONTROLLERAXISMOTION) {
@@ -780,7 +770,50 @@ index 9433535..7c82261 100644
        }
        if (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) {
          rstick(0, e.caxis.value < -16000);
-@@ -1896,6 +1955,7 @@ static struct {
+@@ -1014,6 +1073,7 @@
+ static struct {
+   int ffSpeed; // 0 = MAX (as many frames as fit), else 2..8
+   bool rewind, lcd; // LCD FILTER
++  bool fps;         // the FPS counter over the game (F3, or the in-game menu's FPS row)
+   bool swapAB; // the controller's A / B and X / Y the other way round (devices disagree on which is SDL's "A")
+   bool gcAspect; // DOLPHIN CORE > ASPECT: false 4:3 (the game's own), true 16:9 (the widescreen hack)
+   int gcScale;   // DOLPHIN CORE > RESOLUTION: 1x, 2x or 3x the console's own picture
+@@ -1152,6 +1212,8 @@
+       hostSet.rewind = v != 0;
+     if (sscanf(line, "lcd=%d", &v) == 1)
+       hostSet.lcd = v != 0;
++    if (sscanf(line, "fps=%d", &v) == 1)
++      hostSet.fps = v != 0;
+     if (sscanf(line, "swap_ab=%d", &v) == 1)
+       hostSet.swapAB = v != 0;
+     if (sscanf(line, "gc_aspect=%d", &v) == 1)
+@@ -1267,6 +1329,7 @@
+           hostSet.swapAB, hostSet.gcAspect ? 1 : 0, hostSet.gcScale);
+   fprintf(f, "fullscreen=%d\npanel=%d\nshared_saves=%d\nweb=%d\nvolume=%d\nmute=%d\n", hostSet.fullscreen, hostSet.panel,
+           hostSet.sharedSaves, hostSet.web ? 1 : 0, hostSet.volume, hostSet.muted ? 1 : 0);
++  fprintf(f, "fps=%d\n", hostSet.fps ? 1 : 0);
+   if (hostSet.winW > 0)
+     fprintf(f, "window=%dx%d\n", hostSet.winW, hostSet.winH);
+   if (hostSet.winPlaced)
+@@ -1355,6 +1418,17 @@
+   // The KEYBOARD page's FULLSCREEN row picks the key (F11 to start with; OFF leaves Alt+Enter).
+   const bool f11 = kbKeys[KB_FULLSCREEN] && (int)k->keysym.sym == kbKeys[KB_FULLSCREEN];
+   const bool altEnter = (k->keysym.sym == SDLK_RETURN || k->keysym.sym == SDLK_KP_ENTER) && (k->keysym.mod & KMOD_ALT);
++  // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
++  if (k->keysym.sym == SDLK_F3) {
++    for (int i = 0; i < KB_COUNT; i++)
++      if (kbKeys[i] == SDLK_F3)
++        return false;
++    if (k->type == SDL_KEYDOWN && !k->repeat) {
++      hostSet.fps = !hostSet.fps;
++      host_save();
++    }
++    return true;
++  }
+   if (!windowedHost || !(f11 || altEnter))
+     return false;
+   if (k->type == SDL_KEYDOWN && !k->repeat)
+@@ -1896,6 +1970,7 @@
    bool (*load_game)(const struct retro_game_info *);
    void (*unload_game)(void);
    void (*run)(void);
@@ -788,7 +821,7 @@ index 9433535..7c82261 100644
    size_t (*serialize_size)(void);
    bool (*serialize)(void *, size_t);
    bool (*unserialize)(const void *, size_t);
-@@ -1968,6 +2028,7 @@ static bool core_open(const char *path) {
+@@ -1968,6 +2043,7 @@
    SYM(load_game, "retro_load_game")
    SYM(unload_game, "retro_unload_game")
    SYM(run, "retro_run")
@@ -796,7 +829,7 @@ index 9433535..7c82261 100644
    SYM(serialize_size, "retro_serialize_size")
    SYM(serialize, "retro_serialize")
    SYM(unserialize, "retro_unserialize")
-@@ -3267,6 +3328,20 @@ static void render_lcd(void) {
+@@ -3267,6 +3343,20 @@
      SDL_RenderCopy(renderer, lcdTexture, NULL, NULL);
  }
  static double presentMs;
@@ -817,7 +850,7 @@ index 9433535..7c82261 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3278,7 +3353,12 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3278,7 +3368,12 @@
    }
    // The bar owns the top strip while it is on: the game starts below it, so the game's own map-name banner or menu is
    // never under the bar. The core's canvas is untouched; when the frame still fits the remaining screen it keeps its size.
@@ -831,7 +864,7 @@ index 9433535..7c82261 100644
    // SHADERS (the DS core's page): the game's picture through FILTER / GRID / GBA COLORS / UNLIT SCREEN, drawn at the
    // window's own pixels so a grid line is a screen pixel. The HUD and the touch panel go over it unfiltered, as the
    // app's game view keeps its buttons crisp.
-@@ -3438,6 +3518,12 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3438,6 +3533,17 @@
        companion_close_key(ow, dst, k);
      }
    }
@@ -841,10 +874,15 @@ index 9433535..7c82261 100644
 +  }
 +  if (!barHidden && bar_visible())
 +    bar_draw(renderer, ow, oh, ffQuick);
++  {
++    const int shownFps = fps_count(); // counted every frame, so the number is right the moment the counter is switched on
++    if (hostSet.fps && !barHidden)
++      fps_draw(renderer, 6, (bar_fullscreen() ? 0 : bar_height(oh)) + 6, oh, shownFps);
++  }
    bool any = false;
    overlay_begin();
  #ifdef POCKET_PC_GAMES
-@@ -3459,6 +3545,13 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3459,6 +3565,13 @@
      any = true;
    }
    any |= overlay_notice();
@@ -858,7 +896,7 @@ index 9433535..7c82261 100644
    if (any)
      overlay_draw(false);
    uint64_t t = SDL_GetPerformanceCounter();
-@@ -3942,6 +4035,8 @@ static void perf_frame(uint64_t start, double hz) {
+@@ -3942,6 +4055,8 @@
  static void panel_follow(void) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
@@ -867,24 +905,28 @@ index 9433535..7c82261 100644
    char v[32];
    const char *fixed = panel_preset(hostSet.panel); // the PANEL preset: the screen the core lays out for
    if (fixed)
-@@ -4302,6 +4397,7 @@ static bool cheats_loaded_now(bool gcCode) {
+@@ -4302,15 +4417,18 @@
  enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE, M_REWIND, M_FFSPEED,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
-+       M_RESET, M_SHOT,
++       M_RESET, M_SHOT, M_FPS,
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4311,6 +4407,8 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
-                                 M_WEB, M_QUIT};
+  * RETROACHIEVEMENTS). DOLPHIN CORE only shows for a GameCube game, DS CORE for a DS game with both DS cores beside it. */
+ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN, M_DSCORE,
+-                                M_REWIND, M_FFSPEED, M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS,
+-                                M_WEB, M_QUIT};
++                                M_REWIND, M_FFSPEED, M_VOLUME, M_MUTE, M_LCD, M_FPS, M_FULLSCREEN, M_SWAP,
++                                M_RETROACHIEVEMENTS, M_WEB, M_QUIT};
  static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
                                   M_QUIT};
 +// The simple menu. SETTINGS leads to everything else.
-+static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FFSPEED, M_QUIT};
++static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FPS, M_FFSPEED, M_QUIT};
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
  // notices, never the game's: the core has its own tips on Android.
  static const char *const hostTips[] = {
-@@ -4383,9 +4481,60 @@ static int cloud_ask(struct pd_menu *q) {
+@@ -4383,9 +4501,60 @@
    }
  }
  #endif
@@ -945,7 +987,7 @@ index 9433535..7c82261 100644
    char unzipped[PATH_MAX - 8]; // its name and .sav still fit sav below
    if (rom_zipped(path)) {
      if (!rom_unzip(path, root, saveFile ? NULL : savesDir, fromList ? unpacking_notice : NULL, unzipped,
-@@ -4789,7 +4938,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4789,7 +4958,9 @@
    // LOAD STATE and QUIT ask first, CANCEL on top (as the hosts before this one): a stray A never loses the game's progress.
    struct pd_menu confirmMenu;
    static const char *confirmRows[2];
@@ -956,7 +998,7 @@ index 9433535..7c82261 100644
    int frames = 0;
    uint64_t due = SDL_GetPerformanceCounter(), lastStart = 0, lastFrame = due;
    ffQuick = false; // a new game starts at normal speed
-@@ -4819,14 +4970,34 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4819,35 +4990,58 @@
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -995,7 +1037,10 @@ index 9433535..7c82261 100644
      snprintf(rows[M_REWIND], 40, "%s  %s", pd_tr("REWIND"), pd_tr(hostSet.rewind ? "ON" : "OFF"));
      snprintf(rows[M_VOLUME], 40, "%s  %d%%", pd_tr("GAME VOLUME"), hostSet.volume);
      snprintf(rows[M_MUTE], 40, "%s  %s", pd_tr("MUTE GAME"), pd_tr(hostSet.muted ? "ON" : "OFF"));
-@@ -4836,18 +5007,20 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     snprintf(rows[M_LCD], 40, "%s  %s", pd_tr("LCD FILTER"), pd_tr(hostSet.lcd ? "ON" : "OFF"));
++    snprintf(rows[M_FPS], 40, "%s  %s", "FPS counter", pd_tr(hostSet.fps ? "ON" : "OFF"));
+     snprintf(rows[M_FULLSCREEN], 40, "%s  %s", pd_tr("FULLSCREEN"), pd_tr(hostSet.fullscreen ? "ON" : "OFF"));
+     snprintf(rows[M_SWAP], 40, "%s  %s", pd_tr("A/B BUTTONS"), pd_tr(hostSet.swapAB ? "SWAPPED" : "NORMAL"));
      snprintf(rows[M_DSCORE], 40, "%s  %s", pd_tr("DS CORE"), hostSet.dsMelon ? "MELONDS" : "DSPERATE");
      snprintf(rows[M_HOTKEYS], 40, "HOTKEYS");
      snprintf(rows[M_KEYBOARD], 40, "KEYBOARD");
@@ -1021,7 +1066,7 @@ index 9433535..7c82261 100644
      for (int i = 0; i < menuBaseN; i++)
        if ((menuBase[i] != M_DOLPHIN || coreIsDolphin) && (menuBase[i] != M_DSCORE || dsChoice)
  #ifdef PD_SWITCH // offline, and always the whole screen (docs/plans/switch-port.md)
-@@ -4870,6 +5043,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4870,6 +5064,7 @@
        kbPtrs[i] = kbRows[i];
      }
      kb_menu_build();
@@ -1029,7 +1074,7 @@ index 9433535..7c82261 100644
      menuConsumed &= held;
      if (inputReset || menuKey || menuChordDown) {
        quickOpen = false;
-@@ -4881,6 +5055,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4881,6 +5076,9 @@
      }
      if (menuKey) {
        menuOpen = !menuOpen;
@@ -1039,7 +1084,7 @@ index 9433535..7c82261 100644
        hkPage = false, kbPage = false, ctPage = false, dsPage = false, frontPage = false;
        confirming = 0;
        capturing = -1;
-@@ -4898,7 +5075,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4898,7 +5096,10 @@
        }
  #endif
        if (menuOpen) {
@@ -1051,7 +1096,7 @@ index 9433535..7c82261 100644
          menu.overlay = true;
        }
      }
-@@ -5062,6 +5242,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5062,6 +5263,9 @@
          if (confirmMenu.selected == 1 && confirming == M_LOAD) {
            notice(state_file(ss, false) ? "State loaded" : "State load failed");
            menuOpen = false;
@@ -1061,7 +1106,7 @@ index 9433535..7c82261 100644
          } else if (confirmMenu.selected == 1 && confirming == M_QUIT) {
            leave = true;
          }
-@@ -5131,8 +5314,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5131,8 +5335,21 @@
          notice("Press a key. Esc: cancel   Backspace: off");
        }
      } else if (menuOpen && ctlCapture >= 0) {
@@ -1085,7 +1130,7 @@ index 9433535..7c82261 100644
          ctlCancel = 0;
          ctlCapture = -1;
          ctlMenu.title = "CONTROLLER";
-@@ -5162,8 +5358,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5162,8 +5379,9 @@
          ctlCancel = 0;
          lastCtl = -1;
          held = pressed = 0; // the button it took to get here doesn't assign itself
@@ -1097,7 +1142,7 @@ index 9433535..7c82261 100644
        }
      } else if (menuOpen && dsPage) {
        if (down(UP))
-@@ -5294,13 +5491,37 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5294,13 +5512,37 @@
          menuOpen = false;
        if (menuClicked >= 0)
          menu.selected = menuClicked;
@@ -1139,7 +1184,18 @@ index 9433535..7c82261 100644
            menuOpen = false;
            break;
          case M_SAVE:
-@@ -5659,7 +5880,18 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5341,6 +5583,10 @@
+           hostSet.lcd = !hostSet.lcd;
+           host_save();
+           break;
++        case M_FPS:
++          hostSet.fps = !hostSet.fps;
++          host_save();
++          break;
+         case M_FULLSCREEN:
+           fullscreen_toggle();
+           break;
+@@ -5659,7 +5905,18 @@
      if (pcGame)
        pc_test_cheat(frames);
  #endif
@@ -1158,7 +1214,7 @@ index 9433535..7c82261 100644
      char testShot[PATH_MAX + 128];
      if (pd_test_run_shot(frames, testShot, sizeof testShot) && !capture(testShot))
        fprintf(stderr, "test run: no picture at frame %d\n", frames);
-@@ -5683,6 +5915,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5683,6 +5940,8 @@
      perf_frame(frameStart, hz);
    }
    pacing_end();
@@ -1167,7 +1223,7 @@ index 9433535..7c82261 100644
    sram_write(sav, &sramCopy, true);
    const bool resumeSaved = hostSet.resume && !maxFrames && frames > 0 && state_file(resumeState, true);
    free(sramCopy.data);
-@@ -6561,6 +6795,13 @@ int main(int argc, char **argv) {
+@@ -6561,6 +6820,13 @@
      volatile int *nowhere = NULL;
      *nowhere = 1;
    }
@@ -1181,7 +1237,7 @@ index 9433535..7c82261 100644
    // DATA/test-runs.txt (test_runs.h): its next run plays instead of the game list, its log in its results folder.
    static char testGame[PATH_MAX];
    if (!rom && pd_test_run_start(root, romsDir, testGame, sizeof testGame, &frames))
-@@ -6830,6 +7071,8 @@ int main(int argc, char **argv) {
+@@ -6830,6 +7096,8 @@
          int px = 0, py = 0;
          bool onPage = libraryClick && key_page_pointer(&px, &py);
          if (ctlCapture >= 0) {
@@ -1190,11 +1246,9 @@ index 9433535..7c82261 100644
            if (ctlCancel) {
              ctlCancel = 0;
              ctlCapture = -1;
-diff --git a/linux/pokejohn_logo.h b/linux/pokejohn_logo.h
-new file mode 100644
-index 0000000..d15e0d4
---- /dev/null
-+++ b/linux/pokejohn_logo.h
+diff -ruN a/linux/pokejohn_logo.h b/linux/pokejohn_logo.h
+--- a/linux/pokejohn_logo.h	1970-01-01 05:30:00.000000000 +0530
++++ b/linux/pokejohn_logo.h	2026-12-12 12:05:17.195112255 +0530
 @@ -0,0 +1,30 @@
 +/* The 24x24 header mark: the PokeJohn picture, ARGB (alpha 0 = not drawn). Made from the icon's image. */
 +#ifndef PD_POKEJOHN_LOGO_H
@@ -1226,12 +1280,10 @@ index 0000000..d15e0d4
 +  0x0031409E, 0x003242A0, 0x0031419E, 0xFF33429E, 0xFF3543A0, 0xFF3144A2, 0xFF3142A3, 0xFF363F9B, 0xFF383C94, 0xFF3A388A, 0xFF3F3780, 0xFF403675, 0xFF42336C, 0xFF41356E, 0xFF43346D, 0xFF42336B, 0xFF423569, 0xFF44356B, 0xFF443473, 0xFF43397E, 0xFF423C8D, 0x003F3F95, 0x003C439D, 0x003A45A2,
 +};
 +#endif
-diff --git a/linux/simple_bar.h b/linux/simple_bar.h
-new file mode 100644
-index 0000000..9309685
---- /dev/null
-+++ b/linux/simple_bar.h
-@@ -0,0 +1,61 @@
+diff -ruN a/linux/simple_bar.h b/linux/simple_bar.h
+--- a/linux/simple_bar.h	1970-01-01 05:30:00.000000000 +0530
++++ b/linux/simple_bar.h	2026-12-12 12:05:17.201215142 +0530
+@@ -0,0 +1,106 @@
 +/* The simple top bar: SAVE, LOAD on the left, FAST FORWARD and MENU on the right. Drawn with lines, in window pixels. */
 +#ifndef PD_SIMPLE_BAR_H
 +#define PD_SIMPLE_BAR_H
@@ -1292,12 +1344,56 @@ index 0000000..9309685
 +  }
 +  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
 +}
++
++/* The FPS counter: how many frames a second reach the screen, over the game's top left corner, in every core. Digits and
++ * F, P, S in a 3 x 5 grid, drawn with rectangles in window pixels. */
++static const unsigned char fpsGlyph[13][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7},
++                                              {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1},
++                                              {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}, {7, 4, 6, 4, 4}, {7, 5, 7, 4, 4},
++                                              {7, 4, 7, 1, 7}};
++static int fps_count(void) {
++  static Uint32 start;
++  static int frames, shown;
++  const Uint32 now = SDL_GetTicks();
++  if (!start)
++    start = now;
++  frames++;
++  if (now - start >= 500) {
++    shown = (int)(frames * 1000.0 / (now - start) + 0.5);
++    frames = 0;
++    start = now;
++  }
++  return shown;
++}
++static void fps_draw(SDL_Renderer *r, int x, int y, int oh, int fps) {
++  char text[16];
++  snprintf(text, sizeof text, "%d FPS", fps);
++  const int s = oh / 150 < 2 ? 2 : oh / 150, cell = 4 * s, n = (int)strlen(text);
++  SDL_Rect back = {x, y, n * cell + s, 7 * s};
++  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
++  SDL_SetRenderDrawColor(r, 0, 0, 0, 170);
++  SDL_RenderFillRect(r, &back);
++  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
++  SDL_SetRenderDrawColor(r, 255, 157, 0, 255);
++  for (int i = 0; i < n; i++) {
++    const char ch = text[i];
++    const int g = ch >= '0' && ch <= '9' ? ch - '0' : ch == 'F' ? 10 : ch == 'P' ? 11 : ch == 'S' ? 12 : -1;
++    if (g < 0)
++      continue;
++    for (int row = 0; row < 5; row++)
++      for (int col = 0; col < 3; col++)
++        if (fpsGlyph[g][row] & (4 >> col)) {
++          SDL_Rect dot = {x + s + i * cell + col * s, y + s + row * s, s, s};
++          SDL_RenderFillRect(r, &dot);
++        }
++  }
++  SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
++}
 +#endif
-diff --git a/windows/pokedaisy.rc b/windows/pokedaisy.rc
-index bb49be5..88f254b 100644
---- a/windows/pokedaisy.rc
-+++ b/windows/pokedaisy.rc
-@@ -24,13 +24,13 @@ BEGIN
+diff -ruN a/windows/pokedaisy.rc b/windows/pokedaisy.rc
+--- a/windows/pokedaisy.rc	2026-12-12 12:05:17.207816258 +0530
++++ b/windows/pokedaisy.rc	2026-12-12 12:05:17.209377324 +0530
+@@ -24,13 +24,13 @@
      BEGIN
          BLOCK "040904b0"
          BEGIN
@@ -1316,3 +1412,4 @@ index bb49be5..88f254b 100644
              VALUE "ProductVersion", PD_VERSION_TEXT
          END
      END
+    
