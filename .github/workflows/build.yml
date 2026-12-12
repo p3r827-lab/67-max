@@ -2,15 +2,15 @@ name: Build PokeJohn
 
 on:
   push:
-    branches: [main, master]
+    branches: ['**']   # every branch builds by itself on each push
     paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: build-simple-pokedaisy
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,47 +35,9 @@ jobs:
           LDFLAGS: -Wl,--no-insert-timestamp
         run: bash build.sh
 
-      - name: Write the updater
-        shell: pwsh
-        run: |
-          $script = @'
-          $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-          $base = 'https://github.com/${{ github.repository }}/releases/latest/download'
-          Invoke-WebRequest "$base/files.txt" -OutFile "$PSScriptRoot\files.txt" -UseBasicParsing
-          foreach ($line in Get-Content "$PSScriptRoot\files.txt") {
-            if (-not $line.Trim()) { continue }
-            $hash, $asset, $name = $line -split ' ', 3
-            $path = Join-Path $PSScriptRoot $name
-            if ((Test-Path -LiteralPath $path) -and (Get-FileHash -LiteralPath $path).Hash -eq $hash) { continue }
-            Write-Host "Downloading $name"
-            $tmp = Join-Path $PSScriptRoot 'download.zip'
-            Invoke-WebRequest "$base/$asset" -OutFile $tmp -UseBasicParsing
-            Expand-Archive -LiteralPath $tmp -DestinationPath $PSScriptRoot -Force
-            Remove-Item $tmp
-          }
-          Write-Host 'Up to date.'
-          '@
-          Set-Content -Path PokeJohn\update.ps1 -Value $script
-          $bat = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0update.ps1""`r`npause"
-          Set-Content -Path PokeJohn\update.bat -Value $bat
-
-      - name: Publish release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory release | Out-Null
-          $list = foreach ($f in Get-ChildItem PokeJohn -File) {
-            # The updater is not in the list: it cannot replace itself while it runs.
-            if ($f.Name -in 'update.ps1', 'update.bat') { continue }
-            $asset = ($f.Name -replace '[^A-Za-z0-9._-]', '_') + '.zip'
-            Compress-Archive -LiteralPath $f.FullName -DestinationPath "release\$asset"
-            "$((Get-FileHash -LiteralPath $f.FullName).Hash) $asset $($f.Name)"
-          }
-          $list | Set-Content release\files.txt
-          Compress-Archive -Path PokeJohn\* -DestinationPath release\PokeJohn.zip
-          $assets = (Get-ChildItem release -File).FullName
-          gh release create "build-${{ github.run_number }}" @assets --title "Build ${{ github.run_number }}" --notes "Automatic build" --target "${{ github.sha }}" --latest
+      - name: Keep the build (download it from the run's Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeJohn-${{ github.run_number }}
+          path: PokeJohn
+          retention-days: 14
