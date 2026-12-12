@@ -2,7 +2,7 @@ diff -ruN a/3ds/core/pd_games_gen.c b/3ds/core/pd_games_gen.c
 --- a/3ds/core/pd_games_gen.c
 +++ b/3ds/core/pd_games_gen.c
 @@ -4347,7 +4347,7 @@
- const int pd_game_entry_count = 175;
+ const int pd_game_entry_count = 175; 
  
  const struct pd_theme pd_themes[] = {
 -    { 8, "POKéDAISY", 0xFFFFFF, false, false,
