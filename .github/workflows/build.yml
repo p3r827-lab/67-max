@@ -2,7 +2,7 @@ name: Build PokeJohn
 
 on:
   push:
-    branches: [main, master]
+    branches: ['**']   # every branch builds by itself on each push; only main / master publish a release
     paths-ignore: ['**.md']
   workflow_dispatch:
 
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-simple-pokedaisy
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -61,8 +61,15 @@ jobs:
           $bat = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0update.ps1""`r`npause"
           Set-Content -Path PokeJohn\update.bat -Value $bat
 
-       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+      - name: Keep the build (every branch)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeJohn-${{ github.run_number }}
+          path: PokeJohn
+          retention-days: 14
+
+      - name: Publish release (main / master only)
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
