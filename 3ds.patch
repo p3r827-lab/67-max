@@ -175,7 +175,7 @@ index 2319723..b5ef9c4 100644
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..f0e1376 100644
+index 65cd9db..d4c7fa8 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
@@ -469,7 +469,57 @@ index 65cd9db..f0e1376 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2552,7 +2806,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2448,7 +2702,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+        PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
+        PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
+        PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
+-       PG_PACK_ALIGNMENT = 0x0D05 };
++       PG_PACK_ALIGNMENT = 0x0D05,
++       // the 3DS core's faster frame path (hw_frame_fast): a GPU flip and a read-back that does not wait
++       PG_READ_FRAMEBUFFER = 0x8CA8, PG_DRAW_FRAMEBUFFER = 0x8CA9, PG_COLOR_BUFFER_BIT = 0x4000,
++       PG_PIXEL_PACK_BUFFER = 0x88EB, PG_STREAM_READ = 0x88E1, PG_MAP_READ_BIT = 0x0001, PG_SCISSOR_TEST = 0x0C11 };
++typedef ptrdiff_t PDGLsizeiptr;
++typedef ptrdiff_t PDGLintptr;
+ static SDL_Window *glWindow;
+ static SDL_GLContext glContext;
+ static struct retro_hw_render_callback hwRender;
+@@ -2469,6 +2728,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+ static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
+ static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
+ static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
++static void (PD_GLAPI *pgBlitFramebuffer)(PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLuint, PDGLenum);
++static void (PD_GLAPI *pgGenBuffers)(PDGLsizei, PDGLuint *);
++static void (PD_GLAPI *pgDeleteBuffers)(PDGLsizei, const PDGLuint *);
++static void (PD_GLAPI *pgBindBuffer)(PDGLenum, PDGLuint);
++static void (PD_GLAPI *pgBufferData)(PDGLenum, PDGLsizeiptr, const void *, PDGLenum);
++static void *(PD_GLAPI *pgMapBufferRange)(PDGLenum, PDGLintptr, PDGLsizeiptr, PDGLuint);
++static unsigned char (PD_GLAPI *pgUnmapBuffer)(PDGLenum);
++static unsigned char (PD_GLAPI *pgIsEnabled)(PDGLenum);
++static void (PD_GLAPI *pgEnable)(PDGLenum);
++static void (PD_GLAPI *pgDisable)(PDGLenum);
++static PDGLenum (PD_GLAPI *pgGetError)(void);
+ 
+ #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
+ static bool gl_load(void) {
+@@ -2485,6 +2755,17 @@ static bool gl_load(void) {
+   LOADGL(pgReadPixels, "glReadPixels");
+   LOADGL(pgPixelStorei, "glPixelStorei");
+   LOADGL(pgReadBuffer, "glReadBuffer");
++  LOADGL(pgBlitFramebuffer, "glBlitFramebuffer");
++  LOADGL(pgGenBuffers, "glGenBuffers");
++  LOADGL(pgDeleteBuffers, "glDeleteBuffers");
++  LOADGL(pgBindBuffer, "glBindBuffer");
++  LOADGL(pgBufferData, "glBufferData");
++  LOADGL(pgMapBufferRange, "glMapBufferRange");
++  LOADGL(pgUnmapBuffer, "glUnmapBuffer");
++  LOADGL(pgIsEnabled, "glIsEnabled");
++  LOADGL(pgEnable, "glEnable");
++  LOADGL(pgDisable, "glDisable");
++  LOADGL(pgGetError, "glGetError");
+   return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
+          pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
+          pgPixelStorei && pgReadBuffer;
+@@ -2552,7 +2833,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -478,7 +528,7 @@ index 65cd9db..f0e1376 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +2817,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +2844,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -487,7 +537,196 @@ index 65cd9db..f0e1376 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2707,6 +2961,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2576,13 +2857,146 @@ static bool hw_render_request(void *data) {
+   // would run its graphics startup before Dolphin has picked a backend.
+   return true;
+ }
++/* THE 3DS CORE'S FASTER FRAME PATH. The slow path below waits for the GPU, copies the whole frame to memory, flips it row by
++ * row on the CPU and uploads it again: 19 MB each step at 5x. This one flips on the GPU (a blit into a second framebuffer),
++ * starts the read-back into a pixel buffer without waiting, and shows the PREVIOUS frame's buffer (one frame late), so the GPU
++ * and the CPU work at the same time and nothing is flipped on the CPU. glFlipped (the cover reads it) is refreshed every
++ * 15th frame. Any trouble (a missing GL function, an incomplete framebuffer, a GL error, a buffer that won't map) switches
++ * it off for the rest of the game and the slow path takes over. PD_3DS_SLOW=1 turns it off from the start. */
++static PDGLuint glFlipFbo, glFlipTex, glPbo[2];
++static int glFlipW, glFlipH, glPboW[2], glPboH[2], glPboNext, glFastCount;
++static bool glPboHave[2], glFastOff, glFastLogged;
++static size_t glFlippedSize; // what the fast path last made glFlipped (glPixelsSize is the slow path's)
++static bool hw_fast_free(void) {
++  if (glPbo[0] || glPbo[1])
++    pgDeleteBuffers(2, glPbo);
++  glPbo[0] = glPbo[1] = 0;
++  if (glFlipFbo)
++    pgDeleteFramebuffers(1, &glFlipFbo);
++  if (glFlipTex)
++    pgDeleteTextures(1, &glFlipTex);
++  glFlipFbo = glFlipTex = 0;
++  glFlipW = glFlipH = 0;
++  glPboHave[0] = glPboHave[1] = false;
++  return false;
++}
++static bool hw_fast_make(int w, int h) {
++  if (glFlipFbo && glPbo[0] && w == glFlipW && h == glFlipH)
++    return true;
++  hw_fast_free();
++  pgGenTextures(1, &glFlipTex);
++  pgBindTexture(PG_TEXTURE_2D, glFlipTex);
++  pgTexParameteri(PG_TEXTURE_2D, PG_TEXTURE_MIN_FILTER, PG_NEAREST);
++  pgTexParameteri(PG_TEXTURE_2D, PG_TEXTURE_MAG_FILTER, PG_NEAREST);
++  pgTexImage2D(PG_TEXTURE_2D, 0, PG_RGBA8, w, h, 0, PG_RGBA, PG_UNSIGNED_BYTE, NULL);
++  pgGenFramebuffers(1, &glFlipFbo);
++  pgBindFramebuffer(PG_FRAMEBUFFER, glFlipFbo);
++  pgFramebufferTexture2D(PG_FRAMEBUFFER, PG_COLOR_ATTACHMENT0, PG_TEXTURE_2D, glFlipTex, 0);
++  const bool complete = pgCheckFramebufferStatus(PG_FRAMEBUFFER) == PG_FRAMEBUFFER_COMPLETE;
++  pgBindFramebuffer(PG_FRAMEBUFFER, glFbo);
++  if (!complete)
++    return hw_fast_free();
++  pgGenBuffers(2, glPbo);
++  for (int i = 0; i < 2; i++) {
++    pgBindBuffer(PG_PIXEL_PACK_BUFFER, glPbo[i]);
++    pgBufferData(PG_PIXEL_PACK_BUFFER, (PDGLsizeiptr)w * h * 4, NULL, PG_STREAM_READ);
++  }
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, 0);
++  glFlipW = w;
++  glFlipH = h;
++  glPboNext = 0;
++  glPboHave[0] = glPboHave[1] = false;
++  return glFlipFbo && glPbo[0] && glPbo[1];
++}
++// False: not done, the caller's slow path draws this frame.
++static bool hw_frame_fast(int w, int h) {
++  if (glFastOff)
++    return false;
++  if (!glFastLogged) {
++    glFastLogged = true;
++    if (getenv("PD_3DS_SLOW")) {
++      glFastOff = true;
++      fprintf(stderr, "3DS: fast frames off (PD_3DS_SLOW)\n");
++      return false;
++    }
++    if (!pgBlitFramebuffer || !pgGenBuffers || !pgDeleteBuffers || !pgBindBuffer || !pgBufferData || !pgMapBufferRange ||
++        !pgUnmapBuffer || !pgIsEnabled || !pgEnable || !pgDisable || !pgGetError) {
++      glFastOff = true;
++      fprintf(stderr, "3DS: fast frames not available (a GL function is missing); using the slow path\n");
++      return false;
++    }
++  }
++  for (int i = 0; i < 8 && pgGetError() != 0; i++) // errors the core left behind are not ours
++    ;
++  if (!hw_fast_make(w, h)) {
++    glFastOff = true;
++    fprintf(stderr, "3DS: fast frames not available (framebuffer or buffers); using the slow path\n");
++    return false;
++  }
++  const bool scissor = pgIsEnabled(PG_SCISSOR_TEST) != 0; // a blit obeys the scissor test: off for it, back as it was
++  if (scissor)
++    pgDisable(PG_SCISSOR_TEST);
++  pgBindFramebuffer(PG_READ_FRAMEBUFFER, glFbo);
++  pgBindFramebuffer(PG_DRAW_FRAMEBUFFER, glFlipFbo);
++  pgBlitFramebuffer(0, 0, w, h, 0, h, w, 0, PG_COLOR_BUFFER_BIT, PG_NEAREST); // the rows turn over on the way
++  pgBindFramebuffer(PG_READ_FRAMEBUFFER, glFlipFbo);
++  pgReadBuffer(PG_COLOR_ATTACHMENT0);
++  pgPixelStorei(PG_PACK_ALIGNMENT, 1);
++  const int cur = glPboNext, prev = 1 - cur;
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, glPbo[cur]);
++  pgReadPixels(0, 0, w, h, PG_RGBA, PG_UNSIGNED_BYTE, NULL); // into the buffer: returns at once
++  glPboW[cur] = w, glPboH[cur] = h, glPboHave[cur] = true;
++  // The frame to show: the one read last time (one frame late), or this one when there is none or its size differs.
++  const int use = glPboHave[prev] && glPboW[prev] == w && glPboH[prev] == h ? prev : cur;
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, glPbo[use]);
++  unsigned char *m = pgMapBufferRange(PG_PIXEL_PACK_BUFFER, 0, (PDGLsizeiptr)w * h * 4, PG_MAP_READ_BIT);
++  bool ok = m != NULL;
++  if (ok) {
++    const size_t need = (size_t)w * h * 4;
++    SDL_Rect r = {0, 0, w, h};
++    SDL_UpdateTexture(frameTexture, &r, m, w * 4);
++    if (glFastCount++ % 15 == 0 || hwFrameW != w || hwFrameH != h) { // the cover's copy (the first frame's, and one when the size changes)
++      if (!glFlipped || glFlippedSize != need) {
++        unsigned char *b = realloc(glFlipped, need);
++        if (b) {
++          glFlipped = b;
++          glFlippedSize = need;
++        }
++      }
++      if (glFlipped && glFlippedSize == need) {
++        memcpy(glFlipped, m, need);
++        hwFrameW = w;
++        hwFrameH = h;
++      }
++    }
++    pgUnmapBuffer(PG_PIXEL_PACK_BUFFER);
++    if (use == prev)
++      glPboHave[prev] = false; // shown. (A frame shown straight away stays, so the next frame shows it once more: the one frame of delay starts here.)
++  }
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, 0);
++  glPboNext = prev;
++  pgBindFramebuffer(PG_FRAMEBUFFER, glFbo); // both bindings as the slow path leaves them
++  if (scissor)
++    pgEnable(PG_SCISSOR_TEST);
++  if (!ok || (glFastCount <= 3 && pgGetError() != 0)) { // (the GL error is looked for on the first frames only)
++    glFastOff = true;
++    hw_fast_free();
++    fprintf(stderr, "3DS: fast frames failed (%s); using the slow path\n", ok ? "GL error" : "buffer would not map");
++    return ok; // a frame that was shown stays shown; otherwise the slow path draws this one
++  }
++  if (glFastCount == 1)
++    fprintf(stderr, "3DS: fast frames on (%dx%d)\n", w, h);
++  return true;
++}
+ // The core's frame in its framebuffer, read back and flipped into the host's texture (GL reads bottom-up).
+-static void hw_frame(int w, int h) {
++static void hw_frame_run(int w, int h) {
+   if (!glContext || !glFbo || w <= 0 || h <= 0 || !frameTexture)
+     return;
+   SDL_GL_MakeCurrent(glWindow, glContext);
+   if (!gl_fbo_make(w, h))
+     return;
++  if (coreIsCitra && hw_frame_fast(w, h))
++    return;
+   const size_t need = (size_t)w * (size_t)h * 4;
+   if (need > glPixelsSize) {
+     unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
+@@ -2606,6 +3020,23 @@ static void hw_frame(int w, int h) {
+   SDL_Rect r = {0, 0, w, h};
+   SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
+ }
++/* hw_frame_run with a clock on it for the 3DS core: every 120 frames stderr says how long the read-back took on average, so a
++ * slow game can be told apart (this copy, or the core's own drawing and emulation). */
++static void hw_frame(int w, int h) {
++  if (!coreIsCitra) {
++    hw_frame_run(w, h);
++    return;
++  }
++  static Uint64 total, n;
++  const Uint64 t0 = SDL_GetPerformanceCounter();
++  hw_frame_run(w, h);
++  total += SDL_GetPerformanceCounter() - t0;
++  if (++n == 120) {
++    fprintf(stderr, "3DS: frame copy %.2f ms on average (%s path)\n", (double)total * 1000.0 / (double)SDL_GetPerformanceFrequency() / 120.0,
++            glFastOff ? "slow" : "fast");
++    total = n = 0;
++  }
++}
+ static void hw_resize(int w, int h) {
+   if (!hwOn || !glContext || w <= 0 || h <= 0)
+     return;
+@@ -2623,12 +3054,16 @@ static void hw_close(void) {
+     pgDeleteTextures(1, &glTex);
+   if (glFbo)
+     pgDeleteFramebuffers(1, &glFbo);
++  hw_fast_free();
++  glFastOff = glFastLogged = false;
++  glFastCount = 0;
+   glTex = glFbo = 0;
+   glFboW = glFboH = 0;
+   free(glPixels);
+   free(glFlipped);
+   glPixels = glFlipped = NULL;
+   glPixelsSize = 0;
++  glFlippedSize = 0;
+   SDL_GL_DeleteContext(glContext);
+   glContext = NULL;
+   if (glWindow)
+@@ -2707,6 +3142,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -516,7 +755,7 @@ index 65cd9db..f0e1376 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3040,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3221,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -525,7 +764,7 @@ index 65cd9db..f0e1376 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3060,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3241,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -534,7 +773,7 @@ index 65cd9db..f0e1376 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3437,6 +3715,42 @@ static bool bar_visible(void) {
+@@ -3437,6 +3896,42 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -577,7 +816,7 @@ index 65cd9db..f0e1376 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +3804,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +3985,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -586,7 +825,7 @@ index 65cd9db..f0e1376 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +4689,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +4870,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -601,7 +840,7 @@ index 65cd9db..f0e1376 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4720,6 +5042,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5223,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -611,7 +850,7 @@ index 65cd9db..f0e1376 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4905,7 +5230,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5411,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -620,7 +859,7 @@ index 65cd9db..f0e1376 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5070,6 +5395,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5576,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -632,7 +871,7 @@ index 65cd9db..f0e1376 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5283,12 +5613,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +5794,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -651,7 +890,7 @@ index 65cd9db..f0e1376 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -6043,17 +6378,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6559,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
