@@ -1,5 +1,5 @@
 diff --git a/linux/library.c b/linux/library.c
-index 2319723..e10587e 100644
+index 2319723..b5ef9c4 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -21,7 +21,15 @@ index 2319723..e10587e 100644
  
  /* A retail cart's name: "<Pokemon> - <word>" with nothing after but Version / Edition (and its other half) or a 2. */
  static bool retail_name(const char *title) {
-@@ -2743,6 +2744,13 @@ static int work(void *unused) {
+@@ -2034,6 +2035,7 @@ static void state_load(void) {
+ // Once a season: the first time its window opens, offer its limited theme. The key is kept in library.txt so the notice is
+ // not repeated until the next window (Android's seasonal announcement, desktop's own copy).
+ static void seasonal_check(void) {
++  return; // PokeJohn: no seasonal "limited theme" popup (the code below is left in, unused)
+   if (getenv("POCKET_NO_SEASONAL")) // the host test: its scripted keys are the game list's
+     return;
+   const time_t now = time(NULL);
+@@ -2743,6 +2745,13 @@ static int work(void *unused) {
  
  /* ---- the views and the order ---- */
  
@@ -35,7 +43,7 @@ index 2319723..e10587e 100644
  static bool in_view(const struct game *g, int v) {
    if (g->hidden)
      return false;
-@@ -2753,8 +2761,9 @@ static bool in_view(const struct game *g, int v) {
+@@ -2753,8 +2762,9 @@ static bool in_view(const struct game *g, int v) {
    case V_GB: return g->console == C_GB;
    case V_GBC: return g->console == C_GBC;
    case V_GBA: return g->console == C_GBA;
@@ -46,7 +54,7 @@ index 2319723..e10587e 100644
    case V_HACKS: return g->hack;
    default: return false;
    }
-@@ -2886,7 +2895,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+@@ -2886,7 +2896,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
      snprintf(g->file, sizeof g->file, "%s", file);
      snprintf(g->rom, sizeof g->rom, "%s", rom);
      const char *ext = strrchr(g->rom, '.');
@@ -56,7 +64,7 @@ index 2319723..e10587e 100644
                   : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                     !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
                   : !strcasecmp(ext, ".gbc") ? C_GBC
-@@ -4163,9 +4173,10 @@ static const struct look LOOKS[V_COUNT] = {
+@@ -4163,9 +4174,10 @@ static const struct look LOOKS[V_COUNT] = {
      {0x2F7FD8, 0x2670C4, 0xFFFFFF, 0x0C315E}, {0x8A8A94, 0x7A7A84, 0xFFFFFF, 0x3A3A42},
      {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
      {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
@@ -68,7 +76,7 @@ index 2319723..e10587e 100644
  static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
  #ifdef PD_RETROACHIEVEMENTS
                                                  , "RETRO"
-@@ -4416,6 +4427,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4416,6 +4428,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
   * diagonal stripes in the kind's colours, on one grid of whole pixels. */
  static const char *glyph(char ch) {
    switch (ch) {
@@ -76,7 +84,7 @@ index 2319723..e10587e 100644
    case 'A': return "010101111101101";
    case 'B': return "110101110101110";
    case 'C': return "011100100100011";
-@@ -4434,13 +4446,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
+@@ -4434,13 +4447,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
            : g->console == C_GBC ? V_GBC
            : g->console == C_GBA ? V_GBA
            : g->console == C_GC ? V_GC
@@ -92,7 +100,7 @@ index 2319723..e10587e 100644
    const struct look *k = &LOOKS[v];
    enum { GRID = 18 };
    int cell = s / GRID > 0 ? s / GRID : 1, left = x + (s - cell * GRID) / 2, top = y + (s - cell * GRID) / 2;
-@@ -4539,6 +4551,15 @@ static void played_text(unsigned long long played, char *out, int len) {
+@@ -4539,6 +4552,15 @@ static void played_text(unsigned long long played, char *out, int len) {
    snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
  }
  
@@ -108,7 +116,7 @@ index 2319723..e10587e 100644
  static void draw_games(struct pd_canvas *c) {
    if (!shownCount) {
      int f = pd_list_box(c, contentX, contentY, contentW, 44);
-@@ -4600,11 +4621,11 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4600,11 +4622,11 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -123,7 +131,7 @@ index 2319723..e10587e 100644
        pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
        hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
-@@ -4629,8 +4650,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4629,8 +4651,8 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -135,7 +143,7 @@ index 2319723..e10587e 100644
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..41d3cfd 100644
+index 65cd9db..c237716 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -622,7 +622,14 @@ static int libraryWheel;               // wheel notches this frame (+ up)
@@ -563,7 +571,45 @@ index 65cd9db..41d3cfd 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -6053,7 +6363,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6353,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+   pd_ra_game_stop();
+ #endif
+   web_clear_frame(); // no companion of this game's stays on the page after it closes
++#if PD_HW_RENDER
++  if (coreIsCitra && hwOn && glContext && hwRender.context_destroy) {
++    /* Azahar's context_destroy releases the renderer through the still-running emulator, and retro_unload_game shuts that
++     * emulator down: so (as RetroArch does) the context goes first, once, with the context current. Calling it after the
++     * unload, as hw_close() would, reaches a renderer that is already gone and crashes the host as the game closes. */
++    fprintf(stderr, "3DS exit: context_destroy\n");
++    fflush(stderr);
++    SDL_GL_MakeCurrent(glWindow, glContext);
++    hwRender.context_destroy();
++    hwRender.context_destroy = NULL; // hw_close() must not call it a second time
++  }
++#endif
++  if (coreIsCitra) {
++    fprintf(stderr, "3DS exit: unload_game\n");
++    fflush(stderr);
++  }
+   core.unload_game();
++  if (coreIsCitra) {
++    fprintf(stderr, "3DS exit: hw_close\n");
++    fflush(stderr);
++  }
+   hw_close();
+   compActive = compPending = compHave = false;
++  if (coreIsCitra) {
++    fprintf(stderr, "3DS exit: deinit\n");
++    fflush(stderr);
++  }
+   core.deinit();
++  if (coreIsCitra) {
++    fprintf(stderr, "3DS exit: done\n");
++    fflush(stderr);
++  }
+   dlclose(core.dl);
+   memset(&core, 0, sizeof core);
+   // The resume state's stamp of the save as the game left it, once the core has written its last (armGBA writes a
    // pair file's saves itself as it closes): resume_matches_save.
    if (resumeSaved)
      resume_stamp_write(resumeState, sav, pairFile ? path : NULL);
