@@ -134,9 +134,11 @@ else
   echo "3ds.patch is not beside build.sh: building without 3DS."
 fi
 
-# Custom game backgrounds, edited in by text (no extra file): the game's right-click menu in the list gets SET BACKGROUND (a PNG,
+# Custom game backgrounds, edited in by text (no extra file): the game's right-click menu in the list gets SET BACKGROUND (a PNG or JPG,
 # picked with Windows' file dialog) and REMOVE BACKGROUND; the game then draws that picture behind its own picture, over the
-# window's empty space. The PNG is kept in DATA/backgrounds/<game file>.png. Nothing is written unless every place is found.
+# window's empty space. The picture is kept in DATA/backgrounds/<game file>.png or .jpg. Nothing is written unless every place is found.
+# JPG backgrounds use stb_image.h (public-domain image decoder), which 3ds.patch puts in linux/. If it is missing, PNG backgrounds still work.
+[ -f linux/stb_image.h ] || echo "WARNING: linux/stb_image.h is missing (3ds.patch did not bring it): backgrounds will be PNG only."
 python - <<'PYEOF2' || echo "WARNING: the custom background step did not apply. The build goes on without it. Send me the message above."
 import sys, os
 
@@ -167,13 +169,64 @@ if "bg_draw(" in T["linux/main.c"][0]:
 t, c = T["linux/cover_png.h"]
 t = once(t, "bool cover_png_square(const char *path, int size, uint32_t *out, bool fit);\n",
          "bool cover_png_square(const char *path, int size, uint32_t *out, bool fit);\n\n"
-         "/* [path]'s whole picture (0xAARRGGBB, malloc'd: free it) and its size; NULL = not a PNG this reads. */\n"
+         "/* [path]'s whole picture (0xAARRGGBB, malloc'd: free it) and its size; NULL = not a PNG/JPG this reads. */\n"
          "uint32_t *cover_png_full(const char *path, int *w, int *h);\n", "cover_png.h")
 T["linux/cover_png.h"] = (t, c)
 t, c = T["linux/cover_png.c"]
 if "static uint32_t *decode(" not in t:
     sys.exit("custom background: cover_png.c has no decode().")
-t = t.rstrip("\n") + "\n\nuint32_t *cover_png_full(const char *path, int *w, int *h) { return decode(path, w, h); }\n"
+JPG = os.path.exists("linux/stb_image.h")
+JPGC = r"""
+/* A picture the player picked: a PNG the cover art's own decoder reads, else (stb_image) a JPEG or any other PNG. A picture
+ * wider or taller than 2560 pixels is averaged down, so a phone photo does not become a huge texture. */
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_NO_LINEAR
+#define STBI_NO_HDR
+#include "stb_image.h"
+uint32_t *cover_png_full(const char *path, int *w, int *h) {
+  uint32_t *px = decode(path, w, h);
+  if (px)
+    return px;
+  int iw = 0, ih = 0, comp = 0;
+  unsigned char *src = stbi_load(path, &iw, &ih, &comp, 4);
+  if (!src)
+    return NULL;
+  if (iw < 1 || ih < 1 || iw > 16384 || ih > 16384) {
+    stbi_image_free(src);
+    return NULL;
+  }
+  int k = 1;
+  while (iw / k > 2560 || ih / k > 2560)
+    k++;
+  const int ow = iw / k, oh = ih / k;
+  uint32_t *out = malloc((size_t)ow * (size_t)oh * 4);
+  if (!out) {
+    stbi_image_free(src);
+    return NULL;
+  }
+  for (int y = 0; y < oh; y++)
+    for (int x = 0; x < ow; x++) {
+      unsigned long r = 0, g = 0, b = 0, a = 0;
+      for (int dy = 0; dy < k; dy++)
+        for (int dx = 0; dx < k; dx++) {
+          const unsigned char *q = src + ((size_t)(y * k + dy) * (size_t)iw + (size_t)(x * k + dx)) * 4;
+          r += q[0], g += q[1], b += q[2], a += q[3];
+        }
+      const unsigned long n = (unsigned long)k * (unsigned long)k;
+      out[(size_t)y * (size_t)ow + (size_t)x] = (uint32_t)((a / n) << 24 | (r / n) << 16 | (g / n) << 8 | (b / n));
+    }
+  stbi_image_free(src);
+  *w = ow;
+  *h = oh;
+  return out;
+}
+"""
+if JPG:
+    t = t.rstrip("\n") + "\n" + JPGC
+else:
+    t = t.rstrip("\n") + "\n\nuint32_t *cover_png_full(const char *path, int *w, int *h) { return decode(path, w, h); }\n"
 T["linux/cover_png.c"] = (t, c)
 
 # ---- library.h: the host's picture dialog
@@ -185,31 +238,44 @@ t = once(t, "  const char *(*pickSave)(const char *title);\n  const char *versio
 T["linux/library.h"] = (t, c)
 
 # ---- library.c: two rows in the game's menu
-LIB = r"""/* SET BACKGROUND: a PNG the player picks is kept as DATA/backgrounds/<game file>.png, and the game draws it behind its picture
- * (the window's empty space) every time it runs. REMOVE BACKGROUND deletes it. */
-static void bg_path(const struct game *g, char *out, size_t n) {
+LIB = r"""/* SET BACKGROUND: a picture (PNG or JPG) the player picks is kept as DATA/backgrounds/<game file>.png or .jpg, and the game
+ * draws it behind its picture (the window's empty space) every time it runs. REMOVE BACKGROUND deletes it. */
+static void bg_path(const struct game *g, const char *ext, char *out, size_t n) {
   const char *dot = strrchr(g->file, '.');
-  snprintf(out, n, "%s/backgrounds/%.*s.png", dataDir, (int)(dot ? dot - g->file : (long)strlen(g->file)), g->file);
+  snprintf(out, n, "%s/backgrounds/%.*s.%s", dataDir, (int)(dot ? dot - g->file : (long)strlen(g->file)), g->file, ext);
+}
+static bool bg_is_jpeg_name(const char *p) {
+  const char *d = strrchr(p, '.');
+  if (!d)
+    return false;
+  char e[8];
+  size_t i = 0;
+  for (d++; *d && i < sizeof e - 1; d++, i++)
+    e[i] = (*d >= 'A' && *d <= 'Z') ? (char)(*d + 32) : *d;
+  e[i] = 0;
+  return !strcmp(e, "jpg") || !strcmp(e, "jpeg");
 }
 static void bg_pick(const struct game *g) {
   if (!host || !host->pickImage) {
     say("No file dialog on this system");
     return;
   }
-  const char *src = host->pickImage("SET BACKGROUND (PNG)");
+  const char *src = host->pickImage("SET BACKGROUND (PNG or JPG)");
   if (!src || !*src)
     return;
   int w = 0, h = 0;
   uint32_t *px = cover_png_full(src, &w, &h); // only a picture the game can draw is kept
   if (!px) {
-    say("Not a PNG this reads (8-bit, not interlaced, up to 2048 pixels)");
+    say("Not a picture this reads (PNG or JPG)");
     return;
   }
   free(px);
-  char dir[PATH_MAX + 16], dst[PATH_MAX + 32], tmp[PATH_MAX + 40];
+  const bool jpg = bg_is_jpeg_name(src);
+  char dir[PATH_MAX + 16], dst[PATH_MAX + 32], other[PATH_MAX + 32], tmp[PATH_MAX + 40];
   snprintf(dir, sizeof dir, "%s/backgrounds", dataDir);
   pd_mkdir(dir);
-  bg_path(g, dst, sizeof dst);
+  bg_path(g, jpg ? "jpg" : "png", dst, sizeof dst);
+  bg_path(g, jpg ? "png" : "jpg", other, sizeof other);
   snprintf(tmp, sizeof tmp, "%s.new", dst);
   FILE *in = fopen(src, "rb"), *out = fopen(tmp, "wb");
   bool ok = in && out;
@@ -222,6 +288,7 @@ static void bg_pick(const struct game *g) {
   if (out && fclose(out) != 0)
     ok = false;
   if (ok) {
+    remove(other); // a game has one background: the old one (the other kind) goes
     remove(dst);
     ok = rename(tmp, dst) == 0;
   }
@@ -230,9 +297,11 @@ static void bg_pick(const struct game *g) {
   say(ok ? "Background set" : "Couldn't save the background");
 }
 static void bg_remove(const struct game *g) {
-  char dst[PATH_MAX + 32];
-  bg_path(g, dst, sizeof dst);
-  say(remove(dst) == 0 ? "Background removed" : "This game has no background");
+  char a[PATH_MAX + 32], b[PATH_MAX + 32];
+  bg_path(g, "png", a, sizeof a);
+  bg_path(g, "jpg", b, sizeof b);
+  const bool gone = (remove(a) == 0) | (remove(b) == 0);
+  say(gone ? "Background removed" : "This game has no background");
 }
 
 """
@@ -257,7 +326,7 @@ T["linux/library.c"] = (t, c)
 
 # ---- main.c: the file dialog, loading, drawing
 PICK = ("#ifdef _WIN32\n"
-        "/* SET BACKGROUND (the game's menu in the list): Windows' own open dialog, filtered to PNG pictures. */\n"
+        "/* SET BACKGROUND (the game's menu in the list): Windows' own open dialog, filtered to PNG and JPG pictures. */\n"
         "static const char *pick_image_file(const char *title) {\n"
         "  static char out[PATH_MAX];\n"
         "  char file[PATH_MAX] = \"\";\n"
@@ -267,7 +336,7 @@ PICK = ("#ifdef _WIN32\n"
         "  ofn.lpstrFile = file;\n"
         "  ofn.nMaxFile = (DWORD)sizeof file;\n"
         "  ofn.lpstrTitle = title;\n"
-        "  ofn.lpstrFilter = \"PNG pictures (*.png)\\0*.png\\0All files (*.*)\\0*.*\\0\\0\";\n"
+        "  ofn.lpstrFilter = \"Pictures (*.png;*.jpg;*.jpeg)\\0*.png;*.jpg;*.jpeg\\0All files (*.*)\\0*.*\\0\\0\";\n"
         "  ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;\n"
         "  if (!GetOpenFileNameA(&ofn))\n"
         "    return NULL;\n"
@@ -277,7 +346,7 @@ PICK = ("#ifdef _WIN32\n"
         "#else\n"
         "#define pick_image_file NULL\n"
         "#endif\n")
-BG = r"""/* A game's own background picture (SET BACKGROUND in the list's game menu): DATA/backgrounds/<game file>.png, drawn over the
+BG = r"""/* A game's own background picture (SET BACKGROUND in the list's game menu): DATA/backgrounds/<game file>.png or .jpg, drawn over the
  * window's empty space behind the game's picture, cropped to fill it. Loaded when the game starts, dropped when it ends. */
 static SDL_Texture *bgTexture;
 static int bgW, bgH;
@@ -296,9 +365,13 @@ static void bg_load(const char *path) {
     file = back + 1;
   const char *dot = strrchr(file, '.');
   char bg[PATH_MAX * 2 + 32];
-  snprintf(bg, sizeof bg, "%s/backgrounds/%.*s.png", root, (int)(dot ? dot - file : (long)strlen(file)), file);
   int w = 0, h = 0;
-  uint32_t *px = cover_png_full(bg, &w, &h);
+  uint32_t *px = NULL;
+  static const char *const exts[] = {"png", "jpg"};
+  for (int e = 0; e < 2 && !px; e++) {
+    snprintf(bg, sizeof bg, "%s/backgrounds/%.*s.%s", root, (int)(dot ? dot - file : (long)strlen(file)), file, exts[e]);
+    px = cover_png_full(bg, &w, &h);
+  }
   if (!px)
     return;
   SDL_Texture *tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
