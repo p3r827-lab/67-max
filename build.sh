@@ -63,7 +63,7 @@ def once(text, old, new, what):
 
 GRAB = r"""/* A 3DS game's cover: the top screen of the last frame the core drew, read from the frame this host already holds in memory
  * (glFlipped), so no top bar, menu or background is in it. The stacked frame (top over bottom, 400n x 480n) is cut to its top
- * screen, any other layout's frame is taken whole. Area-averaged into the square the list draws 3:2. A black frame (a loading
+ * screen, any other layout's frame is taken whole. Area-averaged into the square the list draws 3:2 (fitted, not stretched). A black frame (a loading
  * moment) is not kept: the cover stays the last good one. */
 static void cover_grab_3ds(void) {
   const int w = hwFrameW, h = hwFrameH;
@@ -73,12 +73,24 @@ static void cover_grab_3ds(void) {
   const int sw = w, sh = (n >= 1 && w == 400 * n && h == 480 * n) ? 240 * n : h;
   static uint32_t tmp[COVER_S * COVER_S];
   unsigned long long sum = 0;
+  // The list shows the square as 3:2: the screen is fitted into that shape, its own proportions (black bars above and below
+  // a 400x240 top screen), so it is not stretched.
+  const double aspect = (double)sw / (double)sh;
+  const double fw = aspect <= 1.5 ? aspect / 1.5 : 1.0, fh = aspect <= 1.5 ? 1.0 : 1.5 / aspect;
   for (int y = 0; y < COVER_S; y++) {
-    const int y0 = y * sh / COVER_S;
-    const int y1 = (y + 1) * sh / COVER_S > y0 ? (y + 1) * sh / COVER_S : y0 + 1;
+    const double v0 = ((double)y / COVER_S - 0.5) / fh + 0.5, v1 = ((double)(y + 1) / COVER_S - 0.5) / fh + 0.5;
+    int y0 = v0 <= 0 ? 0 : (int)(v0 * sh), y1 = v1 >= 1 ? sh : (int)(v1 * sh);
+    if (y1 <= y0)
+      y1 = y0 + 1;
     for (int x = 0; x < COVER_S; x++) {
-      const int x0 = x * sw / COVER_S;
-      const int x1 = (x + 1) * sw / COVER_S > x0 ? (x + 1) * sw / COVER_S : x0 + 1;
+      const double u0 = ((double)x / COVER_S - 0.5) / fw + 0.5, u1 = ((double)(x + 1) / COVER_S - 0.5) / fw + 0.5;
+      if (v1 <= 0 || v0 >= 1 || u1 <= 0 || u0 >= 1) {
+        tmp[y * COVER_S + x] = 0; // a bar
+        continue;
+      }
+      int x0 = u0 <= 0 ? 0 : (int)(u0 * sw), x1 = u1 >= 1 ? sw : (int)(u1 * sw);
+      if (x1 <= x0)
+        x1 = x0 + 1;
       unsigned long r = 0, g = 0, b = 0, cnt = 0;
       for (int sy = y0; sy < y1 && sy < h; sy++)
         for (int sx = x0; sx < x1 && sx < w; sx++) {
