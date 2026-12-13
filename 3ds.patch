@@ -135,18 +135,284 @@ index 2319723..e10587e 100644
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..d74c981 100644
+index 65cd9db..41d3cfd 100644
 --- a/linux/main.c
 +++ b/linux/main.c
-@@ -2257,6 +2257,7 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -622,7 +622,14 @@ static int libraryWheel;               // wheel notches this frame (+ up)
+ static bool menuMouseDown, menuMouseUp; // the host menu's left click edges this frame
+ static int menuWheel;                   // wheel notches this frame (+ up), the host menu's
+ 
++static bool citra_map_pointer(int x, int y, int *px, int *py); // 3DS: your own screen layout (below)
++static bool citra_edit_mouse(const SDL_Event *e);
+ static void pointer_at(int x, int y) {
++  int cx, cy;
++  if (citra_map_pointer(x, y, &cx, &cy)) {
++    pointerX = cx, pointerY = cy;
++    return;
++  }
+   if (frameRect.w <= 0 || frameRect.h <= 0)
+     return;
+   int px = (int)((long)(x - frameRect.x) * 0xFFFE / frameRect.w) - 0x7FFF;
+@@ -781,6 +788,8 @@ static void events(void) {
+     // key, or a text prompt has the keyboard, it is that key instead.
+     if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && kbCapture < 0 && ctlCapture < 0 && !promptOpen && window_hotkey(&e.key))
+       continue;
++    if (citra_edit_mouse(&e))
++      continue;
+     if (libraryText && !promptOpen) {
+       if (e.type == SDL_TEXTINPUT) {
+         library_text(e.text.text);
+@@ -1412,12 +1421,15 @@ static void window_set_fullscreen(bool on) {
+   outputChanged = true;
+   host_save();
+ }
++static bool citra_layout_key(const SDL_KeyboardEvent *k); // 3DS: F5 / F6 (defined with the core's options)
+ /* F11, or Alt+Enter: fullscreen on / off. True when the key was this (its release too, so the game never sees half of
+  * it: Enter is START). */
+ static bool window_hotkey(const SDL_KeyboardEvent *k) {
+   // The KEYBOARD page's FULLSCREEN row picks the key (F11 to start with; OFF leaves Alt+Enter).
+   const bool f11 = kbKeys[KB_FULLSCREEN] && (int)k->keysym.sym == kbKeys[KB_FULLSCREEN];
+   const bool altEnter = (k->keysym.sym == SDLK_RETURN || k->keysym.sym == SDLK_KP_ENTER) && (k->keysym.mod & KMOD_ALT);
++  if (citra_layout_key(k))
++    return true;
+   // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
+   if (k->keysym.sym == SDLK_F3) {
+     for (int i = 0; i < KB_COUNT; i++)
+@@ -2257,6 +2269,233 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
 +static bool coreIsCitra;   // the 3DS core (Azahar), which draws with OpenGL like the GameCube one
++/* 3DS internal resolution, 1x (400x240 per screen) up to 18x. The frame is read back through the CPU, so this is the cost:
++ * 5x draws 2000x2400 with both screens. Keep the two values the same. */
++#define PD_3DS_SCALE 5
++#define PD_3DS_SCALE_STR "5"
++/* 3DS screen arrangement, changed while playing: F5 = next layout, F6 = swap which screen is the big one (single / large). */
++static int citraLayout;                  // index into citraLayouts
++static bool citraSwap;                   // the bottom screen is the prominent one
++/* The last one is YOUR layout: the core draws the plain stacked frame and this host cuts the two screens out of it. */
++#define CITRA_CUSTOM 4
++static const char *const citraLayouts[] = {"default", "single_screen", "large_screen", "side_by_side", "default"};
++static const char *const citraLayoutNames[] = {"3DS: top and bottom", "3DS: one screen", "3DS: large and small", "3DS: side by side", "3DS: your layout (F7 edits it)"};
++/* YOUR layout. The two screens are cut out of the core's stacked frame (the top one at the frame's top, the bottom one
++ * centred under it, each at the internal resolution) and drawn wherever you put them. A box is a screen's left / top / width
++ * as fractions of the game area (the window below the top bar); its height follows the screen's own shape. */
++typedef struct {
++  double x, y, w;
++} citraBox;
++static citraBox citraTopBox, citraBotBox;
++static bool citraBoxInit;         // the boxes hold real values (loaded, or made from the stacked default)
++static bool citraEdit, citraLive; // editing now; the custom layout was drawn this frame (so the rects below are current)
++static SDL_Rect citraArea, citraTopRect, citraBotRect;
++static int citraDrag; // 0 none, 1 / 2 moving the top / bottom screen, 3 / 4 resizing it
++static int citraGrabX, citraGrabY;
++static SDL_Rect citraGrabRect;
++static void citra_layout_path(char *out, size_t n) {
++  snprintf(out, n, "%s", hostIni);
++  char *s = strrchr(out, '/'), *b = strrchr(out, '\\');
++  if (b > s)
++    s = b;
++  char *name = s ? s + 1 : out;
++  snprintf(name, n - (size_t)(name - out), "3ds_layout.ini");
++}
++static void citra_layout_save(void) {
++  char path[PATH_MAX];
++  citra_layout_path(path, sizeof path);
++  FILE *f = fopen(path, "w");
++  if (!f)
++    return;
++  fprintf(f, "layout=%d\n", citraLayout);
++  if (citraBoxInit) {
++    fprintf(f, "top=%.5f,%.5f,%.5f\n", citraTopBox.x, citraTopBox.y, citraTopBox.w);
++    fprintf(f, "bottom=%.5f,%.5f,%.5f\n", citraBotBox.x, citraBotBox.y, citraBotBox.w);
++  }
++  fclose(f);
++}
++static void citra_layout_load(void) {
++  char path[PATH_MAX], line[256];
++  citra_layout_path(path, sizeof path);
++  FILE *f = fopen(path, "r");
++  int tops = 0, bots = 0, v;
++  citraBox top = {0, 0, 0}, bot = {0, 0, 0};
++  while (f && fgets(line, sizeof line, f)) {
++    if (sscanf(line, "layout=%d", &v) == 1 && v >= 0 && v <= CITRA_CUSTOM)
++      citraLayout = v;
++    if (sscanf(line, "top=%lf,%lf,%lf", &top.x, &top.y, &top.w) == 3)
++      tops = 1;
++    if (sscanf(line, "bottom=%lf,%lf,%lf", &bot.x, &bot.y, &bot.w) == 3)
++      bots = 1;
++  }
++  if (f)
++    fclose(f);
++  if (tops && bots && top.w > 0.02 && top.w < 8 && bot.w > 0.02 && bot.w < 8) {
++    citraTopBox = top;
++    citraBotBox = bot;
++    citraBoxInit = true;
++  }
++}
++/* The two screens stacked, as large as the area lets them be. */
++static void citra_boxes_default(void) {
++  const double aw = citraArea.w > 0 ? citraArea.w : 1, ah = citraArea.h > 0 ? citraArea.h : 1;
++  const double sx = aw / 400.0, sy = ah / 480.0, s = sx < sy ? sx : sy;
++  const double y0 = (ah - 480.0 * s) / 2;
++  citraTopBox.w = 400.0 * s / aw;
++  citraTopBox.x = (1 - citraTopBox.w) / 2;
++  citraTopBox.y = y0 / ah;
++  citraBotBox.w = 320.0 * s / aw;
++  citraBotBox.x = (1 - citraBotBox.w) / 2;
++  citraBotBox.y = (y0 + 240.0 * s) / ah;
++  citraBoxInit = true;
++}
++static SDL_Rect citra_box_rect(const citraBox *b, int shapeW) { // shapeW: the screen's own width (400 top, 320 bottom), 240 high
++  SDL_Rect r;
++  r.w = (int)(b->w * citraArea.w + 0.5);
++  if (r.w < 1)
++    r.w = 1;
++  r.h = r.w * 240 / shapeW;
++  r.x = citraArea.x + (int)(b->x * citraArea.w + 0.5);
++  r.y = citraArea.y + (int)(b->y * citraArea.h + 0.5);
++  return r;
++}
++/* Keep a screen usable: not tiny, not huge, and never fully off the window. */
++static void citra_box_set(citraBox *b, SDL_Rect r, int shapeW) {
++  if (r.w < 64)
++    r.w = 64;
++  if (r.w > citraArea.w * 4)
++    r.w = citraArea.w * 4;
++  r.h = r.w * 240 / shapeW;
++  if (r.x < citraArea.x - r.w + 48)
++    r.x = citraArea.x - r.w + 48;
++  if (r.x > citraArea.x + citraArea.w - 48)
++    r.x = citraArea.x + citraArea.w - 48;
++  if (r.y < citraArea.y - r.h + 48)
++    r.y = citraArea.y - r.h + 48;
++  if (r.y > citraArea.y + citraArea.h - 48)
++    r.y = citraArea.y + citraArea.h - 48;
++  b->x = (double)(r.x - citraArea.x) / citraArea.w;
++  b->y = (double)(r.y - citraArea.y) / citraArea.h;
++  b->w = (double)r.w / citraArea.w;
++}
++static bool in_rect(const SDL_Rect *r, int x, int y) { return x >= r->x && y >= r->y && x < r->x + r->w && y < r->y + r->h; }
++/* Edit mode: the mouse moves a screen (drag it), resizes it (drag its bottom-right corner, or the wheel over it). */
++static bool citra_edit_mouse(const SDL_Event *e) {
++  if (!coreIsCitra || !citraEdit || !citraLive)
++    return false;
++  SDL_Rect *rects[2] = {&citraBotRect, &citraTopRect}; // the bottom screen is on top where they overlap
++  citraBox *boxes[2] = {&citraBotBox, &citraTopBox};
++  const int shapes[2] = {320, 400};
++  if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT) {
++    const int x = e->button.x, y = e->button.y;
++    mouseWindowX = x, mouseWindowY = y;
++    citraDrag = 0;
++    for (int i = 0; i < 2 && !citraDrag; i++) {
++      const SDL_Rect corner = {rects[i]->x + rects[i]->w - 28, rects[i]->y + rects[i]->h - 28, 28, 28};
++      if (in_rect(&corner, x, y))
++        citraDrag = (i == 0 ? 2 : 1) + 2; // 4 = the bottom screen's size, 3 = the top's
++      else if (in_rect(rects[i], x, y))
++        citraDrag = i == 0 ? 2 : 1;
++      if (citraDrag) {
++        citraGrabX = x, citraGrabY = y;
++        citraGrabRect = *rects[i];
++      }
++    }
++    return true;
++  }
++  if (e->type == SDL_MOUSEBUTTONUP) {
++    citraDrag = 0;
++    return true;
++  }
++  if (e->type == SDL_MOUSEMOTION) {
++    mouseWindowX = e->motion.x, mouseWindowY = e->motion.y;
++    if (citraDrag) {
++      const int which = (citraDrag - 1) % 2; // 0 top, 1 bottom
++      const int i = which ? 0 : 1;           // index into rects / boxes
++      SDL_Rect r = citraGrabRect;
++      if (citraDrag <= 2) {
++        r.x += e->motion.x - citraGrabX;
++        r.y += e->motion.y - citraGrabY;
++      } else
++        r.w += e->motion.x - citraGrabX;
++      citra_box_set(boxes[i], r, shapes[i]);
++    }
++    return true;
++  }
++  if (e->type == SDL_MOUSEWHEEL) {
++    int mx = 0, my = 0;
++    SDL_GetMouseState(&mx, &my);
++    const int steps = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
++    for (int i = 0; i < 2; i++)
++      if (in_rect(rects[i], mx, my)) {
++        SDL_Rect r = *rects[i];
++        const int w = (int)(r.w * (1.0 + 0.06 * steps));
++        r.x -= (w - r.w) / 2;
++        r.y -= (w * 240 / shapes[i] - r.h) / 2;
++        r.w = w;
++        citra_box_set(boxes[i], r, shapes[i]);
++        break;
++      }
++    return true;
++  }
++  return e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP; // other buttons: nothing to the game while editing
++}
++/* Your layout's touch: a click on the drawn bottom screen is the same spot on the core's own bottom screen (which sits at
++ * 40..360 of the frame's 400 across and 240..480 of its 480 down). Off that screen nothing is pressed. */
++static bool citra_map_pointer(int x, int y, int *px, int *py) {
++  if (!coreIsCitra || !citraLive || citraEdit || citraBotRect.w <= 0 || citraBotRect.h <= 0)
++    return false;
++  double u = (double)(x - citraBotRect.x) / citraBotRect.w, v = (double)(y - citraBotRect.y) / citraBotRect.h;
++  const bool inside = u >= 0 && u <= 1 && v >= 0 && v <= 1;
++  if (!inside && !pointerHeld) { // the frame's top-left corner is on no touch screen: the core ignores it
++    *px = *py = -0x7FFF;
++    return true;
++  }
++  u = u < 0 ? 0 : u > 1 ? 1 : u; // a drag that leaves the screen stays at its edge
++  v = v < 0 ? 0 : v > 1 ? 1 : v;
++  *px = (int)((40.0 + u * 320.0) / 400.0 * 0xFFFE) - 0x7FFF;
++  *py = (int)((240.0 + v * 240.0) / 480.0 * 0xFFFE) - 0x7FFF;
++  return true;
++}
++static bool citra_layout_key(const SDL_KeyboardEvent *k) {
++  const SDL_Keycode sym = k->keysym.sym;
++  if (!coreIsCitra || (sym != SDLK_F5 && sym != SDLK_F6 && sym != SDLK_F7 && sym != SDLK_F8))
++    return false;
++  for (int i = 0; i < KB_COUNT; i++) // a key the KEYBOARD page gave to a game button stays that
++    if (kbKeys[i] == (int)sym)
++      return false;
++  if (k->type == SDL_KEYDOWN && !k->repeat) {
++    if (sym == SDLK_F5) {
++      citraLayout = (citraLayout + 1) % 5;
++      citraEdit = false;
++      citraDrag = 0;
++      notice(citraLayoutNames[citraLayout]);
++      citra_layout_save();
++    } else if (sym == SDLK_F6) {
++      citraSwap = !citraSwap;
++      notice(citraSwap ? "3DS: bottom screen big" : "3DS: top screen big");
++    } else if (sym == SDLK_F7) {
++      if (citraLayout != CITRA_CUSTOM) {
++        citraLayout = CITRA_CUSTOM;
++        citraSwap = false;
++      }
++      citraEdit = !citraEdit;
++      citraDrag = 0;
++      if (citraEdit)
++        notice("Drag a screen to move it; its corner or the wheel resizes it. F7 saves");
++      else {
++        notice("3DS layout saved");
++        citra_layout_save();
++      }
++    } else if (citraLayout == CITRA_CUSTOM) { // F8
++      citraBoxInit = false;
++      notice("3DS layout reset");
++    }
++    optionsChanged = true; // the core reads the new layout on its next frame
++  }
++  return true;
++}
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2552,7 +2553,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +2791,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -155,30 +421,45 @@ index 65cd9db..d74c981 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +2564,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +2802,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
 -  if (!gl_fbo_make(640, 528)) {
-+  if (!gl_fbo_make(coreIsCitra ? 2400 : 640, coreIsCitra ? 1440 : 528)) { // 3DS: room for 6x its screens
++  if (!gl_fbo_make(coreIsCitra ? 400 * PD_3DS_SCALE : 640, coreIsCitra ? 480 * PD_3DS_SCALE : 528)) { // 3DS: both screens, top over bottom
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2707,6 +2708,13 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +2946,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
-+    // 3DS (Azahar): one screen at a time (the top one), drawn with OpenGL. Its saves go to the saves folder (its default).
-+    if (coreIsCitra && !strcmp(v->key, "citra_layout_option"))
-+      v->value = "Single Screen Only";
-+    if (coreIsCitra && !strcmp(v->key, "citra_swap_screen"))
-+      v->value = "Top Screen";
-+    if (coreIsCitra && !strcmp(v->key, "citra_graphics_api"))
-+      v->value = "OpenGL";
++    // 3DS (Azahar): both screens (top over bottom, the bottom one is the touch screen), OpenGL, and every quality option at its best
++    // that this host can show: the resolution above, hardware + JIT shaders, accurate shader maths, the shader cache, New 3DS mode.
++    if (coreIsCitra) {
++      static const struct {
++        const char *key, *value;
++      } citraSet[] = {{"citra_graphics_api", "OpenGL"},
++                      {"citra_resolution_factor", PD_3DS_SCALE_STR},
++                      {"citra_use_hw_shader", "enabled"},
++                      {"citra_use_shader_jit", "enabled"},
++                      {"citra_shaders_accurate_mul", "enabled"},
++                      {"citra_use_disk_shader_cache", "enabled"},
++                      {"citra_use_cpu_jit", "enabled"},
++                      {"citra_is_new_3ds", "New 3DS"},
++                      {"citra_enable_touch_touchscreen", "enabled"}};
++      for (size_t i = 0; i < sizeof citraSet / sizeof citraSet[0]; i++)
++        if (!strcmp(v->key, citraSet[i].key))
++          v->value = citraSet[i].value;
++      if (!strcmp(v->key, "citra_layout_option"))
++        v->value = citraLayouts[citraLayout];
++      if (!strcmp(v->key, "citra_swap_screen"))
++        v->value = citraSwap && citraLayout != CITRA_CUSTOM ? "Bottom" : "Top";
++    }
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +2772,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3025,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -187,7 +468,68 @@ index 65cd9db..d74c981 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -4375,6 +4383,14 @@ static const char *core_for(const char *path) {
+@@ -2784,6 +3045,8 @@ static bool environment(unsigned cmd, void *data) {
+     // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
+     // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
+     av.geometry = *(const struct retro_game_geometry *)data;
++    if (coreIsCitra && av.geometry.aspect_ratio > 0.1f)
++      coreAspect = av.geometry.aspect_ratio; // a new 3DS layout is a new shape
+     if (renderer)
+       frame_texture();
+     hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
+@@ -3437,6 +3700,42 @@ static bool bar_visible(void) {
+   }
+   return !bar_fullscreen() || SDL_GetTicks() < until;
+ }
++/* YOUR layout: the two screens cut out of the core's stacked frame and drawn where the player put them. False when it
++ * isn't in use (then the frame is drawn whole, as usual). */
++static bool citra_custom_draw(int ow, int oh, int barH) {
++  citraLive = false;
++  if (!coreIsCitra || citraLayout != CITRA_CUSTOM || !hwOn || !frameTexture)
++    return false;
++  const int n = frameW / 400; // the frame is 400n x 480n while the core runs its stacked layout at n times native
++  if (n < 1 || frameW != 400 * n || frameH != 480 * n)
++    return false; // the core hasn't switched to the stacked frame yet
++  citraArea.x = 0, citraArea.y = barH, citraArea.w = ow, citraArea.h = oh - barH;
++  if (citraArea.w < 1 || citraArea.h < 1)
++    return false;
++  if (!citraBoxInit)
++    citra_boxes_default();
++  citraTopRect = citra_box_rect(&citraTopBox, 400);
++  citraBotRect = citra_box_rect(&citraBotBox, 320);
++  const SDL_Rect srcTop = {0, 0, 400 * n, 240 * n}, srcBot = {40 * n, 240 * n, 320 * n, 240 * n};
++  const SDL_FRect dstTop = {(float)citraTopRect.x, (float)citraTopRect.y, (float)citraTopRect.w, (float)citraTopRect.h};
++  const SDL_FRect dstBot = {(float)citraBotRect.x, (float)citraBotRect.y, (float)citraBotRect.w, (float)citraBotRect.h};
++  SDL_RenderCopyF(renderer, frameTexture, &srcTop, &dstTop);
++  SDL_RenderCopyF(renderer, frameTexture, &srcBot, &dstBot);
++  if (citraEdit) { // outlines and a handle on each screen's bottom-right corner
++    SDL_SetRenderDrawColor(renderer, 255, 140, 0, 255);
++    const SDL_Rect *rs[2] = {&citraTopRect, &citraBotRect};
++    for (int i = 0; i < 2; i++) {
++      for (int k = 0; k < 3; k++) {
++        const SDL_Rect o = {rs[i]->x + k, rs[i]->y + k, rs[i]->w - 2 * k, rs[i]->h - 2 * k};
++        SDL_RenderDrawRect(renderer, &o);
++      }
++      const SDL_Rect h = {rs[i]->x + rs[i]->w - 20, rs[i]->y + rs[i]->h - 20, 20, 20};
++      SDL_RenderFillRect(renderer, &h);
++    }
++  }
++  citraLive = true;
++  return true;
++}
+ static void present_game(const struct pd_menu *menu) {
+   int ow = W, oh = H;
+   SDL_GetRendererOutputSize(renderer, &ow, &oh);
+@@ -3490,7 +3789,7 @@ static void present_game(const struct pd_menu *menu) {
+       }
+     }
+   }
+-  if (!filteredFrame && frameTexture && frameW > 0) {
++  if (!filteredFrame && frameTexture && frameW > 0 && !citra_custom_draw(ow, oh, barH)) {
+     SDL_Rect src = {0, 0, frameW, frameH};
+     SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
+     SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
+@@ -4375,6 +4674,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -202,29 +544,31 @@ index 65cd9db..d74c981 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4720,6 +4736,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5027,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
 +  coreIsCitra = strstr(coreName, "azahar_libretro") != NULL || strstr(coreName, "citra_libretro") != NULL;
++  if (coreIsCitra)
++    citra_layout_load();
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4905,7 +4922,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5215,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
 -    coreIsDolphin = false;
-+    coreIsDolphin = coreIsCitra = false;
++    coreIsDolphin = coreIsCitra = false, citraEdit = citraLive = false, citraDrag = 0;
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -6053,7 +6070,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6053,7 +6363,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    // pair file's saves itself as it closes): resume_matches_save.
    if (resumeSaved)
      resume_stamp_write(resumeState, sav, pairFile ? path : NULL);
 -  coreIsDolphin = false;
-+  coreIsDolphin = coreIsCitra = false;
++  coreIsDolphin = coreIsCitra = false, citraEdit = citraLive = false, citraDrag = 0;
    coreIsDs = false;
    free(rom);
    if (audio)
