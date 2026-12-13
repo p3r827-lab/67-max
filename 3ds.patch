@@ -31,7 +31,7 @@ index f6f25b0..bd7d1ea 100644
  // The top screen: the name, then up to three lines of help.
  void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, const char* line3);
 diff --git a/linux/library.c b/linux/library.c
-index 2319723..b5ef9c4 100644
+index 2319723..99dff95 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -174,8 +174,21 @@ index 2319723..b5ef9c4 100644
        int lv[2] = {v, V_HACKS};
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
+@@ -4907,8 +4929,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+     *slash = 0;
+   static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC"}; // by enum console
+   const char *labels[6] = {"FILE", "FOLDER", "SIZE", "CONSOLE", "SHA-1", "SAVE"};
+-  const char *values[6] = {g->file, folder, size, CONSOLES[g->console], g->sha1Known ? g->sha1 : "...",
+-                           infoSave[0] ? infoSave : pd_tr("none yet")};
++  const bool is3ds = is_3ds_file(g);
++  const char *values[6] = {g->file, folder, size, is3ds ? "3DS" : CONSOLES[g->console],
++                           g->sha1Known ? g->sha1 : g->console == C_DS ? "-" : "...",
++                           infoSave[0] ? infoSave : is3ds ? pd_tr("kept by the 3DS core") : pd_tr("none yet")};
+   int w = c->w - 80 > 520 ? 520 : c->w - 80, rowH = 22, h = 27 + 8 + 6 * rowH + 8;
+   int x = (c->w - w) / 2, y = (c->h - h) / 2;
+   int hf = pd_header_box(c, x, y, w, 26);
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..2e1e2a6 100644
+index 65cd9db..8da850b 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
@@ -221,7 +234,76 @@ index 65cd9db..2e1e2a6 100644
    // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
    if (k->keysym.sym == SDLK_F3) {
      for (int i = 0; i < KB_COUNT; i++)
-@@ -2257,6 +2270,248 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2033,6 +2046,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
+   return gc_cards_backup_in(gc, into, 0);
+ }
+ 
++/* The 3DS (Azahar) saves before a game opens, the way the GameCube cards are backed up: the core keeps them under the saves
++ * folder's Azahar/sdmc/Nintendo 3DS (each game's data, the extra data) and Azahar/nand/data, and every file there gets
++ * save_backup_as's copy into the same place under DIR/3DS, the newest 10 distinct, compared byte for byte. The installed
++ * games' own folders ("content") and the shader and cache folders are left out. Unlike a battery save, a file that can't
++ * be backed up doesn't keep the game closed: the caller goes on. */
++static bool citra_saves_backup_in(const char *from, const char *into, int depth) {
++  DIR *d = opendir(from);
++  if (!d)
++    return true;
++  bool ok = true;
++  for (struct dirent *e; (e = readdir(d));) {
++    if (e->d_name[0] == '.' || !strcmp(e->d_name, "content") || !strcmp(e->d_name, "shaders") ||
++        !strcmp(e->d_name, "cache") || !strcmp(e->d_name, "temp"))
++      continue;
++    char src[PATH_MAX * 2], dest[PATH_MAX * 2];
++    if (snprintf(src, sizeof src, "%s/%s", from, e->d_name) >= (int)sizeof src ||
++        snprintf(dest, sizeof dest, "%s/%s", into, e->d_name) >= (int)sizeof dest) {
++      ok = false;
++      continue;
++    }
++    DIR *sub = opendir(src);
++    if (sub) {
++      closedir(sub);
++      if (depth >= 14)
++        continue; // deeper than a 3DS save lies
++      if (exists(dest) || pd_mkdir(dest) == 0)
++        ok = citra_saves_backup_in(src, dest, depth + 1) && ok;
++      else
++        ok = false;
++    } else {
++      struct stat st;
++      if (stat(src, &st) == 0 && st.st_size > (64 << 20))
++        continue; // too big for a backup copy (save_backup_as reads up to 64 MB)
++      ok = save_backup_as(src, NULL, into, true) && ok;
++    }
++  }
++  closedir(d);
++  return ok;
++}
++static bool citra_saves_backup(const char *saves, const char *backups) {
++  static const char *const parts[][2] = {{"sdmc/Nintendo 3DS", "sdmc"}, {"nand/data", "nand"}};
++  bool ok = true;
++  for (int i = 0; i < 2; i++) {
++    char from[PATH_MAX * 2], into[PATH_MAX * 2], base[PATH_MAX * 2];
++    if (snprintf(from, sizeof from, "%s/Azahar/%s", saves, parts[i][0]) >= (int)sizeof from ||
++        snprintf(base, sizeof base, "%s/3DS", backups) >= (int)sizeof base ||
++        snprintf(into, sizeof into, "%s/%s", base, parts[i][1]) >= (int)sizeof into)
++      return false;
++    DIR *d = opendir(from);
++    if (!d)
++      continue; // nothing saved there yet
++    closedir(d);
++    if ((!exists(backups) && pd_mkdir(backups) != 0) || (!exists(base) && pd_mkdir(base) != 0) ||
++        (!exists(into) && pd_mkdir(into) != 0)) {
++      ok = false;
++      continue;
++    }
++    ok = citra_saves_backup_in(from, into, 0) && ok;
++  }
++  return ok;
++}
++
+ /* ---- the core ---- */
+ static struct {
+   void *dl;
+@@ -2257,6 +2332,248 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
@@ -470,7 +552,7 @@ index 65cd9db..2e1e2a6 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2448,7 +2703,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+@@ -2448,7 +2765,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
         PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
         PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
         PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
@@ -484,7 +566,7 @@ index 65cd9db..2e1e2a6 100644
  static SDL_Window *glWindow;
  static SDL_GLContext glContext;
  static struct retro_hw_render_callback hwRender;
-@@ -2469,6 +2729,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+@@ -2469,6 +2791,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
  static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
  static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
  static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
@@ -502,7 +584,7 @@ index 65cd9db..2e1e2a6 100644
  
  #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
  static bool gl_load(void) {
-@@ -2485,6 +2756,17 @@ static bool gl_load(void) {
+@@ -2485,6 +2818,17 @@ static bool gl_load(void) {
    LOADGL(pgReadPixels, "glReadPixels");
    LOADGL(pgPixelStorei, "glPixelStorei");
    LOADGL(pgReadBuffer, "glReadBuffer");
@@ -520,7 +602,7 @@ index 65cd9db..2e1e2a6 100644
    return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
           pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
           pgPixelStorei && pgReadBuffer;
-@@ -2552,7 +2834,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +2896,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -529,7 +611,7 @@ index 65cd9db..2e1e2a6 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +2845,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +2907,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -538,7 +620,7 @@ index 65cd9db..2e1e2a6 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2576,13 +2858,146 @@ static bool hw_render_request(void *data) {
+@@ -2576,13 +2920,146 @@ static bool hw_render_request(void *data) {
    // would run its graphics startup before Dolphin has picked a backend.
    return true;
  }
@@ -686,7 +768,7 @@ index 65cd9db..2e1e2a6 100644
    const size_t need = (size_t)w * (size_t)h * 4;
    if (need > glPixelsSize) {
      unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
-@@ -2606,6 +3021,23 @@ static void hw_frame(int w, int h) {
+@@ -2606,6 +3083,23 @@ static void hw_frame(int w, int h) {
    SDL_Rect r = {0, 0, w, h};
    SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
  }
@@ -710,7 +792,7 @@ index 65cd9db..2e1e2a6 100644
  static void hw_resize(int w, int h) {
    if (!hwOn || !glContext || w <= 0 || h <= 0)
      return;
-@@ -2623,12 +3055,16 @@ static void hw_close(void) {
+@@ -2623,12 +3117,16 @@ static void hw_close(void) {
      pgDeleteTextures(1, &glTex);
    if (glFbo)
      pgDeleteFramebuffers(1, &glFbo);
@@ -727,7 +809,7 @@ index 65cd9db..2e1e2a6 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2707,6 +3143,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +3205,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -756,7 +838,7 @@ index 65cd9db..2e1e2a6 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3222,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3284,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -765,7 +847,7 @@ index 65cd9db..2e1e2a6 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3242,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3304,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -774,7 +856,7 @@ index 65cd9db..2e1e2a6 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3527,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3589,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -784,7 +866,7 @@ index 65cd9db..2e1e2a6 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +3898,42 @@ static bool bar_visible(void) {
+@@ -3437,6 +3960,42 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -827,7 +909,7 @@ index 65cd9db..2e1e2a6 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +3987,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4049,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -836,7 +918,7 @@ index 65cd9db..2e1e2a6 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +4872,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +4934,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -851,7 +933,7 @@ index 65cd9db..2e1e2a6 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4720,6 +5225,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5287,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -861,7 +943,16 @@ index 65cd9db..2e1e2a6 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4905,7 +5413,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5415,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     notice("Memory card backup failed; game not opened");
+     return;
+   }
++  if (coreIsCitra && !citra_saves_backup(savesDir, backups))
++    fprintf(stderr, "3DS save backup: some files could not be copied; opening the game anyway\n");
+ #ifdef POCKET_CLOUD
+   // A newer save from another device comes down first (backed up before), or the player picks between two.
+   cloudOverList = fromList;
+@@ -4905,7 +5477,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -870,7 +961,7 @@ index 65cd9db..2e1e2a6 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5070,6 +5578,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5642,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -882,7 +973,7 @@ index 65cd9db..2e1e2a6 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5283,12 +5796,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +5860,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -901,7 +992,7 @@ index 65cd9db..2e1e2a6 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5898,7 +6416,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6480,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -911,7 +1002,7 @@ index 65cd9db..2e1e2a6 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -6043,17 +6563,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6627,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -8776,5 +8867,3 @@ index 0000000..9e65b83
 +WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 +------------------------------------------------------------------------------
 +*/
-
-
