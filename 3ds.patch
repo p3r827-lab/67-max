@@ -30,44 +30,6 @@ index f6f25b0..bd7d1ea 100644
  
  // The top screen: the name, then up to three lines of help.
  void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, const char* line3);
-diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
-index 112dfe6..87d4fa2 100644
---- a/3ds/core/pd_ui_settings.c
-+++ b/3ds/core/pd_ui_settings.c
-@@ -365,15 +365,10 @@ static void compact_rows(struct pd_ui* ui, struct pd_canvas* c, int ix, int* yp,
-     // The app's LOOK group (DARK MODE, THEME, FONT TYPE) where the host has FONT TYPE (the desktop cores); else DARK MODE
-     // stays in SCREEN.
-     const bool lookGroup = host && host->hasFontType && host->hasCoreRows;
--    if (host && host->hasCoreRows && !lookGroup) setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
-+    // PokeJohn: no DARK MODE / THEME rows (its grey and orange look ignores both).
-     if (host && host->hasPerf) setting(ui, c, ix, yp, iw, SETTING_PERF, "FPS / CPU", st->showPerf ? "ON" : "OFF");
-     if (lookGroup) {
-         pendingGroup = "LOOK";
--        setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
--        const char* themeName = pd_themes[0].label;
--        for (int i = 0; i < pd_theme_count; i++)
--            if (pd_themes[i].id == st->theme) themeName = pd_themes[i].label;
--        setting(ui, c, ix, yp, iw, SETTING_THEME, "THEME", themeName);
-         font_type_row(ui, c, ix, yp, iw, st);
-     } else if (host && host->hasFontType)
-         font_type_row(ui, c, ix, yp, iw, st);
-@@ -703,8 +698,6 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
-         }
-         if (full) {
-             group(c, ix, &y, "LOOK");
--            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
--            setting(ui, c, ix, &y, iw, SETTING_THEME, "THEME", pd_theme_current(st)->label);
-             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
-             // The host's own SCREEN rows (LCD FILTER, FULLSCREEN). Its FF / SPEED ones are the core's FF SPEED and REWIND
-             // above when the host takes PD_ENV_SET_PLAYBACK (which a full page means), so only these two groups get them.
-@@ -760,7 +753,6 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
-         // and by THEME.
-         if (!full && host && host->hasCoreRows) {
-             if (host->fieldSupported) setting(ui, c, ix, &y, iw, SETTING_AUTO_RUN, "AUTO-RUN", st->autoRun ? "ON" : "OFF");
--            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
-             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
-         }
-         snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
 diff --git a/linux/library.c b/linux/library.c
 index 2319723..5f3fc8e 100644
 --- a/linux/library.c
@@ -8965,3 +8927,4 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
+     
