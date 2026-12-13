@@ -31,7 +31,7 @@ index f6f25b0..bd7d1ea 100644
  // The top screen: the name, then up to three lines of help.
  void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, const char* line3);
 diff --git a/linux/library.c b/linux/library.c
-index 2319723..99dff95 100644
+index 2319723..5f3fc8e 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -96,7 +96,18 @@ index 2319723..99dff95 100644
                   : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                     !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
                   : !strcasecmp(ext, ".gbc") ? C_GBC
-@@ -4163,9 +4174,10 @@ static const struct look LOOKS[V_COUNT] = {
+@@ -3205,7 +3216,9 @@ static void step_view(int dir) {
+ 
+ /* SETTINGS' rows: the library's three, then the host's, BUTTON COLORS (after the host's A/B BUTTONS), then VERSION and
+  * LICENSES. */
+-enum { SET_DARK, SET_THEME, SET_ASPECT, SET_OWN };
++/* PokeJohn: DARK MODE and THEME are not rows any more (the grey and orange look ignores both): their numbers are negative, so
++ * no row ever is one and the code for them below is never reached. */
++enum { SET_ASPECT, SET_OWN, SET_DARK = -1, SET_THEME = -2 };
+ static int host_rows(void) { return host ? host->settings : 0; }
+ // + BUTTON COLORS, HIDDEN GAMES, SEND A BUG REPORT (where this build can send one), VERSION, LICENSES
+ static int bug_row(void) { return pd_bug_available() ? SET_OWN + host_rows() + 2 : -1; }
+@@ -4163,9 +4176,10 @@ static const struct look LOOKS[V_COUNT] = {
      {0x2F7FD8, 0x2670C4, 0xFFFFFF, 0x0C315E}, {0x8A8A94, 0x7A7A84, 0xFFFFFF, 0x3A3A42},
      {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
      {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
@@ -108,7 +119,7 @@ index 2319723..99dff95 100644
  static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
  #ifdef PD_RETROACHIEVEMENTS
                                                  , "RETRO"
-@@ -4416,6 +4428,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4416,6 +4430,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
   * diagonal stripes in the kind's colours, on one grid of whole pixels. */
  static const char *glyph(char ch) {
    switch (ch) {
@@ -116,7 +127,7 @@ index 2319723..99dff95 100644
    case 'A': return "010101111101101";
    case 'B': return "110101110101110";
    case 'C': return "011100100100011";
-@@ -4434,13 +4447,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
+@@ -4434,13 +4449,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
            : g->console == C_GBC ? V_GBC
            : g->console == C_GBA ? V_GBA
            : g->console == C_GC ? V_GC
@@ -132,7 +143,7 @@ index 2319723..99dff95 100644
    const struct look *k = &LOOKS[v];
    enum { GRID = 18 };
    int cell = s / GRID > 0 ? s / GRID : 1, left = x + (s - cell * GRID) / 2, top = y + (s - cell * GRID) / 2;
-@@ -4539,6 +4552,15 @@ static void played_text(unsigned long long played, char *out, int len) {
+@@ -4539,6 +4554,15 @@ static void played_text(unsigned long long played, char *out, int len) {
    snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
  }
  
@@ -148,7 +159,7 @@ index 2319723..99dff95 100644
  static void draw_games(struct pd_canvas *c) {
    if (!shownCount) {
      int f = pd_list_box(c, contentX, contentY, contentW, 44);
-@@ -4600,11 +4622,11 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4600,11 +4624,11 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -163,7 +174,7 @@ index 2319723..99dff95 100644
        pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
        hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
-@@ -4629,8 +4651,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4629,8 +4653,8 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -174,7 +185,7 @@ index 2319723..99dff95 100644
        int lv[2] = {v, V_HACKS};
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
-@@ -4907,8 +4929,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+@@ -4907,8 +4931,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
      *slash = 0;
    static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC"}; // by enum console
    const char *labels[6] = {"FILE", "FOLDER", "SIZE", "CONSOLE", "SHA-1", "SAVE"};
@@ -188,7 +199,7 @@ index 2319723..99dff95 100644
    int x = (c->w - w) / 2, y = (c->h - h) / 2;
    int hf = pd_header_box(c, x, y, w, 26);
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..8da850b 100644
+index 65cd9db..9030c09 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
@@ -809,7 +820,18 @@ index 65cd9db..8da850b 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2707,6 +3205,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2685,6 +3183,10 @@ static bool environment(unsigned cmd, void *data) {
+       v->value = panelValue;
+     if (!strcmp(v->key, "pokedaisy_window"))
+       v->value = windowValue;
++    // The DS core takes the game status bar's strip off its picture's area only where this host draws that bar: in
++    // fullscreen. In a window the top bar owns the strip and the status bar is not drawn, so the picture keeps the whole area.
++    if (!strcmp(v->key, "pokedaisy_status_strip"))
++      v->value = window_is_fullscreen() ? "enabled" : "disabled";
+     // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
+     if (!strcmp(v->key, "pokedaisy_aspect"))
+       v->value = "auto";
+@@ -2707,6 +3209,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -838,7 +860,7 @@ index 65cd9db..8da850b 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3284,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3288,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -847,7 +869,7 @@ index 65cd9db..8da850b 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3304,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3308,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -856,7 +878,7 @@ index 65cd9db..8da850b 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3589,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3593,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -866,7 +888,7 @@ index 65cd9db..8da850b 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +3960,42 @@ static bool bar_visible(void) {
+@@ -3437,6 +3964,42 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -909,7 +931,7 @@ index 65cd9db..8da850b 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +4049,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4053,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -918,7 +940,7 @@ index 65cd9db..8da850b 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +4934,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +4938,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -933,7 +955,29 @@ index 65cd9db..8da850b 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4720,6 +5287,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4603,9 +5174,19 @@ static void cover_grab(void) {
+     return;
+   uint32_t *full = malloc((size_t)from.w * from.h * 4);
+   if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
++    // The list shows this square as a 3:2 picture: the game's whole screen is fitted into that shape (its own proportions,
++    // black bars where it is narrower or wider than 3:2), so a Game Boy or DS picture is not stretched.
++    const double aspect = (double)from.w / (double)from.h;
++    const double fw = aspect <= 1.5 ? aspect / 1.5 : 1.0, fh = aspect <= 1.5 ? 1.0 : 1.5 / aspect;
+     for (int y = 0; y < COVER_S; y++)
+-      for (int x = 0; x < COVER_S; x++)
+-        coverSnap[y * COVER_S + x] = full[(y * from.h / COVER_S) * from.w + x * from.w / COVER_S] & 0xFFFFFF;
++      for (int x = 0; x < COVER_S; x++) {
++        const double u = ((x + 0.5) / COVER_S - 0.5) / fw + 0.5, v = ((y + 0.5) / COVER_S - 0.5) / fh + 0.5;
++        if (u < 0 || u >= 1 || v < 0 || v >= 1) {
++          coverSnap[y * COVER_S + x] = 0;
++          continue;
++        }
++        coverSnap[y * COVER_S + x] = full[(int)(v * from.h) * from.w + (int)(u * from.w)] & 0xFFFFFF;
++      }
+     coverHave = true;
+   }
+   free(full);
+@@ -4720,6 +5301,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -943,7 +987,7 @@ index 65cd9db..8da850b 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4845,6 +5415,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5429,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      notice("Memory card backup failed; game not opened");
      return;
    }
@@ -952,7 +996,7 @@ index 65cd9db..8da850b 100644
  #ifdef POCKET_CLOUD
    // A newer save from another device comes down first (backed up before), or the player picks between two.
    cloudOverList = fromList;
-@@ -4905,7 +5477,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5491,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -961,7 +1005,7 @@ index 65cd9db..8da850b 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5070,6 +5642,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5656,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -973,7 +1017,7 @@ index 65cd9db..8da850b 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5283,12 +5860,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +5874,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -992,7 +1036,7 @@ index 65cd9db..8da850b 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5898,7 +6480,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6494,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -1002,7 +1046,7 @@ index 65cd9db..8da850b 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -6043,17 +6627,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6641,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -8867,3 +8911,19 @@ index 0000000..9e65b83
 +WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 +------------------------------------------------------------------------------
 +*/
+diff --git a/windows/ds-core/pd_ds_core.cpp b/windows/ds-core/pd_ds_core.cpp
+index 0e1566c..186c183 100644
+--- a/windows/ds-core/pd_ds_core.cpp
++++ b/windows/ds-core/pd_ds_core.cpp
+@@ -158,7 +158,10 @@ void frame_area(int& w, int& h)
+     w = panelW > 0 ? panelW : 1280;
+     h = panelH > 0 ? panelH : 720;
+     pd_status_bar bar {};
+-    if (overlay_status(&bar) && bar.enabled && bar.active) {
++    std::string drawn;
++    // The host says whether it draws the status bar's strip (fullscreen); in a window its top bar owns that strip instead.
++    const bool stripShown = !option("pokedaisy_status_strip", drawn) || drawn != "disabled";
++    if (stripShown && overlay_status(&bar) && bar.enabled && bar.active) {
+         const int strip = pd_status_bar_height(h);
+         if (strip > 0 && strip < h / 2) h -= strip;
+     }
