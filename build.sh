@@ -40,9 +40,319 @@ if [ -f "$here/3ds.patch" ]; then
     git apply --ignore-whitespace "$here/3ds.patch" || { echo "3ds.patch did not apply. Send me the error above."; exit 1; }
   fi
   grep -q "coreIsCitra" linux/main.c && grep -q "V_3DS" linux/library.c || { echo "The 3DS patch is not in the source. Send me this line."; exit 1; }
+  # 3DS looks, edited in by text (no extra file): (1) the library's picture of a 3DS game is the last frame of its top screen, taken
+  # from the frame the host already holds in memory (no top bar, menu or background in it; a black loading frame is not kept);
+  # (2) the empty space around a 3DS game's picture is filled with a dimmed, enlarged copy of the game's own top screen.
+  # Every place is checked first and nothing is written unless all are found, so a miss only prints a warning.
+  python - <<'PYEOF' || echo "WARNING: the 3DS last-frame cover / background step did not apply. The build goes on without it. Send me the message above."
+import sys
+P = "linux/main.c"
+with open(P, encoding="utf-8", newline="") as f:
+    raw = f.read()
+crlf = "\r\n" in raw
+t = raw.replace("\r\n", "\n")
+if "cover_grab_3ds" in t:
+    print("3DS last-frame cover and background: already in.")
+    sys.exit(0)
+
+def once(text, old, new, what):
+    n = text.count(old)
+    if n != 1:
+        sys.exit("3DS looks: cannot find the place for '%s' (found %d times)." % (what, n))
+    return text.replace(old, new)
+
+GRAB = r"""/* A 3DS game's cover: the top screen of the last frame the core drew, read from the frame this host already holds in memory
+ * (glFlipped), so no top bar, menu or background is in it. The stacked frame (top over bottom, 400n x 480n) is cut to its top
+ * screen, any other layout's frame is taken whole. Area-averaged into the square the list draws 3:2. A black frame (a loading
+ * moment) is not kept: the cover stays the last good one. */
+static void cover_grab_3ds(void) {
+  const int w = hwFrameW, h = hwFrameH;
+  if (!hwOn || !glFlipped || w < 64 || h < 64)
+    return;
+  const int n = w / 400;
+  const int sw = w, sh = (n >= 1 && w == 400 * n && h == 480 * n) ? 240 * n : h;
+  static uint32_t tmp[COVER_S * COVER_S];
+  unsigned long long sum = 0;
+  for (int y = 0; y < COVER_S; y++) {
+    const int y0 = y * sh / COVER_S;
+    const int y1 = (y + 1) * sh / COVER_S > y0 ? (y + 1) * sh / COVER_S : y0 + 1;
+    for (int x = 0; x < COVER_S; x++) {
+      const int x0 = x * sw / COVER_S;
+      const int x1 = (x + 1) * sw / COVER_S > x0 ? (x + 1) * sw / COVER_S : x0 + 1;
+      unsigned long r = 0, g = 0, b = 0, cnt = 0;
+      for (int sy = y0; sy < y1 && sy < h; sy++)
+        for (int sx = x0; sx < x1 && sx < w; sx++) {
+          const unsigned char *p = glFlipped + ((size_t)sy * w + sx) * 4; // R, G, B, A
+          r += p[0], g += p[1], b += p[2], cnt++;
+        }
+      if (!cnt)
+        cnt = 1;
+      const unsigned long rr = r / cnt, gg = g / cnt, bb = b / cnt;
+      tmp[y * COVER_S + x] = (uint32_t)(rr << 16 | gg << 8 | bb);
+      sum += rr + gg + bb;
+    }
+  }
+  if (sum / ((unsigned long long)COVER_S * COVER_S * 3) < 6)
+    return;
+  memcpy(coverSnap, tmp, sizeof tmp);
+  coverHave = true;
+}
+"""
+BACK = r"""/* 3DS: the empty space around the picture (the window's shape is not the game's) is filled with a dimmed, enlarged copy of the
+ * game's own top screen. Drawn first; the picture itself goes over it. */
+static void citra_backdrop(int ow, int oh, int barH) {
+  if (!coreIsCitra || !frameTexture || frameW < 64 || frameH < 64 || oh - barH < 1)
+    return;
+  const int n = frameW / 400;
+  const bool stacked = n >= 1 && frameW == 400 * n && frameH == 480 * n;
+  const SDL_Rect src = {0, 0, frameW, stacked ? 240 * n : frameH};
+  const SDL_Rect all = {0, barH, ow, oh - barH};
+  SDL_RenderCopy(renderer, frameTexture, &src, &all);
+  SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 190);
+  SDL_RenderFillRect(renderer, &all);
+  SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+}
+"""
+t = once(t, "static size_t glPixelsSize;\n",
+         "static size_t glPixelsSize;\nstatic int hwFrameW, hwFrameH; // the size of the frame glFlipped holds\n", "the frame size variables")
+t = once(t, "  SDL_Rect r = {0, 0, w, h};\n  SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);\n}",
+         "  hwFrameW = w;\n  hwFrameH = h;\n  SDL_Rect r = {0, 0, w, h};\n  SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);\n}", "hw_frame")
+t = once(t, "static void cover_grab(void) {\n",
+         GRAB + "static void cover_grab(void) {\n  if (coreIsCitra) {\n    cover_grab_3ds();\n    return;\n  }\n", "cover_grab")
+t = once(t, "static void present_game(const struct pd_menu *menu) {\n",
+         BACK + "static void present_game(const struct pd_menu *menu) {\n", "present_game")
+t = once(t, "  if (!filteredFrame && frameTexture && frameW > 0 && !citra_custom_draw(ow, oh, barH)) {\n",
+         "  if (!filteredFrame && coreIsCitra && hwOn)\n    citra_backdrop(ow, oh, barH);\n"
+         "  if (!filteredFrame && frameTexture && frameW > 0 && !citra_custom_draw(ow, oh, barH)) {\n", "the frame's draw")
+with open(P, "w", encoding="utf-8", newline="") as f:
+    f.write(t.replace("\n", "\r\n") if crlf else t)
+print("3DS last-frame cover and background: added.")
+PYEOF
 else
   echo "3ds.patch is not beside build.sh: building without 3DS."
 fi
+
+# Custom game backgrounds, edited in by text (no extra file): the game's right-click menu in the list gets SET BACKGROUND (a PNG,
+# picked with Windows' file dialog) and REMOVE BACKGROUND; the game then draws that picture behind its own picture, over the
+# window's empty space. The PNG is kept in DATA/backgrounds/<game file>.png. Nothing is written unless every place is found.
+python - <<'PYEOF2' || echo "WARNING: the custom background step did not apply. The build goes on without it. Send me the message above."
+import sys, os
+
+def load(p):
+    with open(p, encoding="utf-8", newline="") as f:
+        raw = f.read()
+    return raw.replace("\r\n", "\n"), "\r\n" in raw
+
+def save(p, t, crlf):
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        f.write(t.replace("\n", "\r\n") if crlf else t)
+
+def once(text, old, new, what):
+    n = text.count(old)
+    if n != 1:
+        sys.exit("custom background: cannot find the place for '%s' (found %d times)." % (what, n))
+    return text.replace(old, new)
+
+FILES = ["linux/cover_png.c", "linux/cover_png.h", "linux/library.h", "linux/library.c", "linux/main.c"]
+T = {}
+for p in FILES:
+    T[p] = load(p)
+if "bg_draw(" in T["linux/main.c"][0]:
+    print("custom background: already in.")
+    sys.exit(0)
+
+# ---- cover_png: the whole picture, as it is (the decoder is the cover art's own)
+t, c = T["linux/cover_png.h"]
+t = once(t, "bool cover_png_square(const char *path, int size, uint32_t *out, bool fit);\n",
+         "bool cover_png_square(const char *path, int size, uint32_t *out, bool fit);\n\n"
+         "/* [path]'s whole picture (0xAARRGGBB, malloc'd: free it) and its size; NULL = not a PNG this reads. */\n"
+         "uint32_t *cover_png_full(const char *path, int *w, int *h);\n", "cover_png.h")
+T["linux/cover_png.h"] = (t, c)
+t, c = T["linux/cover_png.c"]
+if "static uint32_t *decode(" not in t:
+    sys.exit("custom background: cover_png.c has no decode().")
+t = t.rstrip("\n") + "\n\nuint32_t *cover_png_full(const char *path, int *w, int *h) { return decode(path, w, h); }\n"
+T["linux/cover_png.c"] = (t, c)
+
+# ---- library.h: the host's picture dialog
+t, c = T["linux/library.h"]
+t = once(t, "  const char *(*pickSave)(const char *title);\n  const char *version;\n};",
+         "  const char *(*pickSave)(const char *title);\n  const char *version;\n"
+         "  /* A picture (PNG) for SET BACKGROUND, by native file dialog; NULL when cancelled or no dialog is available. */\n"
+         "  const char *(*pickImage)(const char *title);\n};", "struct lib_host")
+T["linux/library.h"] = (t, c)
+
+# ---- library.c: two rows in the game's menu
+LIB = r"""/* SET BACKGROUND: a PNG the player picks is kept as DATA/backgrounds/<game file>.png, and the game draws it behind its picture
+ * (the window's empty space) every time it runs. REMOVE BACKGROUND deletes it. */
+static void bg_path(const struct game *g, char *out, size_t n) {
+  const char *dot = strrchr(g->file, '.');
+  snprintf(out, n, "%s/backgrounds/%.*s.png", dataDir, (int)(dot ? dot - g->file : (long)strlen(g->file)), g->file);
+}
+static void bg_pick(const struct game *g) {
+  if (!host || !host->pickImage) {
+    say("No file dialog on this system");
+    return;
+  }
+  const char *src = host->pickImage("SET BACKGROUND (PNG)");
+  if (!src || !*src)
+    return;
+  int w = 0, h = 0;
+  uint32_t *px = cover_png_full(src, &w, &h); // only a picture the game can draw is kept
+  if (!px) {
+    say("Not a PNG this reads (8-bit, not interlaced, up to 2048 pixels)");
+    return;
+  }
+  free(px);
+  char dir[PATH_MAX + 16], dst[PATH_MAX + 32], tmp[PATH_MAX + 40];
+  snprintf(dir, sizeof dir, "%s/backgrounds", dataDir);
+  pd_mkdir(dir);
+  bg_path(g, dst, sizeof dst);
+  snprintf(tmp, sizeof tmp, "%s.new", dst);
+  FILE *in = fopen(src, "rb"), *out = fopen(tmp, "wb");
+  bool ok = in && out;
+  char buf[65536];
+  size_t got;
+  while (ok && (got = fread(buf, 1, sizeof buf, in)) > 0)
+    ok = fwrite(buf, 1, got, out) == got;
+  if (in)
+    fclose(in);
+  if (out && fclose(out) != 0)
+    ok = false;
+  if (ok) {
+    remove(dst);
+    ok = rename(tmp, dst) == 0;
+  }
+  if (!ok)
+    remove(tmp);
+  say(ok ? "Background set" : "Couldn't save the background");
+}
+static void bg_remove(const struct game *g) {
+  char dst[PATH_MAX + 32];
+  bg_path(g, dst, sizeof dst);
+  say(remove(dst) == 0 ? "Background removed" : "This game has no background");
+}
+
+"""
+t, c = T["linux/library.c"]
+t = once(t, "static int menu_rows(void) { return desktop_entries() ? 8 : 7; }",
+         "static int menu_rows(void) { return desktop_entries() ? 10 : 9; }", "menu_rows")
+t = once(t,
+         '    const char *rows[8] = {"PLAY", g->fav ? "UNFAVORITE" : "FAVORITE", "CHEATS", "IMPORT SAVE", "INFO",\n'
+         '                           "HIDE", "ADD TO DESKTOP", "CANCEL"};\n'
+         '    if (rowsN == 7)\n'
+         '      rows[6] = "CANCEL";\n',
+         '    const char *rows[10] = {"PLAY", g->fav ? "UNFAVORITE" : "FAVORITE", "CHEATS", "IMPORT SAVE", "INFO",\n'
+         '                            "HIDE", "SET BACKGROUND", "REMOVE BACKGROUND", "ADD TO DESKTOP", "CANCEL"};\n'
+         '    if (rowsN == 9)\n'
+         '      rows[8] = "CANCEL";\n', "the game menu's rows")
+t = once(t, "  case 6:\n    if (desktop)\n      desktop_entry(g);\n    break;\n",
+         "  case 6:\n    bg_pick(g);\n    break;\n"
+         "  case 7:\n    bg_remove(g);\n    break;\n"
+         "  case 8:\n    if (desktop)\n      desktop_entry(g);\n    break;\n", "menu_choose")
+t = once(t, "static void menu_choose(void) {\n", LIB + "static void menu_choose(void) {\n", "the background functions")
+T["linux/library.c"] = (t, c)
+
+# ---- main.c: the file dialog, loading, drawing
+PICK = ("#ifdef _WIN32\n"
+        "/* SET BACKGROUND (the game's menu in the list): Windows' own open dialog, filtered to PNG pictures. */\n"
+        "static const char *pick_image_file(const char *title) {\n"
+        "  static char out[PATH_MAX];\n"
+        "  char file[PATH_MAX] = \"\";\n"
+        "  OPENFILENAMEA ofn;\n"
+        "  memset(&ofn, 0, sizeof ofn);\n"
+        "  ofn.lStructSize = sizeof ofn;\n"
+        "  ofn.lpstrFile = file;\n"
+        "  ofn.nMaxFile = (DWORD)sizeof file;\n"
+        "  ofn.lpstrTitle = title;\n"
+        "  ofn.lpstrFilter = \"PNG pictures (*.png)\\0*.png\\0All files (*.*)\\0*.*\\0\\0\";\n"
+        "  ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;\n"
+        "  if (!GetOpenFileNameA(&ofn))\n"
+        "    return NULL;\n"
+        "  snprintf(out, sizeof out, \"%s\", file);\n"
+        "  return out;\n"
+        "}\n"
+        "#else\n"
+        "#define pick_image_file NULL\n"
+        "#endif\n")
+BG = r"""/* A game's own background picture (SET BACKGROUND in the list's game menu): DATA/backgrounds/<game file>.png, drawn over the
+ * window's empty space behind the game's picture, cropped to fill it. Loaded when the game starts, dropped when it ends. */
+static SDL_Texture *bgTexture;
+static int bgW, bgH;
+static void bg_unload(void) {
+  if (bgTexture)
+    SDL_DestroyTexture(bgTexture);
+  bgTexture = NULL;
+}
+static void bg_load(const char *path) {
+  bg_unload();
+  if (!path || !renderer)
+    return;
+  const char *file = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+  const char *back = strrchr(file, '\\');
+  if (back)
+    file = back + 1;
+  const char *dot = strrchr(file, '.');
+  char bg[PATH_MAX * 2 + 32];
+  snprintf(bg, sizeof bg, "%s/backgrounds/%.*s.png", root, (int)(dot ? dot - file : (long)strlen(file)), file);
+  int w = 0, h = 0;
+  uint32_t *px = cover_png_full(bg, &w, &h);
+  if (!px)
+    return;
+  SDL_Texture *tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
+  if (tex && SDL_UpdateTexture(tex, NULL, px, w * 4) == 0) {
+    SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
+    bgTexture = tex;
+    bgW = w;
+    bgH = h;
+  } else if (tex) {
+    SDL_DestroyTexture(tex);
+  }
+  free(px);
+}
+static void bg_draw(int ow, int oh, int barH) {
+  if (!bgTexture || bgW < 1 || bgH < 1 || oh - barH < 1)
+    return;
+  const SDL_Rect all = {0, barH, ow, oh - barH};
+  SDL_Rect src = {0, 0, bgW, bgH};
+  if ((long)bgW * all.h > (long)bgH * all.w) { // wider than the window: cut the sides
+    src.w = (int)((long)bgH * all.w / all.h);
+    src.x = (bgW - src.w) / 2;
+  } else { // taller: cut the top and bottom
+    src.h = (int)((long)bgW * all.h / all.w);
+    src.y = (bgH - src.h) / 2;
+  }
+  if (src.w < 1)
+    src.w = 1;
+  if (src.h < 1)
+    src.h = 1;
+  SDL_RenderCopy(renderer, bgTexture, &src, &all);
+}
+"""
+t, c = T["linux/main.c"]
+t = once(t, '#include "simple_bar.h"\n', '#include "simple_bar.h"\n#include "cover_png.h"\n', "the include")
+t = once(t, "static void present_game(const struct pd_menu *menu) {\n", BG + "static void present_game(const struct pd_menu *menu) {\n", "present_game")
+if t.count("!citra_custom_draw(ow, oh, barH)) {\n") == 1:
+    line = "  if (!filteredFrame && frameTexture && frameW > 0 && !citra_custom_draw(ow, oh, barH)) {\n"
+else:
+    line = "  if (!filteredFrame && frameTexture && frameW > 0) {\n"
+t = once(t, line, "  if (!filteredFrame && bgTexture)\n    bg_draw(ow, oh, barH);\n" + line, "the frame's draw")
+t = once(t, "  coverHave = coverGrab = false; // this game's own frames only\n",
+         "  coverHave = coverGrab = false; // this game's own frames only\n  bg_load(path);\n", "run_game's start")
+t = once(t, "    cover_write(romPath); // the last frame replaces the game's old cover\n",
+         "    cover_write(romPath); // the last frame replaces the game's old cover\n  bg_unload();\n", "run_game's end")
+t = once(t, "static bool libraryController; // its CONTROLLER row was picked: the loop opens that page\n",
+         "static bool libraryController; // its CONTROLLER row was picked: the loop opens that page\n" + PICK, "the picture dialog")
+t = once(t, "lib_step, pick_save_file,\n                                      PD_DESKTOP_VERSION};",
+         "lib_step, pick_save_file,\n                                      PD_DESKTOP_VERSION, pick_image_file};", "libraryHost")
+T["linux/main.c"] = (t, c)
+
+for p in FILES:
+    save(p, *T[p])
+print("custom background: added.")
+PYEOF2
 
 # the program's icon (exe, taskbar, title bar): pokejohn.ico from beside this script
 cp "$here/pokejohn.ico" windows/pokedaisy.ico
