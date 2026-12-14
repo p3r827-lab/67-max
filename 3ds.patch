@@ -30,8 +30,168 @@ index f6f25b0..bd7d1ea 100644
  
  // The top screen: the name, then up to three lines of help.
  void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, const char* line3);
+diff --git a/3ds/core/pd_ui.c b/3ds/core/pd_ui.c
+index c2dd948..ccd28dd 100644
+--- a/3ds/core/pd_ui.c
++++ b/3ds/core/pd_ui.c
+@@ -888,6 +888,32 @@ bool pd_ui_settings_control(struct pd_ui* ui, int dy, bool accept) {
+     int count = ui->settingsNavCount, index = 0;
+     while (index < count && ui->settingsNav[index].id != ui->settingsNavId) ++index;
+     if (index == count) return false;
++    // A cursor the wheel scrolled out of view: this press brings it back to the row nearest the list's edge, it doesn't
++    // also step (so the list never jumps back across the screen to a row it left behind).
++    if (dy && ui->settingsNavHeight > 0) {
++        const int lo = ui->settingsScroll, hi = lo + ui->settingsNavHeight, top = ui->settingsNav[index].top;
++        if (top < lo || top + ROW_H > hi) {
++            int pick = -1;
++            for (int j = 0; j < count; j++) {
++                const int t = ui->settingsNav[j].top;
++                if (t < lo || t + ROW_H > hi) continue;
++                if (pick < 0 || (dy > 0 ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
++            }
++            if (pick < 0) { // nothing selectable in view: the nearest one past the edge in the direction pressed
++                for (int j = 0; j < count; j++) {
++                    const int t = ui->settingsNav[j].top;
++                    if (dy > 0 ? t >= hi : t + ROW_H <= lo) {
++                        if (pick < 0 || (dy > 0 ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
++                    }
++                }
++            }
++            if (pick >= 0) {
++                ui->settingsNavId = ui->settingsNav[pick].id;
++                ui->settingsScroll = ui_settings_follow(ui->settingsScroll, ui->settingsNav[pick].top, ui->settingsNavHeight);
++                return true;
++            }
++        }
++    }
+     index = pd_ui_list_step(index, count, dy);
+     ui->settingsNavId = ui->settingsNav[index].id;
+     ui->settingsScroll = ui_settings_follow(ui->settingsScroll, ui->settingsNav[index].top, ui->settingsNavHeight);
+@@ -1049,10 +1075,9 @@ bool pd_ui_touch(struct pd_ui* ui, int x, int y, bool down) {
+ bool pd_ui_wheel(struct pd_ui* ui, int x, int y, int notches) {
+     // Only a list under the pointer scrolls (the same box a drag would); a notch is the D-pad's step through a list.
+     if (!notches || !scroll_area_at(ui, x, y)) return false;
+-    // SETTINGS keeps its cursor's row in view every draw: a notch moves the cursor, as Up / Down do, and the list follows.
++    // SETTINGS: a notch scrolls the list by rows and carries the cursor only when it would leave the view.
+     if (ui->tab == PD_TAB_SETTINGS && ui->overlay == PD_OVERLAY_NONE && !ui->optionSource && ui->settingsNavCount > 0) {
+-        // The cursor's step is the D-pad's: +1 is down the list, -1 up.
+-        pd_ui_settings_control(ui, -notches, false);
++        pd_ui_settings_wheel(ui, notches);
+         return true;
+     }
+     int* scroll = scroll_target(ui);
+diff --git a/3ds/core/pd_ui.h b/3ds/core/pd_ui.h
+index 99417c5..b166f3a 100644
+--- a/3ds/core/pd_ui.h
++++ b/3ds/core/pd_ui.h
+@@ -715,6 +715,8 @@ enum pd_map_input {
+ enum pd_map_input pd_ui_map_control(int* action, int count, int dx, int dy, bool accept, bool back, bool places);
+ int pd_ui_list_step(int selected, int count, int step);
+ bool pd_ui_settings_control(struct pd_ui*, int dy, bool accept);
++/* The mouse wheel over SETTINGS' list: scrolls it (notches + up) and keeps the cursor in view. */
++void pd_ui_settings_wheel(struct pd_ui*, int notches);
+ // SETTINGS' rail: LEFT from the rows takes the cursor onto the group tabs, UP / DOWN move it, A opens the group
+ // (like a tap: the list jumps to its first setting), RIGHT goes back to the rows.
+ bool pd_ui_settings_rail_control(struct pd_ui*, int dx, int dy, bool accept);
+diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
+index 112dfe6..2f42bd9 100644
+--- a/3ds/core/pd_ui_settings.c
++++ b/3ds/core/pd_ui_settings.c
+@@ -182,6 +182,18 @@ void ui_settings_group(struct pd_ui* ui, int i) {
+     }
+ }
+ 
++/* The mouse wheel over SETTINGS: the list scrolls two rows a notch (a fast spin is capped at three notches a frame), as any
++ * list does, and nothing else moves: the cursor stays on its row, off screen if the list scrolled past it, so a notch never
++ * makes the highlight jump. The D-pad's next press brings the cursor back into view (pd_ui_settings_control). PokeJohn. */
++void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
++    const int view = listBottom - listTop;
++    if (!notches || view <= 0) return;
++    if (notches > 3) notches = 3;
++    if (notches < -3) notches = -3;
++    ui->settingsRail = -1;
++    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 2 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
++}
++
+ // FLIGHT AREA (the app's GAMEPLAY row): where TAKE OFF may fly. Two values, so it flips in place.
+ // FONT TYPE: the companion's letters, PIXEL SMALL (the app's default since 2026-11-18) or PIXEL (Pixel Operator).
+ static void font_type_row(struct pd_ui* ui, struct pd_canvas* c, int x, int* y, int w, const struct pd_settings* st) {
+@@ -228,8 +240,8 @@ static void group_rail(struct pd_ui* ui, struct pd_canvas* c, int x, int y, int
+         bool on = i == selected || ui->pressedId == HIT_SETTINGS_GROUP + i;
+         pd_chip_face(c, x, ty, w, th, on);
+         pd_text_fit(c, x + 4 + (w - 8 - pd_text_width(groupName[i]) > 0 ? (w - 8 - pd_text_width(groupName[i])) / 2 : 0),
+-                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? PD_VALUE : PD_LABEL,
+-                    pd_style ? pd_chip_shadow(on) : on ? PD_VALUE_SHADOW : PD_LABEL_SHADOW);
++                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? 0xFFFFFF : PD_LABEL,
++                    pd_style ? pd_chip_shadow(on) : on ? PD_NO_SHADOW : PD_LABEL_SHADOW);
+         ui_add_hit(ui, x, ty, w, th, HIT_SETTINGS_GROUP + i);
+         if (ui->settingsRail == i) settings_outline(c, x - 1, ty - 1, w + 2, th + 2);
+         ty += th + gap;
+@@ -365,15 +377,9 @@ static void compact_rows(struct pd_ui* ui, struct pd_canvas* c, int ix, int* yp,
+     // The app's LOOK group (DARK MODE, THEME, FONT TYPE) where the host has FONT TYPE (the desktop cores); else DARK MODE
+     // stays in SCREEN.
+     const bool lookGroup = host && host->hasFontType && host->hasCoreRows;
+-    if (host && host->hasCoreRows && !lookGroup) setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+     if (host && host->hasPerf) setting(ui, c, ix, yp, iw, SETTING_PERF, "FPS / CPU", st->showPerf ? "ON" : "OFF");
+     if (lookGroup) {
+         pendingGroup = "LOOK";
+-        setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+-        const char* themeName = pd_themes[0].label;
+-        for (int i = 0; i < pd_theme_count; i++)
+-            if (pd_themes[i].id == st->theme) themeName = pd_themes[i].label;
+-        setting(ui, c, ix, yp, iw, SETTING_THEME, "THEME", themeName);
+         font_type_row(ui, c, ix, yp, iw, st);
+     } else if (host && host->hasFontType)
+         font_type_row(ui, c, ix, yp, iw, st);
+@@ -525,7 +531,7 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
+     sectionW = iw;
+     if (lastTotal >= 0) ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll, lastTotal, listBottom - listTop);
+     int y = listTop - ui->settingsScroll;
+-    char buf[40];
++    char buf[40], tabsBuf[40];
+     struct pd_settings* st = ui->settings;
+     bool full = host && host->fullSettings;
+     frontScrolled = false; // the host's menu's SETTINGS scrolls to its rows once per draw at most
+@@ -701,15 +707,16 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
+             if (host->flightSupported)
+                 setting(ui, c, ix, &y, iw, SETTING_FLY_ON, "FLY ON", flight_vehicle_label(st->flightVehicle));
+         }
++        // The host's own SCREEN rows (LCD FILTER, FULLSCREEN) close the SCREEN group. Its FF / SPEED ones are the core's FF
++        // SPEED and REWIND above when the host takes PD_ENV_SET_PLAYBACK (which a full page means).
++        if (full) front_rows(ui, c, ix, &y, iw, host, "SCREEN");
+         if (full) {
++            snprintf(tabsBuf, sizeof tabsBuf, pd_tr("%d TABS"), ui_bar_count(ui));
+             group(c, ix, &y, "LOOK");
+-            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+-            setting(ui, c, ix, &y, iw, SETTING_THEME, "THEME", pd_theme_current(st)->label);
+             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
+-            // The host's own SCREEN rows (LCD FILTER, FULLSCREEN). Its FF / SPEED ones are the core's FF SPEED and REWIND
+-            // above when the host takes PD_ENV_SET_PLAYBACK (which a full page means), so only these two groups get them.
+-            front_rows(ui, c, ix, &y, iw, host, "SCREEN");
++            else muted_row(c, ix, &y, iw, "FONT TYPE", "N/A"); // (the group is never an empty heading)
+             group(c, ix, &y, "COMPANION");
++            setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", tabsBuf); // the app's COMPANION group, not the end of CONTROLS
+             if (host->hasCoreRows) muted_row(c, ix, &y, iw, "POKEMON PICTURES", "N/A");
+             setting(ui, c, ix, &y, iw, SETTING_BATTLE_INFO, "BATTLE INFO", st->noBattleInfo ? "OFF" : "ON");
+             if (!st->noBattleInfo) {
+@@ -760,11 +767,12 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
+         // and by THEME.
+         if (!full && host && host->hasCoreRows) {
+             if (host->fieldSupported) setting(ui, c, ix, &y, iw, SETTING_AUTO_RUN, "AUTO-RUN", st->autoRun ? "ON" : "OFF");
+-            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
+         }
+-        snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
+-        setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", buf);
++        if (!full) {
++            snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
++            setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", buf);
++        }
+         // The app's APP group: LANGUAGE last (above HELP there). The short list keeps it under the game's own rows.
+         if (full) {
+             // The app's APP group, ending with the rows Android ends it with: TIPS, LANGUAGE, DISCORD, SEND A BUG REPORT,
 diff --git a/linux/library.c b/linux/library.c
-index 2319723..5f3fc8e 100644
+index 2319723..1a1186c 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -53,7 +213,110 @@ index 2319723..5f3fc8e 100644
  
  /* A retail cart's name: "<Pokemon> - <word>" with nothing after but Version / Edition (and its other half) or a 2. */
  static bool retail_name(const char *title) {
-@@ -2034,6 +2035,7 @@ static void state_load(void) {
+@@ -1941,6 +1942,93 @@ static void pretty(const char *tidy, char *out, size_t len) {
+     out[n - 8] = 0;
+ }
+ 
++static bool is_3ds_file(const struct game *g); // (below, with the views)
++
++/* 3DS HACK DETECTION. A 3DS dump has no hash list here, so it goes by its name: a Pokemon game whose name is not one of the
++ * retail 3DS titles (nothing after it but Version / Edition) is a hack, and so is any name carrying a hack tag ("(Hacked)",
++ * "Randomizer", "Redux", "Nuzlocke", "Patched"). Other 3DS games (not named Pokemon / Pokémon / Pocket Monsters) are not hacks. */
++static bool hack_tag_3ds(const char *raw) {
++  static const char *const TAGS[] = {"hack", "randomiz", "randomis", "redux", "nuzlocke", "patched", "romhack", "rom hack"};
++  char low[256];
++  size_t n = 0;
++  for (; raw[n] && n + 1 < sizeof low; n++)
++    low[n] = (char)tolower((unsigned char)raw[n]);
++  low[n] = 0;
++  for (size_t i = 0; i < sizeof TAGS / sizeof *TAGS; i++)
++    if (strstr(low, TAGS[i]))
++      return true;
++  return false;
++}
++
++static bool hack_name_3ds(const char *raw, const char *tidy) {
++  static const char *const RETAIL_3DS[] = {
++      "Omega Ruby", "Alpha Sapphire", "Ultra Sun", "Ultra Moon", "Sun", "Moon", "X", "Y",
++      // the other retail 3DS games that carry the name
++      "Super Mystery Dungeon", "Mystery Dungeon - Gates to Infinity", "Mystery Dungeon Gates to Infinity", "Rumble Blast",
++      "Rumble World", "Battle Trozei", "Shuffle", "Picross", "Dream Radar", "Art Academy", "Link Battle", "Bank", "Poke Transporter"};
++  const char *rest = tidy;
++  if (!strncasecmp(rest, "Pokemon - ", 10))
++    rest += 10;
++  else if (!strncasecmp(rest, "Pokémon ", 9))
++    rest += 9;
++  else if (!strncasecmp(rest, "Pokemon ", 8))
++    rest += 8;
++  else if (!strncasecmp(rest, "Pocket Monsters - ", 18))
++    rest += 18;
++  else if (!strncasecmp(rest, "Pocket Monsters ", 16))
++    rest += 16;
++  else
++    return hack_tag_3ds(raw); // not a Pokemon-named game: a hack only when it says so
++  if (hack_tag_3ds(raw))
++    return true;
++  char after[96];
++  for (size_t i = 0; i < sizeof RETAIL_3DS / sizeof *RETAIL_3DS; i++) {
++    size_t n = strlen(RETAIL_3DS[i]);
++    if (strncasecmp(rest, RETAIL_3DS[i], n))
++      continue;
++    snprintf(after, sizeof after, "%s", rest + n);
++    // What follows the name may only be a dump's own tags: Version / Edition, a region ("USA", "Europe"), the languages
++    // ("EnJaFrDeEsItKo"), "decrypted". Anything else is an edit.
++    bool retail = true;
++    for (char *tok = after; *tok && retail;) {
++      while (*tok == ' ' || *tok == '-' || *tok == '_' || *tok == '.' || *tok == ',')
++        tok++;
++      char *end = tok;
++      while (*end && *end != ' ' && *end != '-' && *end != '_' && *end != '.' && *end != ',')
++        end++;
++      char w[48];
++      size_t wl = (size_t)(end - tok) < sizeof w - 1 ? (size_t)(end - tok) : sizeof w - 1;
++      memcpy(w, tok, wl);
++      w[wl] = 0;
++      tok = end;
++      if (!*w)
++        continue;
++      static const char *const OK[] = {"version", "edition", "decrypted", "usa", "europe", "eur", "japan", "jpn", "jp", "us",
++                                       "world", "korea", "asia", "australia", "china", "multi"};
++      bool known = false;
++      for (size_t k = 0; k < sizeof OK / sizeof *OK; k++)
++        if (!strcasecmp(w, OK[k]))
++          known = true;
++      if (!known && wl % 2 == 0) { // a run of two-letter language codes: En Ja Fr De Es It Nl Pt Ru Ko Zh
++        known = true;
++        for (size_t k = 0; k < wl && known; k += 2) {
++          static const char *const LANG[] = {"En", "Ja", "Fr", "De", "Es", "It", "Nl", "Pt", "Ru", "Ko", "Zh", "Tw", "Sv", "Da", "No", "Fi"};
++          bool l = false;
++          for (size_t m = 0; m < sizeof LANG / sizeof *LANG; m++)
++            if (!strncasecmp(w + k, LANG[m], 2))
++              l = true;
++          known = l;
++        }
++      }
++      if (!known)
++        retail = false;
++    }
++    if (retail)
++      return false; // a retail title
++  }
++  return true; // named like the games but not one of them
++}
++
+ static void name_game(struct game *g) {
+   bool hack = false, supported = false;
+   char tidy[96];
+@@ -1952,7 +2040,7 @@ static void name_game(struct game *g) {
+     return;
+   }
+   pretty(tidy, g->title, sizeof g->title);
+-  g->hack = !retail_name(tidy);
++  g->hack = is_3ds_file(g) ? hack_name_3ds(g->rom, tidy) : !retail_name(tidy);
+ }
+ 
+ static void name_by_sha1(struct game *g) {
+@@ -2034,6 +2122,7 @@ static void state_load(void) {
  // Once a season: the first time its window opens, offer its limited theme. The key is kept in library.txt so the notice is
  // not repeated until the next window (Android's seasonal announcement, desktop's own copy).
  static void seasonal_check(void) {
@@ -61,7 +324,7 @@ index 2319723..5f3fc8e 100644
    if (getenv("POCKET_NO_SEASONAL")) // the host test: its scripted keys are the game list's
      return;
    const time_t now = time(NULL);
-@@ -2743,6 +2745,13 @@ static int work(void *unused) {
+@@ -2743,6 +2832,13 @@ static int work(void *unused) {
  
  /* ---- the views and the order ---- */
  
@@ -75,7 +338,7 @@ index 2319723..5f3fc8e 100644
  static bool in_view(const struct game *g, int v) {
    if (g->hidden)
      return false;
-@@ -2753,8 +2762,9 @@ static bool in_view(const struct game *g, int v) {
+@@ -2753,8 +2849,9 @@ static bool in_view(const struct game *g, int v) {
    case V_GB: return g->console == C_GB;
    case V_GBC: return g->console == C_GBC;
    case V_GBA: return g->console == C_GBA;
@@ -86,7 +349,7 @@ index 2319723..5f3fc8e 100644
    case V_HACKS: return g->hack;
    default: return false;
    }
-@@ -2886,7 +2896,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+@@ -2886,7 +2983,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
      snprintf(g->file, sizeof g->file, "%s", file);
      snprintf(g->rom, sizeof g->rom, "%s", rom);
      const char *ext = strrchr(g->rom, '.');
@@ -96,7 +359,7 @@ index 2319723..5f3fc8e 100644
                   : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                     !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
                   : !strcasecmp(ext, ".gbc") ? C_GBC
-@@ -3205,7 +3216,9 @@ static void step_view(int dir) {
+@@ -3205,7 +3303,9 @@ static void step_view(int dir) {
  
  /* SETTINGS' rows: the library's three, then the host's, BUTTON COLORS (after the host's A/B BUTTONS), then VERSION and
   * LICENSES. */
@@ -107,7 +370,7 @@ index 2319723..5f3fc8e 100644
  static int host_rows(void) { return host ? host->settings : 0; }
  // + BUTTON COLORS, HIDDEN GAMES, SEND A BUG REPORT (where this build can send one), VERSION, LICENSES
  static int bug_row(void) { return pd_bug_available() ? SET_OWN + host_rows() + 2 : -1; }
-@@ -4163,9 +4176,10 @@ static const struct look LOOKS[V_COUNT] = {
+@@ -4163,9 +4263,10 @@ static const struct look LOOKS[V_COUNT] = {
      {0x2F7FD8, 0x2670C4, 0xFFFFFF, 0x0C315E}, {0x8A8A94, 0x7A7A84, 0xFFFFFF, 0x3A3A42},
      {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
      {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
@@ -119,7 +382,7 @@ index 2319723..5f3fc8e 100644
  static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
  #ifdef PD_RETROACHIEVEMENTS
                                                  , "RETRO"
-@@ -4416,6 +4430,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4416,6 +4517,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
   * diagonal stripes in the kind's colours, on one grid of whole pixels. */
  static const char *glyph(char ch) {
    switch (ch) {
@@ -127,7 +390,7 @@ index 2319723..5f3fc8e 100644
    case 'A': return "010101111101101";
    case 'B': return "110101110101110";
    case 'C': return "011100100100011";
-@@ -4434,13 +4449,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
+@@ -4434,13 +4536,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
            : g->console == C_GBC ? V_GBC
            : g->console == C_GBA ? V_GBA
            : g->console == C_GC ? V_GC
@@ -143,7 +406,7 @@ index 2319723..5f3fc8e 100644
    const struct look *k = &LOOKS[v];
    enum { GRID = 18 };
    int cell = s / GRID > 0 ? s / GRID : 1, left = x + (s - cell * GRID) / 2, top = y + (s - cell * GRID) / 2;
-@@ -4539,6 +4554,15 @@ static void played_text(unsigned long long played, char *out, int len) {
+@@ -4539,6 +4641,15 @@ static void played_text(unsigned long long played, char *out, int len) {
    snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
  }
  
@@ -159,7 +422,7 @@ index 2319723..5f3fc8e 100644
  static void draw_games(struct pd_canvas *c) {
    if (!shownCount) {
      int f = pd_list_box(c, contentX, contentY, contentW, 44);
-@@ -4600,11 +4624,11 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4600,11 +4711,11 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -174,7 +437,7 @@ index 2319723..5f3fc8e 100644
        pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
        hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
-@@ -4629,8 +4653,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4629,8 +4740,8 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -185,7 +448,7 @@ index 2319723..5f3fc8e 100644
        int lv[2] = {v, V_HACKS};
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
-@@ -4907,8 +4931,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+@@ -4907,8 +5018,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
      *slash = 0;
    static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC"}; // by enum console
    const char *labels[6] = {"FILE", "FOLDER", "SIZE", "CONSOLE", "SHA-1", "SAVE"};
@@ -198,8 +461,51 @@ index 2319723..5f3fc8e 100644
    int w = c->w - 80 > 520 ? 520 : c->w - 80, rowH = 22, h = 27 + 8 + 6 * rowH + 8;
    int x = (c->w - w) / 2, y = (c->h - h) / 2;
    int hf = pd_header_box(c, x, y, w, 26);
+diff --git a/linux/libretro-ds/companion_ui.cpp b/linux/libretro-ds/companion_ui.cpp
+index 975f0f6..b30f9da 100644
+--- a/linux/libretro-ds/companion_ui.cpp
++++ b/linux/libretro-ds/companion_ui.cpp
+@@ -52,7 +52,7 @@ constexpr Companion::Row defaultOrder[]={
+   Companion::UnlitScreen,Companion::CompanionShaders,Companion::Overlay,Companion::LightCompanion,
+   Companion::DsResolution,Companion::DsTouchScreen,Companion::DsCore,Companion::LookAround,Companion::CompanionView,
+   Companion::SwapScreens,Companion::SingleScreen,Companion::HideBattleMenu,Companion::BattleButtons,
+-  Companion::Theme,Companion::DarkMode,Companion::FontType,Companion::Fps,Companion::CompanionLook,
++  Companion::FontType,Companion::Fps,Companion::CompanionLook, // (PokeJohn: no THEME / DARK MODE rows)
+   Companion::HudButton,Companion::TabBar,Companion::MoreTabs,
+   Companion::BattleStrip,Companion::PokemonPictures,Companion::BattleInfo,Companion::BattleHints,Companion::BattleView,
+   Companion::OneTap,Companion::BattleStyle,Companion::LastBall,Companion::FoeIvs,Companion::BattleFocus,
+@@ -835,8 +835,10 @@ void DsCompanionUi::apply(int row,int v){
+ void DsCompanionUi::build_order(){
+   order.clear();
+   int lastGroup=-1;
++  bool frontsDone[GROUPS]={};
+   auto fronts=[&](int group){
+-    if(group<0)return;
++    if(group<0 || frontsDone[group])return; // each group's host rows once: they were drawn again under APP at the list's end
++    frontsDone[group]=true;
+     for(int i=0;i<frontCount;++i)if(front_group(frontGroup[i])==group)order.push_back(Row(Rows+i));
+   };
+   for(const Row row:defaultOrder){
+@@ -855,7 +857,7 @@ void DsCompanionUi::build_order(){
+     if(group!=lastGroup){fronts(group);lastGroup=group;}
+     order.push_back(row);
+   }
+-  for(int group=0;group<GROUPS;++group)if(group!=lastGroup)fronts(group);
++  for(int group=0;group<GROUPS;++group)fronts(group); // a group the list never reached gets its host rows at the end
+   if(std::find(order.begin(),order.end(),setting)==order.end())setting=GameTitle;
+ }
+ void DsCompanionUi::set_front_rows(int count,const char (*labels)[24],const char (*values)[24],const char (*groups)[16]){
+@@ -925,7 +927,7 @@ void DsCompanionUi::draw_settings(pd_canvas* c){
+     const int openGroup=setting>=Rows?front_group(frontGroup[setting-Rows]):group_of(setting);
+     const bool open=openGroup==i;
+     pd_title_box(c,4,gy,84,gh-1,open?PD_TITLE_FILL:PD_LIST_FILL);
+-    pd_text_fit(c,10,pd_text_y(gy,gh-1),76,pd_tr(groupNames[i]),open?PD_VALUE:PD_TITLE_TEXT,open?PD_VALUE_SHADOW:PD_TITLE_SHADOW);
++    pd_text_fit(c,10,pd_text_y(gy,gh-1),76,pd_tr(groupNames[i]),open?0xFFFFFF:PD_TITLE_TEXT,open?PD_NO_SHADOW:PD_TITLE_SHADOW);
+     ds_touch_add(&hits,4,gy,84,gh-1,HIT_SETTINGS_GROUP+i);
+   }
+ }
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..9030c09 100644
+index 4577587..1b05b32 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
@@ -8927,300 +9233,3 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
-     
-diff --git a/3ds/core/pd_ui.c b/3ds/core/pd_ui.c
-index c2dd948..d678a96 100644
---- a/3ds/core/pd_ui.c
-+++ b/3ds/core/pd_ui.c
-@@ -1049,10 +1049,9 @@ bool pd_ui_touch(struct pd_ui* ui, int x, int y, bool down) {
- bool pd_ui_wheel(struct pd_ui* ui, int x, int y, int notches) {
-     // Only a list under the pointer scrolls (the same box a drag would); a notch is the D-pad's step through a list.
-     if (!notches || !scroll_area_at(ui, x, y)) return false;
--    // SETTINGS keeps its cursor's row in view every draw: a notch moves the cursor, as Up / Down do, and the list follows.
-+    // SETTINGS: a notch scrolls the list by rows and carries the cursor only when it would leave the view.
-     if (ui->tab == PD_TAB_SETTINGS && ui->overlay == PD_OVERLAY_NONE && !ui->optionSource && ui->settingsNavCount > 0) {
--        // The cursor's step is the D-pad's: +1 is down the list, -1 up.
--        pd_ui_settings_control(ui, -notches, false);
-+        pd_ui_settings_wheel(ui, notches);
-         return true;
-     }
-     int* scroll = scroll_target(ui);
-diff --git a/3ds/core/pd_ui.h b/3ds/core/pd_ui.h
-index 99417c5..b166f3a 100644
---- a/3ds/core/pd_ui.h
-+++ b/3ds/core/pd_ui.h
-@@ -715,6 +715,8 @@ enum pd_map_input {
- enum pd_map_input pd_ui_map_control(int* action, int count, int dx, int dy, bool accept, bool back, bool places);
- int pd_ui_list_step(int selected, int count, int step);
- bool pd_ui_settings_control(struct pd_ui*, int dy, bool accept);
-+/* The mouse wheel over SETTINGS' list: scrolls it (notches + up) and keeps the cursor in view. */
-+void pd_ui_settings_wheel(struct pd_ui*, int notches);
- // SETTINGS' rail: LEFT from the rows takes the cursor onto the group tabs, UP / DOWN move it, A opens the group
- // (like a tap: the list jumps to its first setting), RIGHT goes back to the rows.
- bool pd_ui_settings_rail_control(struct pd_ui*, int dx, int dy, bool accept);
-diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
-index 112dfe6..ec89505 100644
---- a/3ds/core/pd_ui_settings.c
-+++ b/3ds/core/pd_ui_settings.c
-@@ -182,6 +182,31 @@ void ui_settings_group(struct pd_ui* ui, int i) {
-     }
- }
- 
-+/* The mouse wheel over SETTINGS: the list scrolls three rows a notch, as any list does, and the cursor is only carried along
-+ * when it would leave the view (so a notch no longer walks the cursor one row, and the rail's highlight follows the group
-+ * at the top). PokeJohn. */
-+void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
-+    const int view = listBottom - listTop;
-+    if (!notches || view <= 0) return;
-+    ui->settingsRail = -1;
-+    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 3 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
-+    int cursor = -1;
-+    for (int j = 0; j < ui->settingsNavCount; j++)
-+        if (ui->settingsNav[j].id == ui->settingsNavId) cursor = j;
-+    if (cursor < 0) return;
-+    const int top = ui->settingsNav[cursor].top;
-+    if (top >= ui->settingsScroll && top + ROW_H <= ui->settingsScroll + view) return; // still in view
-+    int pick = -1;
-+    if (top < ui->settingsScroll) { // gone off the top: the first row that shows whole
-+        for (int j = 0; j < ui->settingsNavCount && pick < 0; j++)
-+            if (ui->settingsNav[j].top >= ui->settingsScroll) pick = j;
-+    } else { // gone off the bottom: the last row that shows whole
-+        for (int j = ui->settingsNavCount - 1; j >= 0 && pick < 0; j--)
-+            if (ui->settingsNav[j].top + ROW_H <= ui->settingsScroll + view) pick = j;
-+    }
-+    if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
-+}
-+
- // FLIGHT AREA (the app's GAMEPLAY row): where TAKE OFF may fly. Two values, so it flips in place.
- // FONT TYPE: the companion's letters, PIXEL SMALL (the app's default since 2026-11-18) or PIXEL (Pixel Operator).
- static void font_type_row(struct pd_ui* ui, struct pd_canvas* c, int x, int* y, int w, const struct pd_settings* st) {
-@@ -365,15 +390,9 @@ static void compact_rows(struct pd_ui* ui, struct pd_canvas* c, int ix, int* yp,
-     // The app's LOOK group (DARK MODE, THEME, FONT TYPE) where the host has FONT TYPE (the desktop cores); else DARK MODE
-     // stays in SCREEN.
-     const bool lookGroup = host && host->hasFontType && host->hasCoreRows;
--    if (host && host->hasCoreRows && !lookGroup) setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
-     if (host && host->hasPerf) setting(ui, c, ix, yp, iw, SETTING_PERF, "FPS / CPU", st->showPerf ? "ON" : "OFF");
-     if (lookGroup) {
-         pendingGroup = "LOOK";
--        setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
--        const char* themeName = pd_themes[0].label;
--        for (int i = 0; i < pd_theme_count; i++)
--            if (pd_themes[i].id == st->theme) themeName = pd_themes[i].label;
--        setting(ui, c, ix, yp, iw, SETTING_THEME, "THEME", themeName);
-         font_type_row(ui, c, ix, yp, iw, st);
-     } else if (host && host->hasFontType)
-         font_type_row(ui, c, ix, yp, iw, st);
-@@ -525,7 +544,7 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
-     sectionW = iw;
-     if (lastTotal >= 0) ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll, lastTotal, listBottom - listTop);
-     int y = listTop - ui->settingsScroll;
--    char buf[40];
-+    char buf[40], tabsBuf[40];
-     struct pd_settings* st = ui->settings;
-     bool full = host && host->fullSettings;
-     frontScrolled = false; // the host's menu's SETTINGS scrolls to its rows once per draw at most
-@@ -701,15 +720,16 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
-             if (host->flightSupported)
-                 setting(ui, c, ix, &y, iw, SETTING_FLY_ON, "FLY ON", flight_vehicle_label(st->flightVehicle));
-         }
-+        // The host's own SCREEN rows (LCD FILTER, FULLSCREEN) close the SCREEN group. Its FF / SPEED ones are the core's FF
-+        // SPEED and REWIND above when the host takes PD_ENV_SET_PLAYBACK (which a full page means).
-+        if (full) front_rows(ui, c, ix, &y, iw, host, "SCREEN");
-         if (full) {
-+            snprintf(tabsBuf, sizeof tabsBuf, pd_tr("%d TABS"), ui_bar_count(ui));
-             group(c, ix, &y, "LOOK");
--            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
--            setting(ui, c, ix, &y, iw, SETTING_THEME, "THEME", pd_theme_current(st)->label);
-             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
--            // The host's own SCREEN rows (LCD FILTER, FULLSCREEN). Its FF / SPEED ones are the core's FF SPEED and REWIND
--            // above when the host takes PD_ENV_SET_PLAYBACK (which a full page means), so only these two groups get them.
--            front_rows(ui, c, ix, &y, iw, host, "SCREEN");
-+            else muted_row(c, ix, &y, iw, "FONT TYPE", "N/A"); // (the group is never an empty heading)
-             group(c, ix, &y, "COMPANION");
-+            setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", tabsBuf); // the app's COMPANION group, not the end of CONTROLS
-             if (host->hasCoreRows) muted_row(c, ix, &y, iw, "POKEMON PICTURES", "N/A");
-             setting(ui, c, ix, &y, iw, SETTING_BATTLE_INFO, "BATTLE INFO", st->noBattleInfo ? "OFF" : "ON");
-             if (!st->noBattleInfo) {
-@@ -760,11 +780,12 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
-         // and by THEME.
-         if (!full && host && host->hasCoreRows) {
-             if (host->fieldSupported) setting(ui, c, ix, &y, iw, SETTING_AUTO_RUN, "AUTO-RUN", st->autoRun ? "ON" : "OFF");
--            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
-             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
-         }
--        snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
--        setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", buf);
-+        if (!full) {
-+            snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
-+            setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", buf);
-+        }
-         // The app's APP group: LANGUAGE last (above HELP there). The short list keeps it under the game's own rows.
-         if (full) {
-             // The app's APP group, ending with the rows Android ends it with: TIPS, LANGUAGE, DISCORD, SEND A BUG REPORT,
-diff --git a/linux/libretro-ds/companion_ui.cpp b/linux/libretro-ds/companion_ui.cpp
-index 975f0f6..ac7b7e1 100644
---- a/linux/libretro-ds/companion_ui.cpp
-+++ b/linux/libretro-ds/companion_ui.cpp
-@@ -52,7 +52,7 @@ constexpr Companion::Row defaultOrder[]={
-   Companion::UnlitScreen,Companion::CompanionShaders,Companion::Overlay,Companion::LightCompanion,
-   Companion::DsResolution,Companion::DsTouchScreen,Companion::DsCore,Companion::LookAround,Companion::CompanionView,
-   Companion::SwapScreens,Companion::SingleScreen,Companion::HideBattleMenu,Companion::BattleButtons,
--  Companion::Theme,Companion::DarkMode,Companion::FontType,Companion::Fps,Companion::CompanionLook,
-+  Companion::FontType,Companion::Fps,Companion::CompanionLook, // (PokeJohn: no THEME / DARK MODE rows)
-   Companion::HudButton,Companion::TabBar,Companion::MoreTabs,
-   Companion::BattleStrip,Companion::PokemonPictures,Companion::BattleInfo,Companion::BattleHints,Companion::BattleView,
-   Companion::OneTap,Companion::BattleStyle,Companion::LastBall,Companion::FoeIvs,Companion::BattleFocus,
-@@ -835,8 +835,10 @@ void DsCompanionUi::apply(int row,int v){
- void DsCompanionUi::build_order(){
-   order.clear();
-   int lastGroup=-1;
-+  bool frontsDone[GROUPS]={};
-   auto fronts=[&](int group){
--    if(group<0)return;
-+    if(group<0 || frontsDone[group])return; // each group's host rows once: they were drawn again under APP at the list's end
-+    frontsDone[group]=true;
-     for(int i=0;i<frontCount;++i)if(front_group(frontGroup[i])==group)order.push_back(Row(Rows+i));
-   };
-   for(const Row row:defaultOrder){
-@@ -855,7 +857,7 @@ void DsCompanionUi::build_order(){
-     if(group!=lastGroup){fronts(group);lastGroup=group;}
-     order.push_back(row);
-   }
--  for(int group=0;group<GROUPS;++group)if(group!=lastGroup)fronts(group);
-+  for(int group=0;group<GROUPS;++group)fronts(group); // a group the list never reached gets its host rows at the end
-   if(std::find(order.begin(),order.end(),setting)==order.end())setting=GameTitle;
- }
- void DsCompanionUi::set_front_rows(int count,const char (*labels)[24],const char (*values)[24],const char (*groups)[16]){
-diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
-index ec89505..544a7f1 100644
---- a/3ds/core/pd_ui_settings.c
-+++ b/3ds/core/pd_ui_settings.c
-@@ -253,8 +253,8 @@ static void group_rail(struct pd_ui* ui, struct pd_canvas* c, int x, int y, int
-         bool on = i == selected || ui->pressedId == HIT_SETTINGS_GROUP + i;
-         pd_chip_face(c, x, ty, w, th, on);
-         pd_text_fit(c, x + 4 + (w - 8 - pd_text_width(groupName[i]) > 0 ? (w - 8 - pd_text_width(groupName[i])) / 2 : 0),
--                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? PD_VALUE : PD_LABEL,
--                    pd_style ? pd_chip_shadow(on) : on ? PD_VALUE_SHADOW : PD_LABEL_SHADOW);
-+                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? 0xFFFFFF : PD_LABEL,
-+                    pd_style ? pd_chip_shadow(on) : on ? PD_NO_SHADOW : PD_LABEL_SHADOW);
-         ui_add_hit(ui, x, ty, w, th, HIT_SETTINGS_GROUP + i);
-         if (ui->settingsRail == i) settings_outline(c, x - 1, ty - 1, w + 2, th + 2);
-         ty += th + gap;
-diff --git a/linux/libretro-ds/companion_ui.cpp b/linux/libretro-ds/companion_ui.cpp
-index ac7b7e1..b30f9da 100644
---- a/linux/libretro-ds/companion_ui.cpp
-+++ b/linux/libretro-ds/companion_ui.cpp
-@@ -927,7 +927,7 @@ void DsCompanionUi::draw_settings(pd_canvas* c){
-     const int openGroup=setting>=Rows?front_group(frontGroup[setting-Rows]):group_of(setting);
-     const bool open=openGroup==i;
-     pd_title_box(c,4,gy,84,gh-1,open?PD_TITLE_FILL:PD_LIST_FILL);
--    pd_text_fit(c,10,pd_text_y(gy,gh-1),76,pd_tr(groupNames[i]),open?PD_VALUE:PD_TITLE_TEXT,open?PD_VALUE_SHADOW:PD_TITLE_SHADOW);
-+    pd_text_fit(c,10,pd_text_y(gy,gh-1),76,pd_tr(groupNames[i]),open?0xFFFFFF:PD_TITLE_TEXT,open?PD_NO_SHADOW:PD_TITLE_SHADOW);
-     ds_touch_add(&hits,4,gy,84,gh-1,HIT_SETTINGS_GROUP+i);
-   }
- }
-diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
-index 544a7f1..fa0e627 100644
---- a/3ds/core/pd_ui_settings.c
-+++ b/3ds/core/pd_ui_settings.c
-@@ -196,13 +196,15 @@ void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
-     if (cursor < 0) return;
-     const int top = ui->settingsNav[cursor].top;
-     if (top >= ui->settingsScroll && top + ROW_H <= ui->settingsScroll + view) return; // still in view
-+    // The cursor left the view: it moves to the nearest row that shows whole (the first from the top edge, the last from the
-+    // bottom one). A stretch of rows with nothing to select (N/A rows, readouts) can fill the view: then the cursor stays
-+    // where it is, and the D-pad scrolls back to it, instead of jumping to a row far out of sight.
-+    const int lo = ui->settingsScroll, hi = lo + view;
-     int pick = -1;
--    if (top < ui->settingsScroll) { // gone off the top: the first row that shows whole
--        for (int j = 0; j < ui->settingsNavCount && pick < 0; j++)
--            if (ui->settingsNav[j].top >= ui->settingsScroll) pick = j;
--    } else { // gone off the bottom: the last row that shows whole
--        for (int j = ui->settingsNavCount - 1; j >= 0 && pick < 0; j--)
--            if (ui->settingsNav[j].top + ROW_H <= ui->settingsScroll + view) pick = j;
-+    for (int j = 0; j < ui->settingsNavCount; j++) {
-+        const int t = ui->settingsNav[j].top;
-+        if (t < lo || t + ROW_H > hi) continue;
-+        if (pick < 0 || (top < lo ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
-     }
-     if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
- }
-diff --git a/3ds/core/pd_ui.c b/3ds/core/pd_ui.c
-index d678a96..ccd28dd 100644
---- a/3ds/core/pd_ui.c
-+++ b/3ds/core/pd_ui.c
-@@ -888,6 +888,32 @@ bool pd_ui_settings_control(struct pd_ui* ui, int dy, bool accept) {
-     int count = ui->settingsNavCount, index = 0;
-     while (index < count && ui->settingsNav[index].id != ui->settingsNavId) ++index;
-     if (index == count) return false;
-+    // A cursor the wheel scrolled out of view: this press brings it back to the row nearest the list's edge, it doesn't
-+    // also step (so the list never jumps back across the screen to a row it left behind).
-+    if (dy && ui->settingsNavHeight > 0) {
-+        const int lo = ui->settingsScroll, hi = lo + ui->settingsNavHeight, top = ui->settingsNav[index].top;
-+        if (top < lo || top + ROW_H > hi) {
-+            int pick = -1;
-+            for (int j = 0; j < count; j++) {
-+                const int t = ui->settingsNav[j].top;
-+                if (t < lo || t + ROW_H > hi) continue;
-+                if (pick < 0 || (dy > 0 ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
-+            }
-+            if (pick < 0) { // nothing selectable in view: the nearest one past the edge in the direction pressed
-+                for (int j = 0; j < count; j++) {
-+                    const int t = ui->settingsNav[j].top;
-+                    if (dy > 0 ? t >= hi : t + ROW_H <= lo) {
-+                        if (pick < 0 || (dy > 0 ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
-+                    }
-+                }
-+            }
-+            if (pick >= 0) {
-+                ui->settingsNavId = ui->settingsNav[pick].id;
-+                ui->settingsScroll = ui_settings_follow(ui->settingsScroll, ui->settingsNav[pick].top, ui->settingsNavHeight);
-+                return true;
-+            }
-+        }
-+    }
-     index = pd_ui_list_step(index, count, dy);
-     ui->settingsNavId = ui->settingsNav[index].id;
-     ui->settingsScroll = ui_settings_follow(ui->settingsScroll, ui->settingsNav[index].top, ui->settingsNavHeight);
-diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
-index fa0e627..2f42bd9 100644
---- a/3ds/core/pd_ui_settings.c
-+++ b/3ds/core/pd_ui_settings.c
-@@ -182,31 +182,16 @@ void ui_settings_group(struct pd_ui* ui, int i) {
-     }
- }
- 
--/* The mouse wheel over SETTINGS: the list scrolls three rows a notch, as any list does, and the cursor is only carried along
-- * when it would leave the view (so a notch no longer walks the cursor one row, and the rail's highlight follows the group
-- * at the top). PokeJohn. */
-+/* The mouse wheel over SETTINGS: the list scrolls two rows a notch (a fast spin is capped at three notches a frame), as any
-+ * list does, and nothing else moves: the cursor stays on its row, off screen if the list scrolled past it, so a notch never
-+ * makes the highlight jump. The D-pad's next press brings the cursor back into view (pd_ui_settings_control). PokeJohn. */
- void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
-     const int view = listBottom - listTop;
-     if (!notches || view <= 0) return;
-+    if (notches > 3) notches = 3;
-+    if (notches < -3) notches = -3;
-     ui->settingsRail = -1;
--    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 3 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
--    int cursor = -1;
--    for (int j = 0; j < ui->settingsNavCount; j++)
--        if (ui->settingsNav[j].id == ui->settingsNavId) cursor = j;
--    if (cursor < 0) return;
--    const int top = ui->settingsNav[cursor].top;
--    if (top >= ui->settingsScroll && top + ROW_H <= ui->settingsScroll + view) return; // still in view
--    // The cursor left the view: it moves to the nearest row that shows whole (the first from the top edge, the last from the
--    // bottom one). A stretch of rows with nothing to select (N/A rows, readouts) can fill the view: then the cursor stays
--    // where it is, and the D-pad scrolls back to it, instead of jumping to a row far out of sight.
--    const int lo = ui->settingsScroll, hi = lo + view;
--    int pick = -1;
--    for (int j = 0; j < ui->settingsNavCount; j++) {
--        const int t = ui->settingsNav[j].top;
--        if (t < lo || t + ROW_H > hi) continue;
--        if (pick < 0 || (top < lo ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
--    }
--    if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
-+    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 2 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
- }
- 
- // FLIGHT AREA (the app's GAMEPLAY row): where TAKE OFF may fly. Two values, so it flips in place.
