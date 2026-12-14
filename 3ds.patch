@@ -9145,3 +9145,82 @@ index 544a7f1..fa0e627 100644
      }
      if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
  }
+diff --git a/3ds/core/pd_ui.c b/3ds/core/pd_ui.c
+index d678a96..ccd28dd 100644
+--- a/3ds/core/pd_ui.c
++++ b/3ds/core/pd_ui.c
+@@ -888,6 +888,32 @@ bool pd_ui_settings_control(struct pd_ui* ui, int dy, bool accept) {
+     int count = ui->settingsNavCount, index = 0;
+     while (index < count && ui->settingsNav[index].id != ui->settingsNavId) ++index;
+     if (index == count) return false;
++    // A cursor the wheel scrolled out of view: this press brings it back to the row nearest the list's edge, it doesn't
++    // also step (so the list never jumps back across the screen to a row it left behind).
++    if (dy && ui->settingsNavHeight > 0) {
++        const int lo = ui->settingsScroll, hi = lo + ui->settingsNavHeight, top = ui->settingsNav[index].top;
++        if (top < lo || top + ROW_H > hi) {
++            int pick = -1;
++            for (int j = 0; j < count; j++) {
++                const int t = ui->settingsNav[j].top;
++                if (t < lo || t + ROW_H > hi) continue;
++                if (pick < 0 || (dy > 0 ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
++            }
++            if (pick < 0) { // nothing selectable in view: the nearest one past the edge in the direction pressed
++                for (int j = 0; j < count; j++) {
++                    const int t = ui->settingsNav[j].top;
++                    if (dy > 0 ? t >= hi : t + ROW_H <= lo) {
++                        if (pick < 0 || (dy > 0 ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
++                    }
++                }
++            }
++            if (pick >= 0) {
++                ui->settingsNavId = ui->settingsNav[pick].id;
++                ui->settingsScroll = ui_settings_follow(ui->settingsScroll, ui->settingsNav[pick].top, ui->settingsNavHeight);
++                return true;
++            }
++        }
++    }
+     index = pd_ui_list_step(index, count, dy);
+     ui->settingsNavId = ui->settingsNav[index].id;
+     ui->settingsScroll = ui_settings_follow(ui->settingsScroll, ui->settingsNav[index].top, ui->settingsNavHeight);
+diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
+index fa0e627..2f42bd9 100644
+--- a/3ds/core/pd_ui_settings.c
++++ b/3ds/core/pd_ui_settings.c
+@@ -182,31 +182,16 @@ void ui_settings_group(struct pd_ui* ui, int i) {
+     }
+ }
+ 
+-/* The mouse wheel over SETTINGS: the list scrolls three rows a notch, as any list does, and the cursor is only carried along
+- * when it would leave the view (so a notch no longer walks the cursor one row, and the rail's highlight follows the group
+- * at the top). PokeJohn. */
++/* The mouse wheel over SETTINGS: the list scrolls two rows a notch (a fast spin is capped at three notches a frame), as any
++ * list does, and nothing else moves: the cursor stays on its row, off screen if the list scrolled past it, so a notch never
++ * makes the highlight jump. The D-pad's next press brings the cursor back into view (pd_ui_settings_control). PokeJohn. */
+ void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
+     const int view = listBottom - listTop;
+     if (!notches || view <= 0) return;
++    if (notches > 3) notches = 3;
++    if (notches < -3) notches = -3;
+     ui->settingsRail = -1;
+-    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 3 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
+-    int cursor = -1;
+-    for (int j = 0; j < ui->settingsNavCount; j++)
+-        if (ui->settingsNav[j].id == ui->settingsNavId) cursor = j;
+-    if (cursor < 0) return;
+-    const int top = ui->settingsNav[cursor].top;
+-    if (top >= ui->settingsScroll && top + ROW_H <= ui->settingsScroll + view) return; // still in view
+-    // The cursor left the view: it moves to the nearest row that shows whole (the first from the top edge, the last from the
+-    // bottom one). A stretch of rows with nothing to select (N/A rows, readouts) can fill the view: then the cursor stays
+-    // where it is, and the D-pad scrolls back to it, instead of jumping to a row far out of sight.
+-    const int lo = ui->settingsScroll, hi = lo + view;
+-    int pick = -1;
+-    for (int j = 0; j < ui->settingsNavCount; j++) {
+-        const int t = ui->settingsNav[j].top;
+-        if (t < lo || t + ROW_H > hi) continue;
+-        if (pick < 0 || (top < lo ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
+-    }
+-    if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
++    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 2 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
+ }
+ 
+ // FLIGHT AREA (the app's GAMEPLAY row): where TAKE OFF may fly. Two values, so it flips in place.
