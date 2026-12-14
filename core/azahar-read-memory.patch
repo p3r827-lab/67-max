@@ -1,0 +1,48 @@
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 54df4dc..8d4fc4f 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -9,6 +9,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ 
+ #ifdef ENABLE_OPENGL
+ #include "glad/glad.h"
+@@ -757,6 +758,35 @@ size_t retro_get_memory_size(unsigned id) {
+     return 0;
+ }
+ 
++/// PokeJohn: read the running 3DS game's memory (virtual addresses of the game's process), the way the
++/// Android app's N3dsNative.readMemory does. The host calls this between two retro_run() calls, on the
++/// thread that calls retro_run (libretro calls every entry point in turn), so nothing else touches the
++/// emulated memory meanwhile. Read only. Returns how many bytes were filled (0 = no game running);
++/// pages that are not mapped read as zero.
++extern "C" RETRO_API unsigned pokejohn_read_memory(unsigned addr, void* out, unsigned len) {
++    auto& system = Core::System::GetInstance();
++    if (out == nullptr || len == 0 || !system.IsPoweredOn())
++        return 0;
++    auto process = system.Kernel().GetCurrentProcess();
++    if (!process)
++        return 0;
++    auto& memory = system.Memory();
++    u8* dst = static_cast<u8*>(out);
++    unsigned done = 0;
++    while (done < len) {
++        const u32 a = static_cast<u32>(addr + done);
++        unsigned chunk = 0x1000 - (a & 0xFFF);
++        if (chunk > len - done)
++            chunk = len - done;
++        if (memory.IsValidVirtualAddress(*process, a))
++            memory.ReadBlock(*process, a, dst + done, chunk);
++        else
++            memset(dst + done, 0, chunk);
++        done += chunk;
++    }
++    return done;
++}
++
+ void retro_cheat_reset() {}
+ 
+ void retro_cheat_set(unsigned index, bool enabled, const char* code) {}
