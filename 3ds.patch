@@ -505,10 +505,18 @@ index 975f0f6..b30f9da 100644
    }
  }
 diff --git a/linux/main.c b/linux/main.c
-index 4577587..1b05b32 100644
+index 65cd9db..d00052f 100644
 --- a/linux/main.c
 +++ b/linux/main.c
-@@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
+@@ -88,6 +88,7 @@ static bool open_url(const char *url) {
+ }
+ #include "pd_env.h"
+ #include "pd_version.h"
++#include "n3ds_mem.h" // 3DS companion: game memory through the PokeJohn build of the Azahar core
+ 
+ #include "bug_report.h"
+ #include "library.h"
+@@ -620,9 +621,17 @@ static bool libraryClick;              // a left press this frame
  static bool libraryMenuClick;          // a right press this frame: the game under it opens its menu
  static int libraryWheel;               // wheel notches this frame (+ up)
  static bool menuMouseDown, menuMouseUp; // the host menu's left click edges this frame
@@ -526,7 +534,7 @@ index 4577587..1b05b32 100644
    if (frameRect.w <= 0 || frameRect.h <= 0)
      return;
    int px = (int)((long)(x - frameRect.x) * 0xFFFE / frameRect.w) - 0x7FFF;
-@@ -781,6 +789,8 @@ static void events(void) {
+@@ -781,6 +790,8 @@ static void events(void) {
      // key, or a text prompt has the keyboard, it is that key instead.
      if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && kbCapture < 0 && ctlCapture < 0 && !promptOpen && window_hotkey(&e.key))
        continue;
@@ -535,7 +543,7 @@ index 4577587..1b05b32 100644
      if (libraryText && !promptOpen) {
        if (e.type == SDL_TEXTINPUT) {
          library_text(e.text.text);
-@@ -1412,12 +1422,15 @@ static void window_set_fullscreen(bool on) {
+@@ -1412,12 +1423,15 @@ static void window_set_fullscreen(bool on) {
    outputChanged = true;
    host_save();
  }
@@ -551,7 +559,7 @@ index 4577587..1b05b32 100644
    // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
    if (k->keysym.sym == SDLK_F3) {
      for (int i = 0; i < KB_COUNT; i++)
-@@ -2033,6 +2046,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
+@@ -2033,6 +2047,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
    return gc_cards_backup_in(gc, into, 0);
  }
  
@@ -620,7 +628,7 @@ index 4577587..1b05b32 100644
  /* ---- the core ---- */
  static struct {
    void *dl;
-@@ -2257,6 +2332,248 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2257,6 +2333,248 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
@@ -869,7 +877,7 @@ index 4577587..1b05b32 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2448,7 +2765,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+@@ -2448,7 +2766,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
         PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
         PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
         PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
@@ -883,7 +891,7 @@ index 4577587..1b05b32 100644
  static SDL_Window *glWindow;
  static SDL_GLContext glContext;
  static struct retro_hw_render_callback hwRender;
-@@ -2469,6 +2791,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+@@ -2469,6 +2792,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
  static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
  static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
  static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
@@ -901,7 +909,7 @@ index 4577587..1b05b32 100644
  
  #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
  static bool gl_load(void) {
-@@ -2485,6 +2818,17 @@ static bool gl_load(void) {
+@@ -2485,6 +2819,17 @@ static bool gl_load(void) {
    LOADGL(pgReadPixels, "glReadPixels");
    LOADGL(pgPixelStorei, "glPixelStorei");
    LOADGL(pgReadBuffer, "glReadBuffer");
@@ -919,7 +927,7 @@ index 4577587..1b05b32 100644
    return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
           pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
           pgPixelStorei && pgReadBuffer;
-@@ -2552,7 +2896,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +2897,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -928,7 +936,7 @@ index 4577587..1b05b32 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +2907,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +2908,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -937,7 +945,7 @@ index 4577587..1b05b32 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2576,13 +2920,146 @@ static bool hw_render_request(void *data) {
+@@ -2576,13 +2921,146 @@ static bool hw_render_request(void *data) {
    // would run its graphics startup before Dolphin has picked a backend.
    return true;
  }
@@ -1085,7 +1093,7 @@ index 4577587..1b05b32 100644
    const size_t need = (size_t)w * (size_t)h * 4;
    if (need > glPixelsSize) {
      unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
-@@ -2606,6 +3083,23 @@ static void hw_frame(int w, int h) {
+@@ -2606,6 +3084,23 @@ static void hw_frame(int w, int h) {
    SDL_Rect r = {0, 0, w, h};
    SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
  }
@@ -1109,7 +1117,7 @@ index 4577587..1b05b32 100644
  static void hw_resize(int w, int h) {
    if (!hwOn || !glContext || w <= 0 || h <= 0)
      return;
-@@ -2623,12 +3117,16 @@ static void hw_close(void) {
+@@ -2623,12 +3118,16 @@ static void hw_close(void) {
      pgDeleteTextures(1, &glTex);
    if (glFbo)
      pgDeleteFramebuffers(1, &glFbo);
@@ -1126,7 +1134,7 @@ index 4577587..1b05b32 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2685,6 +3183,10 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2685,6 +3184,10 @@ static bool environment(unsigned cmd, void *data) {
        v->value = panelValue;
      if (!strcmp(v->key, "pokedaisy_window"))
        v->value = windowValue;
@@ -1137,7 +1145,7 @@ index 4577587..1b05b32 100644
      // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
      if (!strcmp(v->key, "pokedaisy_aspect"))
        v->value = "auto";
-@@ -2707,6 +3209,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +3210,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -1166,7 +1174,7 @@ index 4577587..1b05b32 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3288,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3289,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -1175,7 +1183,7 @@ index 4577587..1b05b32 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3308,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3309,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -1184,7 +1192,7 @@ index 4577587..1b05b32 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3593,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3594,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -1194,7 +1202,7 @@ index 4577587..1b05b32 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +3964,42 @@ static bool bar_visible(void) {
+@@ -3437,6 +3965,42 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -1237,7 +1245,7 @@ index 4577587..1b05b32 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +4053,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4054,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -1246,7 +1254,7 @@ index 4577587..1b05b32 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +4938,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +4939,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -1261,7 +1269,7 @@ index 4577587..1b05b32 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4603,9 +5174,19 @@ static void cover_grab(void) {
+@@ -4603,9 +5175,19 @@ static void cover_grab(void) {
      return;
    uint32_t *full = malloc((size_t)from.w * from.h * 4);
    if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
@@ -1283,7 +1291,7 @@ index 4577587..1b05b32 100644
      coverHave = true;
    }
    free(full);
-@@ -4720,6 +5301,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5302,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -1293,7 +1301,7 @@ index 4577587..1b05b32 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4845,6 +5429,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5430,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      notice("Memory card backup failed; game not opened");
      return;
    }
@@ -1302,7 +1310,7 @@ index 4577587..1b05b32 100644
  #ifdef POCKET_CLOUD
    // A newer save from another device comes down first (backed up before), or the player picks between two.
    cloudOverList = fromList;
-@@ -4905,7 +5491,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5492,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -1311,7 +1319,7 @@ index 4577587..1b05b32 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5070,6 +5656,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5657,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -1323,7 +1331,7 @@ index 4577587..1b05b32 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5283,12 +5874,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +5875,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -1342,7 +1350,7 @@ index 4577587..1b05b32 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5898,7 +6494,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6495,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -1352,7 +1360,19 @@ index 4577587..1b05b32 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -6043,17 +6641,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5914,6 +6513,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+       }
+     }
+     emuMs = (double)(SDL_GetPerformanceCounter() - t) * 1000.0 / SDL_GetPerformanceFrequency() / (runs > 0 ? runs : 1);
++    if (coreIsCitra && !rewinding && n3ds_mem_tick(core.dl, frames)) { // every 120th frame: the party from game memory
++      char said[96];
++      snprintf(said, sizeof said, "3DS memory bridge: %d Pokemon read (%s)", n3dsPartyCount, n3dsGame ? n3dsGame : "?");
++      notice(said);
++    }
+ #ifdef PD_RETROACHIEVEMENTS
+     {
+       const char *raPopup = pd_ra_popup();
+@@ -6043,17 +6647,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -1399,6 +1419,235 @@ index 4577587..1b05b32 100644
    coreIsDs = false;
    free(rom);
    if (audio)
+diff --git a/linux/n3ds_mem.h b/linux/n3ds_mem.h
+new file mode 100644
+index 0000000..e4c94cb
+--- /dev/null
++++ b/linux/n3ds_mem.h
+@@ -0,0 +1,223 @@
++/* PokeJohn: the 3DS Pokemon companion, step 1 (memory bridge + party).
++ *
++ * The stock azahar_libretro.dll cannot show a game's memory to the host: its libretro memory map is made once at load,
++ * before the game has allocated its heap. The PokeJohn build of the core (core/azahar-read-memory.patch) exports
++ *     unsigned pokejohn_read_memory(unsigned addr, void *out, unsigned len)
++ * which reads the game's virtual memory (what the Android app's N3dsNative.readMemory does), to be called between
++ * two retro_run() calls. This file finds that function, reads the party of X / Y, Omega Ruby / Alpha Sapphire and
++ * Sun / Moon (USA addresses from the Android app's Gen6Reader), decodes the Pokemon (PK6 / PK7: LCRNG cipher, four
++ * shuffled 56-byte blocks, checksum) and keeps them in n3dsParty[] for the companion to draw. For now it only logs.
++ *
++ * Include it after <dlfcn.h> (or the host's dlsym shim). Everything is static: no new source file to build.
++ *
++ * Environment:
++ *   PD_3DS_MEM="08CE1CE8:64"   once every 2 s, print that many bytes (max 256) at that 3DS address (hex), to find
++ *                               addresses of another region or game version.
++ */
++#ifndef PD_N3DS_MEM_H
++#define PD_N3DS_MEM_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define N3DS_STORED 0xE8u /* a Pokemon's stored record */
++#define N3DS_PARTY 0x104u /* + the party stats (level, HP, stats) */
++
++struct n3ds_mon {
++  int species, form, level, hp, maxHp, nature, ability, heldItem, exp;
++  int moves[4], pp[4], ivs[6], evs[6];
++  bool egg, shiny, female;
++  char nick[25]; /* ASCII; anything else shown as '?' */
++};
++
++struct n3ds_cfg {
++  const char *name;
++  uint32_t party, stride, statsAt;
++};
++
++/* USA copies, from the Android app (Gen6Reader.kt POKEMON_X_USA / POKEMON_ORAS_USA / POKEMON_SM_USA). */
++static const struct n3ds_cfg n3dsCfgs[] = {
++    {"X / Y", 0x08CE1CE8u, 0x1E4u, 0x158u},
++    {"Omega Ruby / Alpha Sapphire", 0x08CF727Cu, 0x1E4u, 0x158u},
++    {"Sun / Moon", 0x34195E10u, 0x1E4u, 0x158u},
++};
++
++static unsigned (*n3dsRead)(unsigned, void *, unsigned);
++static int n3dsReadState; /* 0 not looked for, 1 found, -1 the core has no such function */
++static struct n3ds_mon n3dsParty[6];
++static int n3dsPartyCount;
++static const char *n3dsGame; /* name of the config the party was found with, or NULL */
++static uint32_t n3dsLastHash;
++
++static const char n3dsOrders[24][5] = {
++    "ABCD", "ABDC", "ACBD", "ACDB", "ADBC", "ADCB", "BACD", "BADC", "BCAD", "BCDA", "BDAC", "BDCA",
++    "CABD", "CADB", "CBAD", "CBDA", "CDAB", "CDBA", "DABC", "DACB", "DBAC", "DBCA", "DCAB", "DCBA",
++};
++
++static uint16_t n3ds_u16(const uint8_t *p, unsigned at) { return (uint16_t)(p[at] | (p[at + 1] << 8)); }
++static uint32_t n3ds_u32(const uint8_t *p, unsigned at) {
++  return (uint32_t)p[at] | ((uint32_t)p[at + 1] << 8) | ((uint32_t)p[at + 2] << 16) | ((uint32_t)p[at + 3] << 24);
++}
++
++/* A PK6 / PK7 (0x104 bytes: the record and its party stats) decrypted and unshuffled into [plain]; false when its
++ * checksum is off (empty slot, or not a Pokemon). */
++static bool n3ds_pk_decrypt(const uint8_t *raw, uint8_t *plain) {
++  const uint32_t ec = n3ds_u32(raw, 0);
++  uint8_t out[N3DS_PARTY];
++  memcpy(out, raw, N3DS_PARTY);
++  uint32_t seed = ec;
++  for (unsigned i = 8; i < N3DS_PARTY; i += 2) {
++    if (i == N3DS_STORED)
++      seed = ec; /* the party stats: the cipher starts again */
++    seed = seed * 0x41C64E6Du + 0x6073u;
++    const uint16_t v = (uint16_t)(n3ds_u16(raw, i) ^ (uint16_t)(seed >> 16));
++    out[i] = (uint8_t)(v & 0xFF);
++    out[i + 1] = (uint8_t)(v >> 8);
++  }
++  const char *order = n3dsOrders[((ec >> 13) & 31) % 24];
++  memcpy(plain, out, N3DS_PARTY);
++  for (unsigned k = 0; k < 4; k++) {
++    const unsigned dest = (unsigned)(order[k] - 'A');
++    memcpy(plain + 8 + 56 * dest, out + 8 + 56 * k, 56);
++  }
++  uint16_t sum = 0;
++  for (unsigned j = 8; j < N3DS_STORED; j += 2)
++    sum = (uint16_t)(sum + n3ds_u16(plain, j));
++  return sum == n3ds_u16(plain, 6);
++}
++
++/* One party slot (0x104 raw bytes) decoded; false for an empty or invalid slot. */
++static bool n3ds_pk_decode(const uint8_t *raw, struct n3ds_mon *m) {
++  uint8_t p[N3DS_PARTY];
++  if (!n3ds_pk_decrypt(raw, p))
++    return false;
++  memset(m, 0, sizeof *m);
++  m->species = n3ds_u16(p, 0x08);
++  m->level = p[0xEC];
++  m->maxHp = n3ds_u16(p, 0xF2);
++  if (m->species == 0 || m->species > 1000 || m->level < 1 || m->level > 100 || m->maxHp == 0)
++    return false; /* a decrypted slot that is not a believable Pokemon */
++  const uint32_t pid = n3ds_u32(p, 0x18);
++  const uint16_t tid = n3ds_u16(p, 0x0C), sid = n3ds_u16(p, 0x0E);
++  m->form = p[0x1D] >> 3;
++  m->female = (p[0x1D] & 2) != 0;
++  m->heldItem = n3ds_u16(p, 0x0A);
++  m->ability = p[0x14];
++  m->nature = p[0x1C];
++  m->exp = (int)n3ds_u32(p, 0x10);
++  m->hp = n3ds_u16(p, 0xF0);
++  m->shiny = ((tid ^ sid ^ (pid >> 16) ^ (pid & 0xFFFF)) & 0xFFFF) < 16;
++  const uint32_t ivw = n3ds_u32(p, 0x74);
++  m->egg = ((ivw >> 30) & 1) != 0;
++  for (int i = 0; i < 6; i++) {
++    m->ivs[i] = (int)((ivw >> (5 * i)) & 0x1F);
++    m->evs[i] = p[0x1E + i];
++  }
++  for (int i = 0; i < 4; i++) {
++    m->moves[i] = n3ds_u16(p, 0x5A + i * 2);
++    m->pp[i] = p[0x62 + i];
++  }
++  for (int i = 0; i < 12; i++) { /* the nickname, UTF-16 at +0x40 */
++    const uint16_t c = n3ds_u16(p, 0x40 + i * 2);
++    if (c == 0)
++      break;
++    m->nick[i] = (c >= 0x20 && c < 0x7F) ? (char)c : '?';
++  }
++  return true;
++}
++
++/* The party of [c] from game memory through [read]; how many Pokemon decoded (slots in order, empty ones skipped). */
++static int n3ds_read_party(const struct n3ds_cfg *c, unsigned (*read)(unsigned, void *, unsigned),
++                           struct n3ds_mon *out) {
++  static uint8_t buf[6 * 0x1E4];
++  if (c->stride > 0x1E4u || read(c->party, buf, 6 * c->stride) == 0)
++    return 0;
++  int n = 0;
++  for (unsigned slot = 0; slot < 6; slot++) {
++    const uint8_t *at = buf + slot * c->stride;
++    uint8_t raw[N3DS_PARTY];
++    memcpy(raw, at, N3DS_STORED);
++    memcpy(raw + N3DS_STORED, at + c->statsAt, N3DS_PARTY - N3DS_STORED);
++    if (n3ds_pk_decode(raw, &out[n]))
++      n++;
++  }
++  return n;
++}
++
++static void n3ds_mem_hexdump(unsigned addr, unsigned len) {
++  uint8_t b[256];
++  if (len > sizeof b)
++    len = sizeof b;
++  if (!n3dsRead || n3dsRead(addr, b, len) == 0) {
++    fprintf(stderr, "3DS memory: nothing read at %08X\n", addr);
++    return;
++  }
++  fprintf(stderr, "3DS memory %08X:", addr);
++  for (unsigned i = 0; i < len; i++)
++    fprintf(stderr, "%s%02X", (i % 16 == 0) ? "\n  " : " ", b[i]);
++  fputc('\n', stderr);
++}
++
++/* Call after each displayed frame while a 3DS game runs ([dl] the core's library handle). Does its work every 120th
++ * frame: finds the core's read function, then looks for a party at each known address. True when a party was found or
++ * changed on this call. */
++static bool n3ds_mem_tick(void *dl, int frames) {
++  bool changed = false;
++  if (frames % 120 != 7)
++    return false;
++  if (n3dsReadState == 0) {
++    *(void **)&n3dsRead = dl ? dlsym(dl, "pokejohn_read_memory") : NULL;
++    n3dsReadState = n3dsRead ? 1 : -1;
++    fprintf(stderr, n3dsRead ? "3DS memory: the core can read game memory\n"
++                             : "3DS memory: this azahar_libretro.dll is the stock one (no pokejohn_read_memory)\n");
++  }
++  if (n3dsReadState != 1)
++    return false;
++  const char *dump = getenv("PD_3DS_MEM");
++  if (dump && *dump) {
++    unsigned a = 0, n = 64;
++    if (sscanf(dump, "%x:%u", &a, &n) >= 1)
++      n3ds_mem_hexdump(a, n);
++  }
++  const struct n3ds_cfg *found = NULL;
++  struct n3ds_mon mons[6];
++  int count = 0;
++  for (size_t i = 0; i < sizeof n3dsCfgs / sizeof n3dsCfgs[0] && !found; i++) {
++    count = n3ds_read_party(&n3dsCfgs[i], n3dsRead, mons);
++    if (count > 0)
++      found = &n3dsCfgs[i];
++  }
++  uint32_t hash = 2166136261u;
++  for (int i = 0; i < count; i++)
++    hash = (hash ^ (uint32_t)(mons[i].species * 131 + mons[i].level * 7 + mons[i].hp)) * 16777619u;
++  if (found) {
++    memcpy(n3dsParty, mons, sizeof mons);
++    n3dsPartyCount = count;
++    n3dsGame = found->name;
++    if (hash != n3dsLastHash) {
++      changed = true; /* the host shows a notice */
++      n3dsLastHash = hash;
++      fprintf(stderr, "3DS party (%s):\n", found->name);
++      for (int i = 0; i < count; i++)
++        fprintf(stderr, "  %d: species %d Lv%d HP %d/%d nature %d ability %d IVs %d/%d/%d/%d/%d/%d moves %d,%d,%d,%d%s%s \"%s\"\n",
++                i + 1, mons[i].species, mons[i].level, mons[i].hp, mons[i].maxHp, mons[i].nature, mons[i].ability,
++                mons[i].ivs[0], mons[i].ivs[1], mons[i].ivs[2], mons[i].ivs[3], mons[i].ivs[4], mons[i].ivs[5],
++                mons[i].moves[0], mons[i].moves[1], mons[i].moves[2], mons[i].moves[3], mons[i].shiny ? " SHINY" : "",
++                mons[i].egg ? " EGG" : "", mons[i].nick);
++    }
++  } else {
++    static int miss;
++    n3dsPartyCount = 0;
++    n3dsGame = NULL;
++    n3dsLastHash = 0;
++    if (miss++ % 15 == 0) /* the first time, then every half minute */
++      fprintf(stderr, "3DS party: not found (no save loaded yet, or another region's addresses)\n");
++  }
++  fflush(stderr);
++  return changed;
++}
++
++#endif
 diff --git a/linux/stb_image.h b/linux/stb_image.h
 new file mode 100644
 index 0000000..9e65b83
