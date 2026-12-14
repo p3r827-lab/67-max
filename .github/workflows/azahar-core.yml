@@ -1,0 +1,61 @@
+name: Azahar core (with memory read)
+
+# Builds azahar_libretro.dll 2127.1 exactly like Azahar's own Windows libretro job,
+# plus core/azahar-read-memory.patch (one exported function: pokejohn_read_memory).
+# Runs when this file or the patch changes on any branch. Takes a long time (30-90 min).
+on:
+  push:
+    paths:
+      - 'core/azahar-read-memory.patch'
+      - '.github/workflows/azahar-core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      IMAGE: reallibretroretroarch/libretro-build-mxe-win-cross-cores:mingw12
+      TAG: '2127.1'
+    steps:
+      - name: Get this repo (the patch)
+        uses: actions/checkout@v4
+        with:
+          path: pj
+
+      - name: Get Azahar ${{ env.TAG }} and apply the patch
+        run: |
+          git clone --branch "$TAG" https://github.com/azahar-emu/azahar azahar
+          cd azahar
+          git submodule update --init --recursive --depth 1 --jobs 4
+          git apply --check ../pj/core/azahar-read-memory.patch
+          git apply ../pj/core/azahar-read-memory.patch
+          grep -c pokejohn_read_memory src/citra_libretro/citra_libretro.cpp
+
+      - name: Build in the cross container
+        run: |
+          docker pull "$IMAGE"
+          docker run --rm --user root \
+            -v "${GITHUB_WORKSPACE}/azahar:/src" -w /src "$IMAGE" \
+            bash -lc "x86_64-w64-mingw32.static-cmake -DENABLE_LIBRETRO=ON -DENABLE_LTO=OFF -DENABLE_TESTS=OFF -G Ninja . -B build/windows-x86_64 && \
+                      x86_64-w64-mingw32.static-cmake --build build/windows-x86_64 --target citra_libretro --config Release -j \$(nproc) && \
+                      x86_64-w64-mingw32.static-strip -s build/windows-x86_64/bin/Release/azahar_libretro.dll"
+
+      - name: Check the export and pack
+        run: |
+          DLL=azahar/build/windows-x86_64/bin/Release/azahar_libretro.dll
+          ls -l "$DLL"
+          if grep -q pokejohn_read_memory "$DLL"; then echo "pokejohn_read_memory is exported"; else echo "MISSING EXPORT"; exit 1; fi
+          mkdir out
+          zip -j -9 out/azahar-libretro-windows-x86_64-2127.1.zip "$DLL"
+          ls -l out
+
+      - name: Upload the core
+        uses: actions/upload-artifact@v4
+        with:
+          name: azahar-core-${{ github.run_number }}
+          path: out/azahar-libretro-windows-x86_64-2127.1.zip
+          retention-days: 30
