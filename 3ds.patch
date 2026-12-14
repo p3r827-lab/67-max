@@ -30,36 +30,8 @@ index f6f25b0..bd7d1ea 100644
  
  // The top screen: the name, then up to three lines of help.
  void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, const char* line3);
-diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
-index 112dfe6..2b9d00b 100644
---- a/3ds/core/pd_ui_settings.c
-+++ b/3ds/core/pd_ui_settings.c
-@@ -216,6 +216,14 @@ static int rail_current(struct pd_ui* ui) {
- // SETTINGS' group tabs (TabRail, outside the card - the user's call): a tab chip's frame each, the open group's white with a
- // red label like the bar's, sharing the rail's height out; a tap scrolls the list to that group. The D-pad's rail cursor
- // (LEFT from the rows) has a red frame of its own.
-+// The open tab's label: its own colour, unless that is too close to the tab's face (orange text on an orange tab), then white
-+// (dark on a very light face).
-+static uint32_t rail_text(uint32_t fill, uint32_t text) {
-+    const int lf = (int) (((fill >> 16 & 0xFF) * 299 + (fill >> 8 & 0xFF) * 587 + (fill & 0xFF) * 114) / 1000);
-+    const int lt = (int) (((text >> 16 & 0xFF) * 299 + (text >> 8 & 0xFF) * 587 + (text & 0xFF) * 114) / 1000);
-+    if ((lf > lt ? lf - lt : lt - lf) >= 90) return text;
-+    return lf < 190 ? 0xFFFFFF : 0x202020;
-+}
- static void group_rail(struct pd_ui* ui, struct pd_canvas* c, int x, int y, int w, int h, int scroll) {
-     int selected = ui->settingsRail >= 0 && ui->settingsRail < groupCount ? ui->settingsRail : rail_current(ui);
-     (void) scroll;
-@@ -228,7 +236,7 @@ static void group_rail(struct pd_ui* ui, struct pd_canvas* c, int x, int y, int
-         bool on = i == selected || ui->pressedId == HIT_SETTINGS_GROUP + i;
-         pd_chip_face(c, x, ty, w, th, on);
-         pd_text_fit(c, x + 4 + (w - 8 - pd_text_width(groupName[i]) > 0 ? (w - 8 - pd_text_width(groupName[i])) / 2 : 0),
--                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? PD_VALUE : PD_LABEL,
-+                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? rail_text(pd_cur->tabSelectedFill, PD_VALUE) : PD_LABEL,
-                     pd_style ? pd_chip_shadow(on) : on ? PD_VALUE_SHADOW : PD_LABEL_SHADOW);
-         ui_add_hit(ui, x, ty, w, th, HIT_SETTINGS_GROUP + i);
-         if (ui->settingsRail == i) settings_outline(c, x - 1, ty - 1, w + 2, th + 2);
 diff --git a/linux/library.c b/linux/library.c
-index 2319723..b5ef9c4 100644
+index 2319723..5f3fc8e 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -124,7 +96,18 @@ index 2319723..b5ef9c4 100644
                   : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                     !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
                   : !strcasecmp(ext, ".gbc") ? C_GBC
-@@ -4163,9 +4174,10 @@ static const struct look LOOKS[V_COUNT] = {
+@@ -3205,7 +3216,9 @@ static void step_view(int dir) {
+ 
+ /* SETTINGS' rows: the library's three, then the host's, BUTTON COLORS (after the host's A/B BUTTONS), then VERSION and
+  * LICENSES. */
+-enum { SET_DARK, SET_THEME, SET_ASPECT, SET_OWN };
++/* PokeJohn: DARK MODE and THEME are not rows any more (the grey and orange look ignores both): their numbers are negative, so
++ * no row ever is one and the code for them below is never reached. */
++enum { SET_ASPECT, SET_OWN, SET_DARK = -1, SET_THEME = -2 };
+ static int host_rows(void) { return host ? host->settings : 0; }
+ // + BUTTON COLORS, HIDDEN GAMES, SEND A BUG REPORT (where this build can send one), VERSION, LICENSES
+ static int bug_row(void) { return pd_bug_available() ? SET_OWN + host_rows() + 2 : -1; }
+@@ -4163,9 +4176,10 @@ static const struct look LOOKS[V_COUNT] = {
      {0x2F7FD8, 0x2670C4, 0xFFFFFF, 0x0C315E}, {0x8A8A94, 0x7A7A84, 0xFFFFFF, 0x3A3A42},
      {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
      {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
@@ -136,7 +119,7 @@ index 2319723..b5ef9c4 100644
  static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
  #ifdef PD_RETROACHIEVEMENTS
                                                  , "RETRO"
-@@ -4416,6 +4428,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4416,6 +4430,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
   * diagonal stripes in the kind's colours, on one grid of whole pixels. */
  static const char *glyph(char ch) {
    switch (ch) {
@@ -144,7 +127,7 @@ index 2319723..b5ef9c4 100644
    case 'A': return "010101111101101";
    case 'B': return "110101110101110";
    case 'C': return "011100100100011";
-@@ -4434,13 +4447,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
+@@ -4434,13 +4449,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
            : g->console == C_GBC ? V_GBC
            : g->console == C_GBA ? V_GBA
            : g->console == C_GC ? V_GC
@@ -160,7 +143,7 @@ index 2319723..b5ef9c4 100644
    const struct look *k = &LOOKS[v];
    enum { GRID = 18 };
    int cell = s / GRID > 0 ? s / GRID : 1, left = x + (s - cell * GRID) / 2, top = y + (s - cell * GRID) / 2;
-@@ -4539,6 +4552,15 @@ static void played_text(unsigned long long played, char *out, int len) {
+@@ -4539,6 +4554,15 @@ static void played_text(unsigned long long played, char *out, int len) {
    snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
  }
  
@@ -176,7 +159,7 @@ index 2319723..b5ef9c4 100644
  static void draw_games(struct pd_canvas *c) {
    if (!shownCount) {
      int f = pd_list_box(c, contentX, contentY, contentW, 44);
-@@ -4600,11 +4622,11 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4600,11 +4624,11 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -191,7 +174,7 @@ index 2319723..b5ef9c4 100644
        pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
        hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
-@@ -4629,8 +4651,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4629,8 +4653,8 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -202,8 +185,21 @@ index 2319723..b5ef9c4 100644
        int lv[2] = {v, V_HACKS};
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
+@@ -4907,8 +4931,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+     *slash = 0;
+   static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC"}; // by enum console
+   const char *labels[6] = {"FILE", "FOLDER", "SIZE", "CONSOLE", "SHA-1", "SAVE"};
+-  const char *values[6] = {g->file, folder, size, CONSOLES[g->console], g->sha1Known ? g->sha1 : "...",
+-                           infoSave[0] ? infoSave : pd_tr("none yet")};
++  const bool is3ds = is_3ds_file(g);
++  const char *values[6] = {g->file, folder, size, is3ds ? "3DS" : CONSOLES[g->console],
++                           g->sha1Known ? g->sha1 : g->console == C_DS ? "-" : "...",
++                           infoSave[0] ? infoSave : is3ds ? pd_tr("kept by the 3DS core") : pd_tr("none yet")};
+   int w = c->w - 80 > 520 ? 520 : c->w - 80, rowH = 22, h = 27 + 8 + 6 * rowH + 8;
+   int x = (c->w - w) / 2, y = (c->h - h) / 2;
+   int hf = pd_header_box(c, x, y, w, 26);
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..f0e1376 100644
+index 65cd9db..9030c09 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
@@ -249,11 +245,81 @@ index 65cd9db..f0e1376 100644
    // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
    if (k->keysym.sym == SDLK_F3) {
      for (int i = 0; i < KB_COUNT; i++)
-@@ -2257,6 +2270,247 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2033,6 +2046,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
+   return gc_cards_backup_in(gc, into, 0);
+ }
+ 
++/* The 3DS (Azahar) saves before a game opens, the way the GameCube cards are backed up: the core keeps them under the saves
++ * folder's Azahar/sdmc/Nintendo 3DS (each game's data, the extra data) and Azahar/nand/data, and every file there gets
++ * save_backup_as's copy into the same place under DIR/3DS, the newest 10 distinct, compared byte for byte. The installed
++ * games' own folders ("content") and the shader and cache folders are left out. Unlike a battery save, a file that can't
++ * be backed up doesn't keep the game closed: the caller goes on. */
++static bool citra_saves_backup_in(const char *from, const char *into, int depth) {
++  DIR *d = opendir(from);
++  if (!d)
++    return true;
++  bool ok = true;
++  for (struct dirent *e; (e = readdir(d));) {
++    if (e->d_name[0] == '.' || !strcmp(e->d_name, "content") || !strcmp(e->d_name, "shaders") ||
++        !strcmp(e->d_name, "cache") || !strcmp(e->d_name, "temp"))
++      continue;
++    char src[PATH_MAX * 2], dest[PATH_MAX * 2];
++    if (snprintf(src, sizeof src, "%s/%s", from, e->d_name) >= (int)sizeof src ||
++        snprintf(dest, sizeof dest, "%s/%s", into, e->d_name) >= (int)sizeof dest) {
++      ok = false;
++      continue;
++    }
++    DIR *sub = opendir(src);
++    if (sub) {
++      closedir(sub);
++      if (depth >= 14)
++        continue; // deeper than a 3DS save lies
++      if (exists(dest) || pd_mkdir(dest) == 0)
++        ok = citra_saves_backup_in(src, dest, depth + 1) && ok;
++      else
++        ok = false;
++    } else {
++      struct stat st;
++      if (stat(src, &st) == 0 && st.st_size > (64 << 20))
++        continue; // too big for a backup copy (save_backup_as reads up to 64 MB)
++      ok = save_backup_as(src, NULL, into, true) && ok;
++    }
++  }
++  closedir(d);
++  return ok;
++}
++static bool citra_saves_backup(const char *saves, const char *backups) {
++  static const char *const parts[][2] = {{"sdmc/Nintendo 3DS", "sdmc"}, {"nand/data", "nand"}};
++  bool ok = true;
++  for (int i = 0; i < 2; i++) {
++    char from[PATH_MAX * 2], into[PATH_MAX * 2], base[PATH_MAX * 2];
++    if (snprintf(from, sizeof from, "%s/Azahar/%s", saves, parts[i][0]) >= (int)sizeof from ||
++        snprintf(base, sizeof base, "%s/3DS", backups) >= (int)sizeof base ||
++        snprintf(into, sizeof into, "%s/%s", base, parts[i][1]) >= (int)sizeof into)
++      return false;
++    DIR *d = opendir(from);
++    if (!d)
++      continue; // nothing saved there yet
++    closedir(d);
++    if ((!exists(backups) && pd_mkdir(backups) != 0) || (!exists(base) && pd_mkdir(base) != 0) ||
++        (!exists(into) && pd_mkdir(into) != 0)) {
++      ok = false;
++      continue;
++    }
++    ok = citra_saves_backup_in(from, into, 0) && ok;
++  }
++  return ok;
++}
++
+ /* ---- the core ---- */
+ static struct {
+   void *dl;
+@@ -2257,6 +2332,248 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
 +static bool coreIsCitra;   // the 3DS core (Azahar), which draws with OpenGL like the GameCube one
++static bool citraSkipCopy; // fast-forward: this run's frame is not shown, so it is not copied out of the GPU
 +/* 3DS internal resolution, 1x (400x240 per screen) up to 18x. The frame is read back through the CPU, so this is the cost:
 + * 5x draws 2000x2400 with both screens and runs about 20 fps even on a fast card; 3x (1200x1440) is the default. The player
 + * changes it with a "scale=N" line in 3ds_layout.ini (no rebuild); it is read when a 3DS game starts. */
@@ -497,7 +563,57 @@ index 65cd9db..f0e1376 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2552,7 +2806,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2448,7 +2765,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+        PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
+        PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
+        PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
+-       PG_PACK_ALIGNMENT = 0x0D05 };
++       PG_PACK_ALIGNMENT = 0x0D05,
++       // the 3DS core's faster frame path (hw_frame_fast): a GPU flip and a read-back that does not wait
++       PG_READ_FRAMEBUFFER = 0x8CA8, PG_DRAW_FRAMEBUFFER = 0x8CA9, PG_COLOR_BUFFER_BIT = 0x4000,
++       PG_PIXEL_PACK_BUFFER = 0x88EB, PG_STREAM_READ = 0x88E1, PG_MAP_READ_BIT = 0x0001, PG_SCISSOR_TEST = 0x0C11 };
++typedef ptrdiff_t PDGLsizeiptr;
++typedef ptrdiff_t PDGLintptr;
+ static SDL_Window *glWindow;
+ static SDL_GLContext glContext;
+ static struct retro_hw_render_callback hwRender;
+@@ -2469,6 +2791,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+ static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
+ static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
+ static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
++static void (PD_GLAPI *pgBlitFramebuffer)(PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLint, PDGLuint, PDGLenum);
++static void (PD_GLAPI *pgGenBuffers)(PDGLsizei, PDGLuint *);
++static void (PD_GLAPI *pgDeleteBuffers)(PDGLsizei, const PDGLuint *);
++static void (PD_GLAPI *pgBindBuffer)(PDGLenum, PDGLuint);
++static void (PD_GLAPI *pgBufferData)(PDGLenum, PDGLsizeiptr, const void *, PDGLenum);
++static void *(PD_GLAPI *pgMapBufferRange)(PDGLenum, PDGLintptr, PDGLsizeiptr, PDGLuint);
++static unsigned char (PD_GLAPI *pgUnmapBuffer)(PDGLenum);
++static unsigned char (PD_GLAPI *pgIsEnabled)(PDGLenum);
++static void (PD_GLAPI *pgEnable)(PDGLenum);
++static void (PD_GLAPI *pgDisable)(PDGLenum);
++static PDGLenum (PD_GLAPI *pgGetError)(void);
+ 
+ #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
+ static bool gl_load(void) {
+@@ -2485,6 +2818,17 @@ static bool gl_load(void) {
+   LOADGL(pgReadPixels, "glReadPixels");
+   LOADGL(pgPixelStorei, "glPixelStorei");
+   LOADGL(pgReadBuffer, "glReadBuffer");
++  LOADGL(pgBlitFramebuffer, "glBlitFramebuffer");
++  LOADGL(pgGenBuffers, "glGenBuffers");
++  LOADGL(pgDeleteBuffers, "glDeleteBuffers");
++  LOADGL(pgBindBuffer, "glBindBuffer");
++  LOADGL(pgBufferData, "glBufferData");
++  LOADGL(pgMapBufferRange, "glMapBufferRange");
++  LOADGL(pgUnmapBuffer, "glUnmapBuffer");
++  LOADGL(pgIsEnabled, "glIsEnabled");
++  LOADGL(pgEnable, "glEnable");
++  LOADGL(pgDisable, "glDisable");
++  LOADGL(pgGetError, "glGetError");
+   return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
+          pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
+          pgPixelStorei && pgReadBuffer;
+@@ -2552,7 +2896,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -506,7 +622,7 @@ index 65cd9db..f0e1376 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +2817,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +2907,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -515,7 +631,207 @@ index 65cd9db..f0e1376 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2707,6 +2961,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2576,13 +2920,146 @@ static bool hw_render_request(void *data) {
+   // would run its graphics startup before Dolphin has picked a backend.
+   return true;
+ }
++/* THE 3DS CORE'S FASTER FRAME PATH. The slow path below waits for the GPU, copies the whole frame to memory, flips it row by
++ * row on the CPU and uploads it again: 19 MB each step at 5x. This one flips on the GPU (a blit into a second framebuffer),
++ * starts the read-back into a pixel buffer without waiting, and shows the PREVIOUS frame's buffer (one frame late), so the GPU
++ * and the CPU work at the same time and nothing is flipped on the CPU. glFlipped (the cover reads it) is refreshed every
++ * 15th frame. Any trouble (a missing GL function, an incomplete framebuffer, a GL error, a buffer that won't map) switches
++ * it off for the rest of the game and the slow path takes over. PD_3DS_SLOW=1 turns it off from the start. */
++static PDGLuint glFlipFbo, glFlipTex, glPbo[2];
++static int glFlipW, glFlipH, glPboW[2], glPboH[2], glPboNext, glFastCount;
++static bool glPboHave[2], glFastOff, glFastLogged;
++static size_t glFlippedSize; // what the fast path last made glFlipped (glPixelsSize is the slow path's)
++static bool hw_fast_free(void) {
++  if (glPbo[0] || glPbo[1])
++    pgDeleteBuffers(2, glPbo);
++  glPbo[0] = glPbo[1] = 0;
++  if (glFlipFbo)
++    pgDeleteFramebuffers(1, &glFlipFbo);
++  if (glFlipTex)
++    pgDeleteTextures(1, &glFlipTex);
++  glFlipFbo = glFlipTex = 0;
++  glFlipW = glFlipH = 0;
++  glPboHave[0] = glPboHave[1] = false;
++  return false;
++}
++static bool hw_fast_make(int w, int h) {
++  if (glFlipFbo && glPbo[0] && w == glFlipW && h == glFlipH)
++    return true;
++  hw_fast_free();
++  pgGenTextures(1, &glFlipTex);
++  pgBindTexture(PG_TEXTURE_2D, glFlipTex);
++  pgTexParameteri(PG_TEXTURE_2D, PG_TEXTURE_MIN_FILTER, PG_NEAREST);
++  pgTexParameteri(PG_TEXTURE_2D, PG_TEXTURE_MAG_FILTER, PG_NEAREST);
++  pgTexImage2D(PG_TEXTURE_2D, 0, PG_RGBA8, w, h, 0, PG_RGBA, PG_UNSIGNED_BYTE, NULL);
++  pgGenFramebuffers(1, &glFlipFbo);
++  pgBindFramebuffer(PG_FRAMEBUFFER, glFlipFbo);
++  pgFramebufferTexture2D(PG_FRAMEBUFFER, PG_COLOR_ATTACHMENT0, PG_TEXTURE_2D, glFlipTex, 0);
++  const bool complete = pgCheckFramebufferStatus(PG_FRAMEBUFFER) == PG_FRAMEBUFFER_COMPLETE;
++  pgBindFramebuffer(PG_FRAMEBUFFER, glFbo);
++  if (!complete)
++    return hw_fast_free();
++  pgGenBuffers(2, glPbo);
++  for (int i = 0; i < 2; i++) {
++    pgBindBuffer(PG_PIXEL_PACK_BUFFER, glPbo[i]);
++    pgBufferData(PG_PIXEL_PACK_BUFFER, (PDGLsizeiptr)w * h * 4, NULL, PG_STREAM_READ);
++  }
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, 0);
++  glFlipW = w;
++  glFlipH = h;
++  glPboNext = 0;
++  glPboHave[0] = glPboHave[1] = false;
++  return glFlipFbo && glPbo[0] && glPbo[1];
++}
++// False: not done, the caller's slow path draws this frame.
++static bool hw_frame_fast(int w, int h) {
++  if (glFastOff)
++    return false;
++  if (!glFastLogged) {
++    glFastLogged = true;
++    if (getenv("PD_3DS_SLOW")) {
++      glFastOff = true;
++      fprintf(stderr, "3DS: fast frames off (PD_3DS_SLOW)\n");
++      return false;
++    }
++    if (!pgBlitFramebuffer || !pgGenBuffers || !pgDeleteBuffers || !pgBindBuffer || !pgBufferData || !pgMapBufferRange ||
++        !pgUnmapBuffer || !pgIsEnabled || !pgEnable || !pgDisable || !pgGetError) {
++      glFastOff = true;
++      fprintf(stderr, "3DS: fast frames not available (a GL function is missing); using the slow path\n");
++      return false;
++    }
++  }
++  for (int i = 0; i < 8 && pgGetError() != 0; i++) // errors the core left behind are not ours
++    ;
++  if (!hw_fast_make(w, h)) {
++    glFastOff = true;
++    fprintf(stderr, "3DS: fast frames not available (framebuffer or buffers); using the slow path\n");
++    return false;
++  }
++  const bool scissor = pgIsEnabled(PG_SCISSOR_TEST) != 0; // a blit obeys the scissor test: off for it, back as it was
++  if (scissor)
++    pgDisable(PG_SCISSOR_TEST);
++  pgBindFramebuffer(PG_READ_FRAMEBUFFER, glFbo);
++  pgBindFramebuffer(PG_DRAW_FRAMEBUFFER, glFlipFbo);
++  pgBlitFramebuffer(0, 0, w, h, 0, h, w, 0, PG_COLOR_BUFFER_BIT, PG_NEAREST); // the rows turn over on the way
++  pgBindFramebuffer(PG_READ_FRAMEBUFFER, glFlipFbo);
++  pgReadBuffer(PG_COLOR_ATTACHMENT0);
++  pgPixelStorei(PG_PACK_ALIGNMENT, 1);
++  const int cur = glPboNext, prev = 1 - cur;
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, glPbo[cur]);
++  pgReadPixels(0, 0, w, h, PG_RGBA, PG_UNSIGNED_BYTE, NULL); // into the buffer: returns at once
++  glPboW[cur] = w, glPboH[cur] = h, glPboHave[cur] = true;
++  // The frame to show: the one read last time (one frame late), or this one when there is none or its size differs.
++  const int use = glPboHave[prev] && glPboW[prev] == w && glPboH[prev] == h ? prev : cur;
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, glPbo[use]);
++  unsigned char *m = pgMapBufferRange(PG_PIXEL_PACK_BUFFER, 0, (PDGLsizeiptr)w * h * 4, PG_MAP_READ_BIT);
++  bool ok = m != NULL;
++  if (ok) {
++    const size_t need = (size_t)w * h * 4;
++    SDL_Rect r = {0, 0, w, h};
++    SDL_UpdateTexture(frameTexture, &r, m, w * 4);
++    if (glFastCount++ % 15 == 0 || hwFrameW != w || hwFrameH != h) { // the cover's copy (the first frame's, and one when the size changes)
++      if (!glFlipped || glFlippedSize != need) {
++        unsigned char *b = realloc(glFlipped, need);
++        if (b) {
++          glFlipped = b;
++          glFlippedSize = need;
++        }
++      }
++      if (glFlipped && glFlippedSize == need) {
++        memcpy(glFlipped, m, need);
++        hwFrameW = w;
++        hwFrameH = h;
++      }
++    }
++    pgUnmapBuffer(PG_PIXEL_PACK_BUFFER);
++    if (use == prev)
++      glPboHave[prev] = false; // shown. (A frame shown straight away stays, so the next frame shows it once more: the one frame of delay starts here.)
++  }
++  pgBindBuffer(PG_PIXEL_PACK_BUFFER, 0);
++  glPboNext = prev;
++  pgBindFramebuffer(PG_FRAMEBUFFER, glFbo); // both bindings as the slow path leaves them
++  if (scissor)
++    pgEnable(PG_SCISSOR_TEST);
++  if (!ok || (glFastCount <= 3 && pgGetError() != 0)) { // (the GL error is looked for on the first frames only)
++    glFastOff = true;
++    hw_fast_free();
++    fprintf(stderr, "3DS: fast frames failed (%s); using the slow path\n", ok ? "GL error" : "buffer would not map");
++    return ok; // a frame that was shown stays shown; otherwise the slow path draws this one
++  }
++  if (glFastCount == 1)
++    fprintf(stderr, "3DS: fast frames on (%dx%d)\n", w, h);
++  return true;
++}
+ // The core's frame in its framebuffer, read back and flipped into the host's texture (GL reads bottom-up).
+-static void hw_frame(int w, int h) {
++static void hw_frame_run(int w, int h) {
+   if (!glContext || !glFbo || w <= 0 || h <= 0 || !frameTexture)
+     return;
+   SDL_GL_MakeCurrent(glWindow, glContext);
+   if (!gl_fbo_make(w, h))
+     return;
++  if (coreIsCitra && hw_frame_fast(w, h))
++    return;
+   const size_t need = (size_t)w * (size_t)h * 4;
+   if (need > glPixelsSize) {
+     unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
+@@ -2606,6 +3083,23 @@ static void hw_frame(int w, int h) {
+   SDL_Rect r = {0, 0, w, h};
+   SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
+ }
++/* hw_frame_run with a clock on it for the 3DS core: every 120 frames stderr says how long the read-back took on average, so a
++ * slow game can be told apart (this copy, or the core's own drawing and emulation). */
++static void hw_frame(int w, int h) {
++  if (!coreIsCitra) {
++    hw_frame_run(w, h);
++    return;
++  }
++  static Uint64 total, n;
++  const Uint64 t0 = SDL_GetPerformanceCounter();
++  hw_frame_run(w, h);
++  total += SDL_GetPerformanceCounter() - t0;
++  if (++n == 120) {
++    fprintf(stderr, "3DS: frame copy %.2f ms on average (%s path)\n", (double)total * 1000.0 / (double)SDL_GetPerformanceFrequency() / 120.0,
++            glFastOff ? "slow" : "fast");
++    total = n = 0;
++  }
++}
+ static void hw_resize(int w, int h) {
+   if (!hwOn || !glContext || w <= 0 || h <= 0)
+     return;
+@@ -2623,12 +3117,16 @@ static void hw_close(void) {
+     pgDeleteTextures(1, &glTex);
+   if (glFbo)
+     pgDeleteFramebuffers(1, &glFbo);
++  hw_fast_free();
++  glFastOff = glFastLogged = false;
++  glFastCount = 0;
+   glTex = glFbo = 0;
+   glFboW = glFboH = 0;
+   free(glPixels);
+   free(glFlipped);
+   glPixels = glFlipped = NULL;
+   glPixelsSize = 0;
++  glFlippedSize = 0;
+   SDL_GL_DeleteContext(glContext);
+   glContext = NULL;
+   if (glWindow)
+@@ -2685,6 +3183,10 @@ static bool environment(unsigned cmd, void *data) {
+       v->value = panelValue;
+     if (!strcmp(v->key, "pokedaisy_window"))
+       v->value = windowValue;
++    // The DS core takes the game status bar's strip off its picture's area only where this host draws that bar: in
++    // fullscreen. In a window the top bar owns the strip and the status bar is not drawn, so the picture keeps the whole area.
++    if (!strcmp(v->key, "pokedaisy_status_strip"))
++      v->value = window_is_fullscreen() ? "enabled" : "disabled";
+     // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
+     if (!strcmp(v->key, "pokedaisy_aspect"))
+       v->value = "auto";
+@@ -2707,6 +3209,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -544,7 +860,7 @@ index 65cd9db..f0e1376 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3040,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3288,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -553,7 +869,7 @@ index 65cd9db..f0e1376 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3060,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3308,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -562,7 +878,17 @@ index 65cd9db..f0e1376 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3437,6 +3715,42 @@ static bool bar_visible(void) {
+@@ -3067,7 +3593,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+         shownW = w, shownH = h;
+       }
+ #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
+-      hw_frame((int)w, (int)h);
++      if (!citraSkipCopy) // FAST-FORWARD: only the last frame of a batch is copied out (the core still draws each one)
++        hw_frame((int)w, (int)h);
+ #endif
+       frameW = (int)w;
+       frameH = (int)h;
+@@ -3437,6 +3964,42 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -605,7 +931,7 @@ index 65cd9db..f0e1376 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +3804,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4053,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -614,7 +940,7 @@ index 65cd9db..f0e1376 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +4689,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +4938,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -629,7 +955,29 @@ index 65cd9db..f0e1376 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4720,6 +5042,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4603,9 +5174,19 @@ static void cover_grab(void) {
+     return;
+   uint32_t *full = malloc((size_t)from.w * from.h * 4);
+   if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
++    // The list shows this square as a 3:2 picture: the game's whole screen is fitted into that shape (its own proportions,
++    // black bars where it is narrower or wider than 3:2), so a Game Boy or DS picture is not stretched.
++    const double aspect = (double)from.w / (double)from.h;
++    const double fw = aspect <= 1.5 ? aspect / 1.5 : 1.0, fh = aspect <= 1.5 ? 1.0 : 1.5 / aspect;
+     for (int y = 0; y < COVER_S; y++)
+-      for (int x = 0; x < COVER_S; x++)
+-        coverSnap[y * COVER_S + x] = full[(y * from.h / COVER_S) * from.w + x * from.w / COVER_S] & 0xFFFFFF;
++      for (int x = 0; x < COVER_S; x++) {
++        const double u = ((x + 0.5) / COVER_S - 0.5) / fw + 0.5, v = ((y + 0.5) / COVER_S - 0.5) / fh + 0.5;
++        if (u < 0 || u >= 1 || v < 0 || v >= 1) {
++          coverSnap[y * COVER_S + x] = 0;
++          continue;
++        }
++        coverSnap[y * COVER_S + x] = full[(int)(v * from.h) * from.w + (int)(u * from.w)] & 0xFFFFFF;
++      }
+     coverHave = true;
+   }
+   free(full);
+@@ -4720,6 +5301,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -639,7 +987,16 @@ index 65cd9db..f0e1376 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4905,7 +5230,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5429,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     notice("Memory card backup failed; game not opened");
+     return;
+   }
++  if (coreIsCitra && !citra_saves_backup(savesDir, backups))
++    fprintf(stderr, "3DS save backup: some files could not be copied; opening the game anyway\n");
+ #ifdef POCKET_CLOUD
+   // A newer save from another device comes down first (backed up before), or the player picks between two.
+   cloudOverList = fromList;
+@@ -4905,7 +5491,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -648,7 +1005,7 @@ index 65cd9db..f0e1376 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5070,6 +5395,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5656,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -660,7 +1017,7 @@ index 65cd9db..f0e1376 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5283,12 +5613,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +5874,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -679,7 +1036,17 @@ index 65cd9db..f0e1376 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -6043,17 +6378,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6494,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+       }
+ #endif
+       for (int i = 0; i < runs && running; i++) {
++        citraSkipCopy = coreIsCitra && i < runs - 1;
+         core.run();
++        citraSkipCopy = false;
+ #ifdef PD_RETROACHIEVEMENTS
+         pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
+ #endif
+@@ -6043,17 +6641,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -8544,3 +8911,237 @@ index 0000000..9e65b83
 +WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 +------------------------------------------------------------------------------
 +*/
+diff --git a/windows/ds-core/pd_ds_core.cpp b/windows/ds-core/pd_ds_core.cpp
+index 0e1566c..186c183 100644
+--- a/windows/ds-core/pd_ds_core.cpp
++++ b/windows/ds-core/pd_ds_core.cpp
+@@ -158,7 +158,10 @@ void frame_area(int& w, int& h)
+     w = panelW > 0 ? panelW : 1280;
+     h = panelH > 0 ? panelH : 720;
+     pd_status_bar bar {};
+-    if (overlay_status(&bar) && bar.enabled && bar.active) {
++    std::string drawn;
++    // The host says whether it draws the status bar's strip (fullscreen); in a window its top bar owns that strip instead.
++    const bool stripShown = !option("pokedaisy_status_strip", drawn) || drawn != "disabled";
++    if (stripShown && overlay_status(&bar) && bar.enabled && bar.active) {
+         const int strip = pd_status_bar_height(h);
+         if (strip > 0 && strip < h / 2) h -= strip;
+     }
+     
+diff --git a/3ds/core/pd_ui.c b/3ds/core/pd_ui.c
+index c2dd948..d678a96 100644
+--- a/3ds/core/pd_ui.c
++++ b/3ds/core/pd_ui.c
+@@ -1049,10 +1049,9 @@ bool pd_ui_touch(struct pd_ui* ui, int x, int y, bool down) {
+ bool pd_ui_wheel(struct pd_ui* ui, int x, int y, int notches) {
+     // Only a list under the pointer scrolls (the same box a drag would); a notch is the D-pad's step through a list.
+     if (!notches || !scroll_area_at(ui, x, y)) return false;
+-    // SETTINGS keeps its cursor's row in view every draw: a notch moves the cursor, as Up / Down do, and the list follows.
++    // SETTINGS: a notch scrolls the list by rows and carries the cursor only when it would leave the view.
+     if (ui->tab == PD_TAB_SETTINGS && ui->overlay == PD_OVERLAY_NONE && !ui->optionSource && ui->settingsNavCount > 0) {
+-        // The cursor's step is the D-pad's: +1 is down the list, -1 up.
+-        pd_ui_settings_control(ui, -notches, false);
++        pd_ui_settings_wheel(ui, notches);
+         return true;
+     }
+     int* scroll = scroll_target(ui);
+diff --git a/3ds/core/pd_ui.h b/3ds/core/pd_ui.h
+index 99417c5..b166f3a 100644
+--- a/3ds/core/pd_ui.h
++++ b/3ds/core/pd_ui.h
+@@ -715,6 +715,8 @@ enum pd_map_input {
+ enum pd_map_input pd_ui_map_control(int* action, int count, int dx, int dy, bool accept, bool back, bool places);
+ int pd_ui_list_step(int selected, int count, int step);
+ bool pd_ui_settings_control(struct pd_ui*, int dy, bool accept);
++/* The mouse wheel over SETTINGS' list: scrolls it (notches + up) and keeps the cursor in view. */
++void pd_ui_settings_wheel(struct pd_ui*, int notches);
+ // SETTINGS' rail: LEFT from the rows takes the cursor onto the group tabs, UP / DOWN move it, A opens the group
+ // (like a tap: the list jumps to its first setting), RIGHT goes back to the rows.
+ bool pd_ui_settings_rail_control(struct pd_ui*, int dx, int dy, bool accept);
+diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
+index 112dfe6..ec89505 100644
+--- a/3ds/core/pd_ui_settings.c
++++ b/3ds/core/pd_ui_settings.c
+@@ -182,6 +182,31 @@ void ui_settings_group(struct pd_ui* ui, int i) {
+     }
+ }
+ 
++/* The mouse wheel over SETTINGS: the list scrolls three rows a notch, as any list does, and the cursor is only carried along
++ * when it would leave the view (so a notch no longer walks the cursor one row, and the rail's highlight follows the group
++ * at the top). PokeJohn. */
++void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
++    const int view = listBottom - listTop;
++    if (!notches || view <= 0) return;
++    ui->settingsRail = -1;
++    ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll - notches * 3 * ROW_H, lastTotal > 0 ? lastTotal : 0, view);
++    int cursor = -1;
++    for (int j = 0; j < ui->settingsNavCount; j++)
++        if (ui->settingsNav[j].id == ui->settingsNavId) cursor = j;
++    if (cursor < 0) return;
++    const int top = ui->settingsNav[cursor].top;
++    if (top >= ui->settingsScroll && top + ROW_H <= ui->settingsScroll + view) return; // still in view
++    int pick = -1;
++    if (top < ui->settingsScroll) { // gone off the top: the first row that shows whole
++        for (int j = 0; j < ui->settingsNavCount && pick < 0; j++)
++            if (ui->settingsNav[j].top >= ui->settingsScroll) pick = j;
++    } else { // gone off the bottom: the last row that shows whole
++        for (int j = ui->settingsNavCount - 1; j >= 0 && pick < 0; j--)
++            if (ui->settingsNav[j].top + ROW_H <= ui->settingsScroll + view) pick = j;
++    }
++    if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
++}
++
+ // FLIGHT AREA (the app's GAMEPLAY row): where TAKE OFF may fly. Two values, so it flips in place.
+ // FONT TYPE: the companion's letters, PIXEL SMALL (the app's default since 2026-11-18) or PIXEL (Pixel Operator).
+ static void font_type_row(struct pd_ui* ui, struct pd_canvas* c, int x, int* y, int w, const struct pd_settings* st) {
+@@ -365,15 +390,9 @@ static void compact_rows(struct pd_ui* ui, struct pd_canvas* c, int ix, int* yp,
+     // The app's LOOK group (DARK MODE, THEME, FONT TYPE) where the host has FONT TYPE (the desktop cores); else DARK MODE
+     // stays in SCREEN.
+     const bool lookGroup = host && host->hasFontType && host->hasCoreRows;
+-    if (host && host->hasCoreRows && !lookGroup) setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+     if (host && host->hasPerf) setting(ui, c, ix, yp, iw, SETTING_PERF, "FPS / CPU", st->showPerf ? "ON" : "OFF");
+     if (lookGroup) {
+         pendingGroup = "LOOK";
+-        setting(ui, c, ix, yp, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+-        const char* themeName = pd_themes[0].label;
+-        for (int i = 0; i < pd_theme_count; i++)
+-            if (pd_themes[i].id == st->theme) themeName = pd_themes[i].label;
+-        setting(ui, c, ix, yp, iw, SETTING_THEME, "THEME", themeName);
+         font_type_row(ui, c, ix, yp, iw, st);
+     } else if (host && host->hasFontType)
+         font_type_row(ui, c, ix, yp, iw, st);
+@@ -525,7 +544,7 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
+     sectionW = iw;
+     if (lastTotal >= 0) ui->settingsScroll = ui_clamp_scroll(ui->settingsScroll, lastTotal, listBottom - listTop);
+     int y = listTop - ui->settingsScroll;
+-    char buf[40];
++    char buf[40], tabsBuf[40];
+     struct pd_settings* st = ui->settings;
+     bool full = host && host->fullSettings;
+     frontScrolled = false; // the host's menu's SETTINGS scrolls to its rows once per draw at most
+@@ -701,15 +720,16 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
+             if (host->flightSupported)
+                 setting(ui, c, ix, &y, iw, SETTING_FLY_ON, "FLY ON", flight_vehicle_label(st->flightVehicle));
+         }
++        // The host's own SCREEN rows (LCD FILTER, FULLSCREEN) close the SCREEN group. Its FF / SPEED ones are the core's FF
++        // SPEED and REWIND above when the host takes PD_ENV_SET_PLAYBACK (which a full page means).
++        if (full) front_rows(ui, c, ix, &y, iw, host, "SCREEN");
+         if (full) {
++            snprintf(tabsBuf, sizeof tabsBuf, pd_tr("%d TABS"), ui_bar_count(ui));
+             group(c, ix, &y, "LOOK");
+-            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+-            setting(ui, c, ix, &y, iw, SETTING_THEME, "THEME", pd_theme_current(st)->label);
+             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
+-            // The host's own SCREEN rows (LCD FILTER, FULLSCREEN). Its FF / SPEED ones are the core's FF SPEED and REWIND
+-            // above when the host takes PD_ENV_SET_PLAYBACK (which a full page means), so only these two groups get them.
+-            front_rows(ui, c, ix, &y, iw, host, "SCREEN");
++            else muted_row(c, ix, &y, iw, "FONT TYPE", "N/A"); // (the group is never an empty heading)
+             group(c, ix, &y, "COMPANION");
++            setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", tabsBuf); // the app's COMPANION group, not the end of CONTROLS
+             if (host->hasCoreRows) muted_row(c, ix, &y, iw, "POKEMON PICTURES", "N/A");
+             setting(ui, c, ix, &y, iw, SETTING_BATTLE_INFO, "BATTLE INFO", st->noBattleInfo ? "OFF" : "ON");
+             if (!st->noBattleInfo) {
+@@ -760,11 +780,12 @@ void ui_settings_tab(struct pd_ui* ui, struct pd_canvas* c, const struct pd_game
+         // and by THEME.
+         if (!full && host && host->hasCoreRows) {
+             if (host->fieldSupported) setting(ui, c, ix, &y, iw, SETTING_AUTO_RUN, "AUTO-RUN", st->autoRun ? "ON" : "OFF");
+-            setting(ui, c, ix, &y, iw, SETTING_DARK, "DARK MODE", st->darkMode ? "ON" : "OFF");
+             if (host->hasFontType) font_type_row(ui, c, ix, &y, iw, st);
+         }
+-        snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
+-        setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", buf);
++        if (!full) {
++            snprintf(buf, sizeof(buf), pd_tr("%d TABS"), ui_bar_count(ui));
++            setting(ui, c, ix, &y, iw, SETTING_TAB_BAR, "TAB BAR", buf);
++        }
+         // The app's APP group: LANGUAGE last (above HELP there). The short list keeps it under the game's own rows.
+         if (full) {
+             // The app's APP group, ending with the rows Android ends it with: TIPS, LANGUAGE, DISCORD, SEND A BUG REPORT,
+diff --git a/linux/libretro-ds/companion_ui.cpp b/linux/libretro-ds/companion_ui.cpp
+index 975f0f6..ac7b7e1 100644
+--- a/linux/libretro-ds/companion_ui.cpp
++++ b/linux/libretro-ds/companion_ui.cpp
+@@ -52,7 +52,7 @@ constexpr Companion::Row defaultOrder[]={
+   Companion::UnlitScreen,Companion::CompanionShaders,Companion::Overlay,Companion::LightCompanion,
+   Companion::DsResolution,Companion::DsTouchScreen,Companion::DsCore,Companion::LookAround,Companion::CompanionView,
+   Companion::SwapScreens,Companion::SingleScreen,Companion::HideBattleMenu,Companion::BattleButtons,
+-  Companion::Theme,Companion::DarkMode,Companion::FontType,Companion::Fps,Companion::CompanionLook,
++  Companion::FontType,Companion::Fps,Companion::CompanionLook, // (PokeJohn: no THEME / DARK MODE rows)
+   Companion::HudButton,Companion::TabBar,Companion::MoreTabs,
+   Companion::BattleStrip,Companion::PokemonPictures,Companion::BattleInfo,Companion::BattleHints,Companion::BattleView,
+   Companion::OneTap,Companion::BattleStyle,Companion::LastBall,Companion::FoeIvs,Companion::BattleFocus,
+@@ -835,8 +835,10 @@ void DsCompanionUi::apply(int row,int v){
+ void DsCompanionUi::build_order(){
+   order.clear();
+   int lastGroup=-1;
++  bool frontsDone[GROUPS]={};
+   auto fronts=[&](int group){
+-    if(group<0)return;
++    if(group<0 || frontsDone[group])return; // each group's host rows once: they were drawn again under APP at the list's end
++    frontsDone[group]=true;
+     for(int i=0;i<frontCount;++i)if(front_group(frontGroup[i])==group)order.push_back(Row(Rows+i));
+   };
+   for(const Row row:defaultOrder){
+@@ -855,7 +857,7 @@ void DsCompanionUi::build_order(){
+     if(group!=lastGroup){fronts(group);lastGroup=group;}
+     order.push_back(row);
+   }
+-  for(int group=0;group<GROUPS;++group)if(group!=lastGroup)fronts(group);
++  for(int group=0;group<GROUPS;++group)fronts(group); // a group the list never reached gets its host rows at the end
+   if(std::find(order.begin(),order.end(),setting)==order.end())setting=GameTitle;
+ }
+ void DsCompanionUi::set_front_rows(int count,const char (*labels)[24],const char (*values)[24],const char (*groups)[16]){
+diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
+index ec89505..544a7f1 100644
+--- a/3ds/core/pd_ui_settings.c
++++ b/3ds/core/pd_ui_settings.c
+@@ -253,8 +253,8 @@ static void group_rail(struct pd_ui* ui, struct pd_canvas* c, int x, int y, int
+         bool on = i == selected || ui->pressedId == HIT_SETTINGS_GROUP + i;
+         pd_chip_face(c, x, ty, w, th, on);
+         pd_text_fit(c, x + 4 + (w - 8 - pd_text_width(groupName[i]) > 0 ? (w - 8 - pd_text_width(groupName[i])) / 2 : 0),
+-                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? PD_VALUE : PD_LABEL,
+-                    pd_style ? pd_chip_shadow(on) : on ? PD_VALUE_SHADOW : PD_LABEL_SHADOW);
++                    pd_text_y(ty, th), w - 8, groupName[i], pd_style ? pd_chip_text(on) : on ? 0xFFFFFF : PD_LABEL,
++                    pd_style ? pd_chip_shadow(on) : on ? PD_NO_SHADOW : PD_LABEL_SHADOW);
+         ui_add_hit(ui, x, ty, w, th, HIT_SETTINGS_GROUP + i);
+         if (ui->settingsRail == i) settings_outline(c, x - 1, ty - 1, w + 2, th + 2);
+         ty += th + gap;
+diff --git a/linux/libretro-ds/companion_ui.cpp b/linux/libretro-ds/companion_ui.cpp
+index ac7b7e1..b30f9da 100644
+--- a/linux/libretro-ds/companion_ui.cpp
++++ b/linux/libretro-ds/companion_ui.cpp
+@@ -927,7 +927,7 @@ void DsCompanionUi::draw_settings(pd_canvas* c){
+     const int openGroup=setting>=Rows?front_group(frontGroup[setting-Rows]):group_of(setting);
+     const bool open=openGroup==i;
+     pd_title_box(c,4,gy,84,gh-1,open?PD_TITLE_FILL:PD_LIST_FILL);
+-    pd_text_fit(c,10,pd_text_y(gy,gh-1),76,pd_tr(groupNames[i]),open?PD_VALUE:PD_TITLE_TEXT,open?PD_VALUE_SHADOW:PD_TITLE_SHADOW);
++    pd_text_fit(c,10,pd_text_y(gy,gh-1),76,pd_tr(groupNames[i]),open?0xFFFFFF:PD_TITLE_TEXT,open?PD_NO_SHADOW:PD_TITLE_SHADOW);
+     ds_touch_add(&hits,4,gy,84,gh-1,HIT_SETTINGS_GROUP+i);
+   }
+ }
+diff --git a/3ds/core/pd_ui_settings.c b/3ds/core/pd_ui_settings.c
+index 544a7f1..fa0e627 100644
+--- a/3ds/core/pd_ui_settings.c
++++ b/3ds/core/pd_ui_settings.c
+@@ -196,13 +196,15 @@ void pd_ui_settings_wheel(struct pd_ui* ui, int notches) {
+     if (cursor < 0) return;
+     const int top = ui->settingsNav[cursor].top;
+     if (top >= ui->settingsScroll && top + ROW_H <= ui->settingsScroll + view) return; // still in view
++    // The cursor left the view: it moves to the nearest row that shows whole (the first from the top edge, the last from the
++    // bottom one). A stretch of rows with nothing to select (N/A rows, readouts) can fill the view: then the cursor stays
++    // where it is, and the D-pad scrolls back to it, instead of jumping to a row far out of sight.
++    const int lo = ui->settingsScroll, hi = lo + view;
+     int pick = -1;
+-    if (top < ui->settingsScroll) { // gone off the top: the first row that shows whole
+-        for (int j = 0; j < ui->settingsNavCount && pick < 0; j++)
+-            if (ui->settingsNav[j].top >= ui->settingsScroll) pick = j;
+-    } else { // gone off the bottom: the last row that shows whole
+-        for (int j = ui->settingsNavCount - 1; j >= 0 && pick < 0; j--)
+-            if (ui->settingsNav[j].top + ROW_H <= ui->settingsScroll + view) pick = j;
++    for (int j = 0; j < ui->settingsNavCount; j++) {
++        const int t = ui->settingsNav[j].top;
++        if (t < lo || t + ROW_H > hi) continue;
++        if (pick < 0 || (top < lo ? t < ui->settingsNav[pick].top : t > ui->settingsNav[pick].top)) pick = j;
+     }
+     if (pick >= 0) ui->settingsNavId = ui->settingsNav[pick].id;
+ }
