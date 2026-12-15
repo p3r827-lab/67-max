@@ -505,7 +505,7 @@ index 975f0f6..b30f9da 100644
    }
  }
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..4f60fb8 100644
+index 65cd9db..e4d47ed 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -88,6 +88,9 @@ static bool open_url(const char *url) {
@@ -631,7 +631,7 @@ index 65cd9db..4f60fb8 100644
  /* ---- the core ---- */
  static struct {
    void *dl;
-@@ -2257,6 +2336,381 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2257,6 +2336,385 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
@@ -684,13 +684,13 @@ index 65cd9db..4f60fb8 100644
 + * background, once per cart (the report is "3ds_scan_<game>.txt" beside host.ini; while it exists nothing is scanned),
 + * only while the companion is on. Read only. An encrypted dump can't be read: nothing is written then. */
 +struct n3dsScanJob {
-+  char cart[1024], report[1100];
++  char cart[1024], report[1100], dump[1100];
 +};
 +static int n3ds_scan_thread(void *arg) {
 +  struct n3dsScanJob *job = (struct n3dsScanJob *)arg;
 +  char part[1120];
 +  snprintf(part, sizeof part, "%s.part", job->report);
-+  const int fonts = n3ds_cart_scan(job->cart, part);
++  const int fonts = n3ds_cart_scan(job->cart, part, job->dump);
 +  if (fonts < 0) {
 +    remove(part);
 +    fprintf(stderr, "3DS scan: this dump can't be read (encrypted?): nothing written\n");
@@ -721,7 +721,11 @@ index 65cd9db..4f60fb8 100644
 +    if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))
 +      tag[k++] = *p;
 +  tag[k] = 0;
-+  snprintf(dirEnd ? dirEnd + 1 : job->report, sizeof job->report - (dirEnd ? (size_t)(dirEnd + 1 - job->report) : 0), "3ds_scan_%s.txt", k ? tag : "game");
++  const size_t dirLen = dirEnd ? (size_t)(dirEnd + 1 - job->report) : 0;
++  memcpy(job->dump, job->report, dirLen);
++  job->dump[dirLen] = 0;
++  snprintf(job->dump + dirLen, sizeof job->dump - dirLen, "3ds_font_%s", k ? tag : "game"); // fonts found: <this>_1.bcfnt ...
++  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan_%s.txt", k ? tag : "game");
 +  FILE *have = fopen(job->report, "rb");
 +  if (have) { // scanned before
 +    fclose(have);
@@ -1013,7 +1017,7 @@ index 65cd9db..4f60fb8 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2448,7 +2902,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+@@ -2448,7 +2906,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
         PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
         PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
         PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
@@ -1027,7 +1031,7 @@ index 65cd9db..4f60fb8 100644
  static SDL_Window *glWindow;
  static SDL_GLContext glContext;
  static struct retro_hw_render_callback hwRender;
-@@ -2469,6 +2928,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+@@ -2469,6 +2932,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
  static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
  static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
  static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
@@ -1045,7 +1049,7 @@ index 65cd9db..4f60fb8 100644
  
  #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
  static bool gl_load(void) {
-@@ -2485,6 +2955,17 @@ static bool gl_load(void) {
+@@ -2485,6 +2959,17 @@ static bool gl_load(void) {
    LOADGL(pgReadPixels, "glReadPixels");
    LOADGL(pgPixelStorei, "glPixelStorei");
    LOADGL(pgReadBuffer, "glReadBuffer");
@@ -1063,7 +1067,7 @@ index 65cd9db..4f60fb8 100644
    return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
           pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
           pgPixelStorei && pgReadBuffer;
-@@ -2552,7 +3033,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +3037,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -1072,7 +1076,7 @@ index 65cd9db..4f60fb8 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +3044,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +3048,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -1081,7 +1085,7 @@ index 65cd9db..4f60fb8 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2576,13 +3057,146 @@ static bool hw_render_request(void *data) {
+@@ -2576,13 +3061,146 @@ static bool hw_render_request(void *data) {
    // would run its graphics startup before Dolphin has picked a backend.
    return true;
  }
@@ -1229,7 +1233,7 @@ index 65cd9db..4f60fb8 100644
    const size_t need = (size_t)w * (size_t)h * 4;
    if (need > glPixelsSize) {
      unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
-@@ -2606,6 +3220,23 @@ static void hw_frame(int w, int h) {
+@@ -2606,6 +3224,23 @@ static void hw_frame(int w, int h) {
    SDL_Rect r = {0, 0, w, h};
    SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
  }
@@ -1253,7 +1257,7 @@ index 65cd9db..4f60fb8 100644
  static void hw_resize(int w, int h) {
    if (!hwOn || !glContext || w <= 0 || h <= 0)
      return;
-@@ -2623,12 +3254,16 @@ static void hw_close(void) {
+@@ -2623,12 +3258,16 @@ static void hw_close(void) {
      pgDeleteTextures(1, &glTex);
    if (glFbo)
      pgDeleteFramebuffers(1, &glFbo);
@@ -1270,7 +1274,7 @@ index 65cd9db..4f60fb8 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2685,6 +3320,10 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2685,6 +3324,10 @@ static bool environment(unsigned cmd, void *data) {
        v->value = panelValue;
      if (!strcmp(v->key, "pokedaisy_window"))
        v->value = windowValue;
@@ -1281,7 +1285,7 @@ index 65cd9db..4f60fb8 100644
      // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
      if (!strcmp(v->key, "pokedaisy_aspect"))
        v->value = "auto";
-@@ -2707,6 +3346,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +3350,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -1310,7 +1314,7 @@ index 65cd9db..4f60fb8 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3425,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3429,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -1319,7 +1323,7 @@ index 65cd9db..4f60fb8 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3445,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3449,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -1328,7 +1332,7 @@ index 65cd9db..4f60fb8 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3730,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3734,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -1338,7 +1342,7 @@ index 65cd9db..4f60fb8 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +4101,66 @@ static bool bar_visible(void) {
+@@ -3437,6 +4105,66 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -1405,7 +1409,7 @@ index 65cd9db..4f60fb8 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +4214,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4218,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -1414,7 +1418,7 @@ index 65cd9db..4f60fb8 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +5099,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +5103,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -1429,7 +1433,7 @@ index 65cd9db..4f60fb8 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4603,9 +5335,19 @@ static void cover_grab(void) {
+@@ -4603,9 +5339,19 @@ static void cover_grab(void) {
      return;
    uint32_t *full = malloc((size_t)from.w * from.h * 4);
    if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
@@ -1451,7 +1455,7 @@ index 65cd9db..4f60fb8 100644
      coverHave = true;
    }
    free(full);
-@@ -4720,6 +5462,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5466,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -1464,7 +1468,7 @@ index 65cd9db..4f60fb8 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4845,6 +5593,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5597,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      notice("Memory card backup failed; game not opened");
      return;
    }
@@ -1473,7 +1477,7 @@ index 65cd9db..4f60fb8 100644
  #ifdef POCKET_CLOUD
    // A newer save from another device comes down first (backed up before), or the player picks between two.
    cloudOverList = fromList;
-@@ -4905,7 +5655,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5659,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -1482,7 +1486,7 @@ index 65cd9db..4f60fb8 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5070,6 +5820,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5824,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -1494,7 +1498,7 @@ index 65cd9db..4f60fb8 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5283,12 +6038,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +6042,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -1513,7 +1517,7 @@ index 65cd9db..4f60fb8 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5898,7 +6658,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6662,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -1523,7 +1527,7 @@ index 65cd9db..4f60fb8 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -5914,6 +6676,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5914,6 +6680,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
      }
      emuMs = (double)(SDL_GetPerformanceCounter() - t) * 1000.0 / SDL_GetPerformanceFrequency() / (runs > 0 ? runs : 1);
@@ -1536,7 +1540,7 @@ index 65cd9db..4f60fb8 100644
  #ifdef PD_RETROACHIEVEMENTS
      {
        const char *raPopup = pd_ra_popup();
-@@ -6043,17 +6811,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6815,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -1585,10 +1589,10 @@ index 65cd9db..4f60fb8 100644
    if (audio)
 diff --git a/linux/n3ds_cart.h b/linux/n3ds_cart.h
 new file mode 100644
-index 0000000..8da7709
+index 0000000..c4a3558
 --- /dev/null
 +++ b/linux/n3ds_cart.h
-@@ -0,0 +1,380 @@
+@@ -0,0 +1,421 @@
 +/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
 + * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
 + * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
@@ -1859,7 +1863,44 @@ index 0000000..8da7709
 +  FILE *out;
 +  struct n3ds_fs *fs;
 +  int files, garcs, fonts;
++  const char *dumpPrefix; /* where a font found is also saved ("<prefix>_<n>.bcfnt"), or NULL */
++  int dumped;
 +};
++
++/* Saves a font found, unpacked when it is LZ11 (at most 8 MB, at most 12 of them). */
++static void n3c_dump_font(struct n3c_scan *sc, int64_t at, int64_t len) {
++  if (!sc->dumpPrefix || sc->dumped >= 12 || len < 16 || len > (8 << 20))
++    return;
++  uint8_t *raw = (uint8_t *)malloc((size_t)len);
++  if (!raw)
++    return;
++  uint8_t *data = raw;
++  size_t n = (size_t)len;
++  uint8_t *un = NULL;
++  if (n3c_read(sc->fs->f, at, raw, n)) {
++    if (raw[0] == 0x11) {
++      const size_t total = (size_t)raw[1] | ((size_t)raw[2] << 8) | ((size_t)raw[3] << 16);
++      if (total > 0 && total <= (8u << 20) && (un = (uint8_t *)malloc(total)) != NULL) {
++        n = n3ds_lz11_head(raw, n, un, total);
++        data = un;
++      } else
++        n = 0;
++    }
++    if (n >= 16) {
++      char name[1200];
++      snprintf(name, sizeof name, "%s_%d.bcfnt", sc->dumpPrefix, sc->dumped + 1);
++      FILE *o = fopen(name, "wb");
++      if (o) {
++        fwrite(data, 1, n, o);
++        fclose(o);
++        sc->dumped++;
++        fprintf(sc->out, "  saved %s (%zu bytes)\n", name, n);
++      }
++    }
++  }
++  free(un);
++  free(raw);
++}
 +
 +static void n3c_head_text(const uint8_t *h, size_t n, char *out) { /* the first 4 bytes: letters as they are, else hex */
 +  bool text = n >= 2;
@@ -1887,8 +1928,10 @@ index 0000000..8da7709
 +  n3c_head_text(h, want, tag);
 +  sc->files++;
 +  fprintf(sc->out, "FILE %s size %lld head %s%s\n", path, (long long)size, tag, n3c_is_font_magic(h, want) ? "  <== FONT" : "");
-+  if (n3c_is_font_magic(h, want))
++  if (n3c_is_font_magic(h, want)) {
 +    sc->fonts++;
++    n3c_dump_font(sc, at, size);
++  }
 +  if (want < 4 || memcmp(h, "CRAG", 4))
 +    return;
 +  uint32_t count = 0, dataOff = 0, *s = NULL, *e = NULL;
@@ -1926,6 +1969,7 @@ index 0000000..8da7709
 +    if (n3c_is_font_magic(head, got)) {
 +      sc->fonts++;
 +      fprintf(sc->out, "  FONT %s entry %u size %lld%s <== FONT\n", path, i, (long long)len, raw[0] == 0x11 ? " (LZ11)" : "");
++      n3c_dump_font(sc, at + dataOff + s[i], len);
 +    }
 +    int k = 0;
 +    while (k < kinds_used && strcmp(kinds[k], tag))
@@ -1948,9 +1992,10 @@ index 0000000..8da7709
 +  free(e);
 +}
 +
-+/* Writes the report of the cart at [cartPath] to [outPath]. Returns the number of font-looking things found, or -1 when
++/* Writes the report of the cart at [cartPath] to [outPath], and saves every font found as "<dumpPrefix>_<n>.bcfnt" (NULL: no
++ * files). Returns the number of font-looking things found, or -1 when
 + * the cart can't be read (an encrypted dump, or not a 3DS image). */
-+static int n3ds_cart_scan(const char *cartPath, const char *outPath) {
++static int n3ds_cart_scan(const char *cartPath, const char *outPath, const char *dumpPrefix) {
 +  struct n3ds_fs fs;
 +  if (!n3ds_fs_open(&fs, cartPath))
 +    return -1;
@@ -1960,7 +2005,7 @@ index 0000000..8da7709
 +    return -1;
 +  }
 +  fprintf(out, "PokeJohn cart scan\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
-+  struct n3c_scan sc = {out, &fs, 0, 0, 0};
++  struct n3c_scan sc = {out, &fs, 0, 0, 0, dumpPrefix, 0};
 +  n3ds_fs_walk(&fs, n3c_scan_file, &sc);
 +  fprintf(out, "\nsummary: %d files, %d archives, %d font-looking\n", sc.files, sc.garcs, sc.fonts);
 +  fclose(out);
