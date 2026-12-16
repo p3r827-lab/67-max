@@ -10480,3 +10480,594 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
+diff --git a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
+index 27ff4d8..43435ee 100644
+--- a/3ds/core/pd_menu.c
++++ b/3ds/core/pd_menu.c
+@@ -26,6 +26,7 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
+     m->fixed = 0;
+     m->touching = false;
+     m->pressed = -1;
++    m->groups = NULL;
+ }
+ 
+ /* A host's menu over the game: a grey box of divided rows in the middle, with an orange title where there is a
+@@ -90,6 +91,10 @@ static void simple_draw(struct pd_menu* m, struct pd_canvas* c) {
+ }
+ 
+ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
++    if (pd_menu_rail_on(m)) {
++        pd_menu_rail_draw(m, c);
++        return;
++    }
+     if (m->overlay && m->count) {
+         simple_draw(m, c);
+         return;
+@@ -138,6 +143,8 @@ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
+ void pd_menu_move(struct pd_menu* m, int delta) {
+     if (!m->count) return;
+     m->selected = (m->selected + delta + m->count) % m->count;
++    for (int guard = 0; guard < m->count && pd_menu_rail_muted(m, m->selected); guard++) /* a muted row is not a choice */
++        m->selected = (m->selected + (delta < 0 ? -1 : 1) + m->count) % m->count;
+ }
+ 
+ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
+@@ -153,7 +160,9 @@ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
+ 
+ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h) {
+     int row = -1;
+-    if (m->overlay) {
++    if (pd_menu_rail_on(m)) {
++        row = pd_menu_rail_hit(m, x, y, w, h);
++    } else if (m->overlay) {
+         struct simple_box b = simple_place(m, w, h);
+         int top = b.y + b.head;
+         if (x >= b.x && x < b.x + b.w && y >= top && y < top + b.rows * b.rowH) {
+@@ -177,12 +186,18 @@ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int
+     m->touching = false;
+     int picked = m->pressed;
+     m->pressed = -1;
++    if (picked <= -2 && pd_menu_rail_on(m)) { /* a group tab: the cursor goes to the group's first row (nothing is chosen) */
++        const int first = pd_menu_rail_first(m, -2 - picked);
++        if (first >= 0) m->selected = first;
++        return -1;
++    }
+     if (picked >= 0) m->selected = picked;
+     return picked;
+ }
+ 
+ bool pd_menu_panel_hit(const struct pd_menu* m, int x, int y, int w, int h) {
+     if (!m->overlay) return true;   // a full-screen list has no outside
++    if (pd_menu_rail_on(m)) return pd_menu_rail_panel_hit(m, x, y, w, h);
+     struct simple_box b = simple_place(m, w, h);
+     const int pad = 8;
+     return x >= b.x - pad && x < b.x + b.w + pad && y >= b.y - pad && y < b.y + b.head + b.rows * b.rowH + pad;
+diff --git a/3ds/core/pd_menu.h b/3ds/core/pd_menu.h
+index bd7d1ea..4eb52c1 100644
+--- a/3ds/core/pd_menu.h
++++ b/3ds/core/pd_menu.h
+@@ -17,11 +17,21 @@ struct pd_menu {
+     bool touching;
+     int pressed; // row the stylus went down on, -1 = none
+     bool overlay; // just the windows, over whatever is behind (a host's menu over the game)
++    // Optional (overlay menus): each item's group name; runs of one name are a group. Set, the menu draws as SETTINGS does: group
++    // tabs on the left, the rows with their group headings on the right (an item "Label  VALUE" is split at its two spaces).
++    const char* const* groups;
+ };
+ 
+ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items, int count);
+ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c);
+ void pd_menu_move(struct pd_menu* m, int delta);
++/* The rail look (pd_menu_rail.c): m->groups set on an overlay menu draws it as the companion's SETTINGS page. */
++bool pd_menu_rail_on(const struct pd_menu* m);
++bool pd_menu_rail_muted(const struct pd_menu* m, int item);
++void pd_menu_rail_draw(struct pd_menu* m, struct pd_canvas* c);
++int pd_menu_rail_hit(const struct pd_menu* m, int x, int y, int w, int h);
++int pd_menu_rail_first(const struct pd_menu* m, int tab);
++bool pd_menu_rail_panel_hit(const struct pd_menu* m, int x, int y, int w, int h);
+ // Stylus down / up; returns the row a tap picked (on release), else -1.
+ int pd_menu_touch(struct pd_menu* m, int x, int y, bool down);
+ // The same on a canvas w x h: the desktop host draws this menu on an overlay that can be larger than 320x240.
+diff --git a/3ds/core/pd_menu_rail.c b/3ds/core/pd_menu_rail.c
+new file mode 100644
+index 0000000..13f74fa
+--- /dev/null
++++ b/3ds/core/pd_menu_rail.c
+@@ -0,0 +1,235 @@
++/* A host menu drawn as the companion's SETTINGS page is: the same header, the same nine group tabs, the same list window,
++ * rows, section bands, value column and scroll bar. It is the page's own geometry (pd_ui_settings.c: ui_settings_tab and
++ * group_rail), drawn on a 320 x 240 canvas of its own and set into the menu's overlay, so that the 3DS games (which have no
++ * companion of their own) show the page the other systems show.
++ *
++ * pd_menu.groups names each item's group (one of the nine tabs below; items of a group are together, in the tabs' order).
++ * An item "Label  VALUE" is split at its two spaces; a value of "N/A" is a muted row the cursor skips. m->scroll is in
++ * pixels here. The bottom strip (the page's tab bar's place) shows the buttons' hint until the tabs are moved here. */
++#include "pd_menu.h"
++#include "pd_ui_internal.h"
++
++#include <string.h>
++
++#define PANEL_W 320
++#define PANEL_H 240
++#define LIST_Y_ (MARGIN + 24 + 4) /* the page's LIST_Y: its header is 24 tall */
++#define ROW_ARROW_ 8
++#define VALUE_PCT 58
++#define GROUP_EXTRA (3 + ROW_H) /* a group's band: 3 px and a row above its first row */
++
++static const char* const TABS[] = { "GAME", "FF / SPEED", "SOUND", "GAMEPLAY", "SCREEN", "LOOK", "COMPANION", "CONTROLS", "APP" };
++#define TAB_COUNT ((int) (sizeof TABS / sizeof *TABS))
++
++static int lastFrame = 7; /* the list window's frame, as the last draw saw it */
++
++bool pd_menu_rail_on(const struct pd_menu* m) { return m->overlay && m->groups && m->count > 0; }
++
++static int tab_of(const char* group) {
++    for (int i = 0; i < TAB_COUNT; i++)
++        if (!strcmp(group, TABS[i])) return i;
++    return 0;
++}
++static bool group_start(const struct pd_menu* m, int i) { return i == 0 || strcmp(m->groups[i], m->groups[i - 1]) != 0; }
++
++static const char* split_value(const char* item) {
++    const char* two = strstr(item, "  ");
++    if (!two) return NULL;
++    while (*two == ' ') two++;
++    return *two ? two : NULL;
++}
++bool pd_menu_rail_muted(const struct pd_menu* m, int item) {
++    if (!pd_menu_rail_on(m) || item < 0 || item >= m->count) return false;
++    const char* v = split_value(m->items[item]);
++    return v && !strcmp(v, "N/A");
++}
++
++int pd_menu_rail_first(const struct pd_menu* m, int tab) {
++    for (int i = 0; i < m->count; i++)
++        if (tab_of(m->groups[i]) == tab) return i;
++    return -1;
++}
++
++/* Where everything is on the 320 x 240 panel. */
++struct rail {
++    int railX, railW, listX, listW, listTop, listBottom, lh;
++    int ix, iw, total;
++    bool bar;
++};
++static int rail_row_total(const struct pd_menu* m) {
++    int total = 0;
++    for (int i = 0; i < m->count; i++) total += ROW_H + (group_start(m, i) ? GROUP_EXTRA : 0);
++    return total;
++}
++static void rail_layout(const struct pd_menu* m, struct rail* r) {
++    int railW = 0;
++    for (int i = 0; i < TAB_COUNT; i++)
++        if (pd_text_width(TABS[i]) + 12 > railW) railW = pd_text_width(TABS[i]) + 12;
++    r->railX = MARGIN;
++    r->railW = railW;
++    r->listX = MARGIN + railW + 4;
++    r->listW = PANEL_W - 2 * MARGIN - railW - 4;
++    r->lh = PANEL_H - TAB_BAR_H - 2 - LIST_Y_ - MARGIN; /* the page's own height: the tab bar's strip stays below it */
++    r->listTop = LIST_Y_ + lastFrame;
++    r->listBottom = LIST_Y_ + r->lh - lastFrame;
++    r->total = rail_row_total(m);
++    r->bar = r->total > r->lh - 2 * lastFrame;
++    r->ix = r->listX + lastFrame + 4;
++    r->iw = r->listW - 2 * (lastFrame + 4) - (r->bar ? SCROLL_BAR_W + 2 : 0);
++}
++/* The row's top in the list's content pixels, and (for a group's first row) where its band starts. */
++static int item_top(const struct pd_menu* m, int item, int* bandTop) {
++    int y = 0;
++    for (int i = 0; i <= item; i++) {
++        if (group_start(m, i)) {
++            if (i == item && bandTop) *bandTop = y;
++            y += GROUP_EXTRA;
++        }
++        if (i == item) return y;
++        y += ROW_H;
++    }
++    return y;
++}
++static void follow(struct pd_menu* m, const struct rail* r) {
++    const int view = r->listBottom - r->listTop;
++    int band = -1, top = item_top(m, m->selected, &band);
++    const int from = band >= 0 ? band : top; /* a group's first row keeps its band in view */
++    if (from < m->scroll) m->scroll = from;
++    if (top + ROW_H > m->scroll + view) m->scroll = top + ROW_H - view;
++    m->scroll = ui_clamp_scroll(m->scroll, r->total, view);
++}
++
++void pd_menu_rail_draw(struct pd_menu* m, struct pd_canvas* out) {
++    static uint32_t px[PANEL_W * PANEL_H];
++    struct pd_canvas pc;
++    pd_canvas_init(&pc, PANEL_W, PANEL_H, px);
++    struct pd_canvas* c = &pc;
++    pd_fill(c, 0, 0, PANEL_W, PANEL_H, 0x202020);
++
++    int f = pd_header_box(c, MARGIN, MARGIN, PANEL_W - 2 * MARGIN, 24);
++    pd_text(c, MARGIN + f + 6, pd_text_y(MARGIN, 24), pd_tr(m->title), PD_HEADER_TEXT, PD_HEADER_SHADOW);
++
++    struct rail r;
++    rail_layout(m, &r);
++    const int lf = pd_list_box(c, r.listX, LIST_Y_, r.listW, r.lh);
++    if (lf != lastFrame) { /* the frame decides the rows' room: lay out again with it */
++        lastFrame = lf;
++        rail_layout(m, &r);
++    }
++    follow(m, &r);
++    const int view = r.listBottom - r.listTop;
++
++    /* the group tabs (group_rail) */
++    const int openTab = tab_of(m->groups[m->selected]);
++    {
++        const int gap = 3, n = TAB_COUNT;
++        int room = r.lh - gap * (n - 1), th0 = room / n;
++        if (th0 > 30) th0 = 30, room = th0 * n;
++        for (int i = 0, ty = LIST_Y_; i < n; i++) {
++            const int th = th0 + (i < room - th0 * n ? 1 : 0);
++            const bool on = i == openTab;
++            pd_chip_face(c, r.railX, ty, r.railW, th, on);
++            const char* name = pd_tr(TABS[i]);
++            const int tw = pd_text_width(name), room2 = r.railW - 8;
++            pd_text_fit(c, r.railX + 4 + (room2 > tw ? (room2 - tw) / 2 : 0), pd_text_y(ty, th), room2, name,
++                        pd_style ? pd_chip_text(on) : on ? 0xFFFFFF : PD_LABEL,
++                        pd_style ? pd_chip_shadow(on) : on ? PD_NO_SHADOW : PD_LABEL_SHADOW);
++            ty += th + gap;
++        }
++    }
++
++    /* the rows */
++    pd_clip(c, r.listX + lf, r.listTop, r.listW - 2 * lf, view);
++    int y = r.listTop - m->scroll, parity = 0;
++    for (int i = 0; i < m->count; i++) {
++        if (group_start(m, i)) {
++            y += 3;
++            parity = 0;
++            if (y + ROW_H > r.listTop && y < r.listBottom)
++                pd_section_title(c, r.ix - 4, y, r.iw + 8, ROW_H, pd_tr(m->groups[i]));
++            y += ROW_H;
++        }
++        if (y + ROW_H > r.listTop && y < r.listBottom) {
++            const bool cursor = i == m->selected || i == m->pressed;
++            ui_list_row_back(c, r.ix, y, r.iw, parity, cursor);
++            char label[48];
++            const char* two = strstr(m->items[i], "  ");
++            size_t n = two ? (size_t) (two - m->items[i]) : strlen(m->items[i]);
++            if (n >= sizeof label) n = sizeof label - 1;
++            memcpy(label, m->items[i], n);
++            label[n] = 0;
++            const char* value = split_value(m->items[i]);
++            if (pd_menu_rail_muted(m, i)) {
++                const int x = r.ix + ROW_ARROW_, w = r.iw - ROW_ARROW_;
++                const char* l = pd_tr(label);
++                pd_text(c, x, pd_text_y(y, ROW_H), l, PD_MUTED, PD_MUTED_SHADOW);
++                int vx = x + w * VALUE_PCT / 100, past = x + pd_text_width(l) + 8;
++                pd_text(c, vx < past ? past : vx, pd_text_y(y, ROW_H), value, PD_MUTED, PD_MUTED_SHADOW);
++            } else {
++                ui_row_split(c, r.ix + ROW_ARROW_, y, r.iw - ROW_ARROW_, label, value ? value : "", false, VALUE_PCT);
++            }
++        }
++        parity++;
++        y += ROW_H;
++    }
++    pd_unclip(c);
++    if (r.bar) { /* ui_scroll_rail's look */
++        const int bx = r.listX + r.listW - lf - SCROLL_BAR_W - 2, by = r.listTop + 2, bh = view - 4;
++        int th = bh * view / r.total;
++        if (th < 18) th = 18;
++        const int max = r.total - view, ty = by + (bh - th) * m->scroll / (max > 0 ? max : 1);
++        pd_round_rect(c, bx, by, SCROLL_BAR_W, bh, 3, PD_DIVIDER);
++        pd_round_rect(c, bx + 1, by + 1, SCROLL_BAR_W - 2, bh - 2, 2, PD_LIST_FILL);
++        pd_round_rect(c, bx, ty, SCROLL_BAR_W, th, 3, PD_LABEL);
++    }
++
++    { /* the strip where the page has its tab bar: what the buttons do (the tabs will come here) */
++        const char* hint = pd_tr("A CHANGE    B BACK");
++        const int by = PANEL_H - TAB_BAR_H - 2;
++        pd_text(c, (PANEL_W - pd_text_width(hint)) / 2, pd_text_y(by, TAB_BAR_H), hint, PD_MUTED, PD_MUTED_SHADOW);
++    }
++
++    /* the panel, centred on the overlay */
++    const int ox = (out->w - PANEL_W) / 2, oy = (out->h - PANEL_H) / 2;
++    for (int yy = 0; yy < PANEL_H; yy++) {
++        const int dy = oy + yy;
++        if (dy < 0 || dy >= out->h) continue;
++        for (int xx = 0; xx < PANEL_W; xx++) {
++            const int dx = ox + xx;
++            if (dx >= 0 && dx < out->w) out->px[dy * out->w + dx] = px[yy * PANEL_W + xx];
++        }
++    }
++}
++
++/* A point on the overlay (w x h): the item under it, -2 - tab on a group tab, else -1. */
++int pd_menu_rail_hit(const struct pd_menu* m, int x, int y, int w, int h) {
++    x -= (w - PANEL_W) / 2;
++    y -= (h - PANEL_H) / 2;
++    struct rail r;
++    rail_layout(m, &r);
++    if (x >= r.railX && x < r.railX + r.railW) {
++        const int gap = 3, n = TAB_COUNT;
++        int room = r.lh - gap * (n - 1), th0 = room / n;
++        if (th0 > 30) th0 = 30, room = th0 * n;
++        for (int i = 0, ty = LIST_Y_; i < n; i++) {
++            const int th = th0 + (i < room - th0 * n ? 1 : 0);
++            if (y >= ty && y < ty + th) return -2 - i;
++            ty += th + gap;
++        }
++        return -1;
++    }
++    if (x < r.listX + lastFrame || x >= r.listX + r.listW - lastFrame || y < r.listTop || y >= r.listBottom) return -1;
++    const int content = y - r.listTop + m->scroll;
++    for (int i = 0; i < m->count; i++) {
++        const int top = item_top(m, i, NULL);
++        if (content >= top && content < top + ROW_H) return pd_menu_rail_muted(m, i) ? -1 : i;
++    }
++    return -1;
++}
++
++bool pd_menu_rail_panel_hit(const struct pd_menu* m, int x, int y, int w, int h) {
++    (void) m;
++    x -= (w - PANEL_W) / 2;
++    y -= (h - PANEL_H) / 2;
++    return x >= -8 && x < PANEL_W + 8 && y >= -8 && y < PANEL_H + 8;
++}
+diff --git a/linux/library.c b/linux/library.c
+index 1c687e0..93b2bb4 100644
+--- a/linux/library.c
++++ b/linux/library.c
+@@ -2839,6 +2839,76 @@ static bool is_3ds_file(const struct game *g) {
+                !strcasecmp(e, ".zcci") || !strcasecmp(e, ".zcxi"));
+ }
+ 
++/* A 3DS dump's own title ID: an NCSD file (.3ds / .cci) has the media ID at 0x108 and its first partition's NCCH header (the
++ * partition offset is at 0x120, in 0x200 units) the same ID at +0x108; a .cxi is that NCCH on its own. The Pokémon games'
++ * IDs are the same in every region (3DS title list), so a dump is told by its ID and not by what its file was called:
++ * a known ID is that game (retail, whatever the file is named), a Pokémon-named dump with another ID is a HACK, and a game
++ * with a LayeredFS mod folder in the core's Azahar/load/mods/<ID> is HACK too (that is how the 3DS games are modded).
++ * PokeJohn. */
++static const struct { unsigned long long id; const char *name; } N3DS_GAMES[] = {
++    {0x0004000000055D00ULL, "Pokémon X"},          {0x0004000000055E00ULL, "Pokémon Y"},
++    {0x000400000011C400ULL, "Pokémon Omega Ruby"}, {0x000400000011C500ULL, "Pokémon Alpha Sapphire"},
++    {0x0004000000164800ULL, "Pokémon Sun"},        {0x0004000000175E00ULL, "Pokémon Moon"},
++    {0x00040000001B5000ULL, "Pokémon Ultra Sun"},  {0x00040000001B5100ULL, "Pokémon Ultra Moon"}};
++
++static unsigned long long le_read(const unsigned char *p, int n) {
++  unsigned long long v = 0;
++  for (int i = n - 1; i >= 0; i--)
++    v = v << 8 | p[i];
++  return v;
++}
++
++static bool n3ds_title_id(const char *path, unsigned long long *id) {
++  FILE *f = fopen(path, "rb");
++  if (!f)
++    return false;
++  unsigned char h[0x200], n[0x200];
++  bool ok = fread(h, 1, sizeof h, f) == sizeof h;
++  if (ok && !memcmp(h + 0x100, "NCSD", 4)) {
++    const unsigned long long off = le_read(h + 0x120, 4) * 0x200ULL;
++    *id = le_read(h + 0x108, 8);
++    if (off && off < 0x40000000ULL && fseek(f, (long)off, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n &&
++        !memcmp(n + 0x100, "NCCH", 4))
++      *id = le_read(n + 0x108, 8);
++  } else if (ok && !memcmp(h + 0x100, "NCCH", 4)) {
++    *id = le_read(h + 0x108, 8);
++  } else {
++    ok = false;
++  }
++  fclose(f);
++  return ok && *id;
++}
++
++static bool n3ds_has_mods(unsigned long long id) {
++  char dir[PATH_MAX + 64];
++  snprintf(dir, sizeof dir, "%s/Azahar/load/mods/%016llX", savesDir, id);
++  DIR *d = opendir(dir);
++  struct dirent *e;
++  bool any = false;
++  while (d && !any && (e = readdir(d)))
++    any = strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
++  if (d)
++    closedir(d);
++  return any;
++}
++
++static bool contains(const char *hay, const char *needle);
++
++static void n3ds_identify(struct game *g) {
++  unsigned long long id;
++  if (!n3ds_title_id(g->path, &id))
++    return; // a .3dsx, a zipped dump or an unreadable file: it keeps its name's tag
++  for (size_t i = 0; i < sizeof N3DS_GAMES / sizeof *N3DS_GAMES; i++)
++    if (N3DS_GAMES[i].id == id) {
++      snprintf(g->title, sizeof g->title, "%s", N3DS_GAMES[i].name);
++      g->hack = n3ds_has_mods(id);
++      g->named = true;
++      return;
++    }
++  if (contains(g->title, "Pok") || contains(g->file, "Pok"))
++    g->hack = true; // a Pokémon game with an ID none of the retail ones has
++}
++
+ static bool in_view(const struct game *g, int v) {
+   if (g->hidden)
+     return false;
+@@ -2992,6 +3062,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+                                            : C_GBA;
+     g->size = file_size(g->path, &g->mtime);
+     name_game(g);
++    if (is_3ds_file(g))
++      n3ds_identify(g);
+     check_saves(g);
+   }
+   state_load();
+diff --git a/linux/main.c b/linux/main.c
+index 9c594a0..761a484 100644
+--- a/linux/main.c
++++ b/linux/main.c
+@@ -2608,6 +2608,17 @@ static bool citra_map_pointer(int x, int y, int *px, int *py) {
+   *py = (int)((240.0 + v * 240.0) / 480.0 * 0xFFFE) - 0x7FFF;
+   return true;
+ }
++/* The 3DS COMPANION master switch (F9, and the SETTINGS page's COMPANION row). */
++static void citra_companion_toggle(void) {
++  n3dsCompOn = !n3dsCompOn;
++  if (!n3dsCompOn) {
++    n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
++    citraDrag = 0;
++  } else if (!citraBoxInit)
++    citraCompInit = false;
++  notice(n3dsCompOn ? (citraLayout == CITRA_CUSTOM ? "3DS companion: ON" : "3DS companion: ON (F5 to your layout shows it)")
++                    : "3DS companion: OFF");
++}
+ static bool citra_layout_key(const SDL_KeyboardEvent *k) {
+   const SDL_Keycode sym = k->keysym.sym;
+   if (!coreIsCitra || (sym != SDLK_F5 && sym != SDLK_F6 && sym != SDLK_F7 && sym != SDLK_F8 && sym != SDLK_F9))
+@@ -2617,14 +2628,7 @@ static bool citra_layout_key(const SDL_KeyboardEvent *k) {
+       return false;
+   if (k->type == SDL_KEYDOWN && !k->repeat) {
+     if (sym == SDLK_F9) { // the 3DS COMPANION master switch
+-      n3dsCompOn = !n3dsCompOn;
+-      if (!n3dsCompOn) {
+-        n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
+-        citraDrag = 0;
+-      } else if (!citraBoxInit)
+-        citraCompInit = false;
+-      notice(n3dsCompOn ? (citraLayout == CITRA_CUSTOM ? "3DS companion: ON" : "3DS companion: ON (F5 to your layout shows it)")
+-                        : "3DS companion: OFF");
++      citra_companion_toggle();
+       citra_layout_save();
+     } else if (sym == SDLK_F5) {
+       citraLayout = (citraLayout + 1) % 5;
+@@ -5256,6 +5260,7 @@ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN,
+        M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
+        M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
+        M_RESET, M_SHOT, M_FPS,
++       M_COMPANION, M_NA_PLAY, M_NA_LOOK, // a 3DS game's SETTINGS page: the companion switch and two groups with nothing to set
+        M_COUNT };
+ /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
+  * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
+@@ -5265,6 +5270,25 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
+                                 M_RETROACHIEVEMENTS, M_WEB, M_QUIT};
+ static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
+                                  M_QUIT};
++/* A 3DS game (the Azahar core has no companion page of its own): SETTINGS drawn as the other systems' is, group tabs on the
++ * left, the host's rows by group on the right. The rows of one group sit together, in the tabs' order. */
++static const int MENU_CITRA[] = {M_RESUME, M_SAVE, M_LOAD, M_QUIT, M_FFSPEED, M_REWIND, M_VOLUME, M_MUTE, M_NA_PLAY, M_LCD,
++                                 M_FPS, M_FULLSCREEN, M_NA_LOOK, M_COMPANION, M_CONTROLLER, M_KEYBOARD, M_HOTKEYS, M_SWAP,
++                                 M_RETROACHIEVEMENTS, M_WEB};
++// The group tabs are the companion SETTINGS page's own nine (pd_menu_rail.c).
++static const char *menu_group_of(int row) {
++  switch (row) {
++  case M_FFSPEED: case M_REWIND: return "FF / SPEED";
++  case M_VOLUME: case M_MUTE: return "SOUND";
++  case M_NA_PLAY: return "GAMEPLAY";
++  case M_LCD: case M_FPS: case M_FULLSCREEN: return "SCREEN";
++  case M_NA_LOOK: return "LOOK";
++  case M_COMPANION: return "COMPANION";
++  case M_CONTROLLER: case M_KEYBOARD: case M_HOTKEYS: case M_SWAP: return "CONTROLS";
++  case M_RETROACHIEVEMENTS: case M_WEB: return "APP";
++  default: return "GAME";
++  }
++}
+ // The simple menu. SETTINGS leads to everything else.
+ static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FPS, M_FFSPEED, M_QUIT};
+ // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
+@@ -5842,7 +5866,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+   bool menuOpen = false, leave = false;
+   struct pd_menu menu = {0}, hkMenu = {0};
+   static char rows[M_COUNT][40], hkRows[HK_ACTIONS + 1][40];
+-  static const char *rowPtrs[M_COUNT], *hkPtrs[HK_ACTIONS + 1];
++  static const char *rowPtrs[M_COUNT], *menuGroups[M_COUNT], *hkPtrs[HK_ACTIONS + 1];
++  static char railRow[M_COUNT][48]; // a 3DS game's SETTINGS rows: the companion page's own wording (capitals, ">" for a page)
+ #ifdef PD_RETROACHIEVEMENTS
+   bool raPage = false, raPrompt = false;
+   struct pd_menu raMenu, raPromptMenu;
+@@ -5945,12 +5970,39 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     snprintf(rows[M_WEB], 40, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
+     snprintf(rows[M_QUIT], 40, "Exit");
+     snprintf(rows[M_SETTINGS], 40, "Settings");
++    if (coreIsCitra) {
++      snprintf(railRow[M_RESUME], 48, "RESUME");
++      snprintf(railRow[M_SAVE], 48, "SAVE STATE");
++      snprintf(railRow[M_LOAD], 48, "LOAD STATE");
++      snprintf(railRow[M_QUIT], 48, "EXIT GAME");
++      if (hostSet.ffSpeed)
++        snprintf(railRow[M_FFSPEED], 48, "FF SPEED  %dx", hostSet.ffSpeed);
++      else
++        snprintf(railRow[M_FFSPEED], 48, "FF SPEED  MAX");
++      snprintf(railRow[M_REWIND], 48, "REWIND  %s", hostSet.rewind ? "ON" : "OFF");
++      snprintf(railRow[M_VOLUME], 48, "GAME VOLUME  %d%%", hostSet.volume);
++      snprintf(railRow[M_MUTE], 48, "MUTE GAME  %s", hostSet.muted ? "ON" : "OFF");
++      snprintf(railRow[M_NA_PLAY], 48, "WILD ENCOUNTERS  N/A");
++      snprintf(railRow[M_LCD], 48, "LCD FILTER  %s", hostSet.lcd ? "ON" : "OFF");
++      snprintf(railRow[M_FPS], 48, "FPS COUNTER  %s", hostSet.fps ? "ON" : "OFF");
++      snprintf(railRow[M_FULLSCREEN], 48, "FULLSCREEN  %s", hostSet.fullscreen ? "ON" : "OFF");
++      snprintf(railRow[M_NA_LOOK], 48, "FONT TYPE  N/A");
++      snprintf(railRow[M_COMPANION], 48, "3DS COMPANION  %s", n3dsCompOn ? "ON" : "OFF");
++      snprintf(railRow[M_CONTROLLER], 48, "CONTROLLER  >");
++      snprintf(railRow[M_KEYBOARD], 48, "KEYBOARD  >");
++      snprintf(railRow[M_HOTKEYS], 48, "HOTKEYS  >");
++      snprintf(railRow[M_SWAP], 48, "A/B BUTTONS  %s", hostSet.swapAB ? "SWAPPED" : "NORMAL");
++      snprintf(railRow[M_RETROACHIEVEMENTS], 48, "RETROACHIEVEMENTS  >");
++      snprintf(railRow[M_WEB], 48, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
++    }
+     // DOLPHIN CORE is a GameCube game's row and DS CORE the one both DS cores are there for; the others keep their
+     // order.
+     const bool dsChoice = dsGame && core_beside(DS_CORE_MELON);
+     menuCount = 0;
+-    const int *menuBase = !advanced ? MENU_SIMPLE : frontRowsCore ? MENU_SHORT : MENU_FULL;
++    const bool railMenu = advanced && coreIsCitra;
++    const int *menuBase = !advanced ? MENU_SIMPLE : railMenu ? MENU_CITRA : frontRowsCore ? MENU_SHORT : MENU_FULL;
+     const int menuBaseN = !advanced ? (int)(sizeof MENU_SIMPLE / sizeof *MENU_SIMPLE)
++                          : railMenu ? (int)(sizeof MENU_CITRA / sizeof *MENU_CITRA)
+                           : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
+                                           : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
+     for (int i = 0; i < menuBaseN; i++)
+@@ -5960,8 +6012,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+ #endif
+       )
+         menuMap[menuCount++] = menuBase[i];
+-    for (int i = 0; i < menuCount; i++)
+-      rowPtrs[i] = rows[menuMap[i]];
++    for (int i = 0; i < menuCount; i++) {
++      rowPtrs[i] = railMenu ? railRow[menuMap[i]] : rows[menuMap[i]];
++      menuGroups[i] = menu_group_of(menuMap[i]);
++    }
++    menu.groups = railMenu ? menuGroups : NULL;
+     for (int i = 0; i < HK_ACTIONS; i++) {
+       snprintf(hkRows[i], 40, "%s  %s", pd_tr(hkNames[i]), capturing == i ? "..." : hotkey_label(hotkeys[i]));
+       hkPtrs[i] = hkRows[i];
+@@ -6436,15 +6491,19 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+         case M_SETTINGS:
+           if (!advanced) { // every other option, one level down
+             advanced = true;
+-            const int *full = frontRowsCore ? MENU_SHORT : MENU_FULL;
+-            const int n = frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
+-                                        : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
++            const int *full = coreIsCitra ? MENU_CITRA : frontRowsCore ? MENU_SHORT : MENU_FULL;
++            const int n = coreIsCitra ? (int)(sizeof MENU_CITRA / sizeof *MENU_CITRA)
++                          : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
++                                          : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
+             menuCount = 0;
+             for (int i = 0; i < n; i++)
+               if ((full[i] != M_DOLPHIN || coreIsDolphin) && (full[i] != M_DSCORE || dsChoice))
+-                menuMap[menuCount] = full[i], rowPtrs[menuCount] = rows[full[i]], menuCount++;
++                menuMap[menuCount] = full[i], rowPtrs[menuCount] = coreIsCitra ? railRow[full[i]] : rows[full[i]],
++                menuGroups[menuCount] = menu_group_of(full[i]),
++                menuCount++;
+             pd_menu_init(&menu, "SETTINGS", rowPtrs, menuCount);
+             menu.overlay = true;
++            menu.groups = coreIsCitra ? menuGroups : NULL;
+           } else { // the companion opens on its SETTINGS, at the host's rows
+             frontOpenSettings = true;
+             menuOpen = false;
+@@ -6503,6 +6562,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+           hostSet.fps = !hostSet.fps;
+           host_save();
+           break;
++        case M_COMPANION:
++          citra_companion_toggle();
++          citra_layout_save(); // the switch is kept in 3ds_layout.ini, as F9's is
++          break;
+         case M_FULLSCREEN:
+           fullscreen_toggle();
+           break;
