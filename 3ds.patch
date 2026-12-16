@@ -10481,18 +10481,19 @@ index 0e1566c..186c183 100644
          if (strip > 0 && strip < h / 2) h -= strip;
      }
 diff --git a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
-index 27ff4d8..43435ee 100644
+index 27ff4d8..cd3f12e 100644
 --- a/3ds/core/pd_menu.c
 +++ b/3ds/core/pd_menu.c
-@@ -26,6 +26,7 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
+@@ -26,6 +26,8 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
      m->fixed = 0;
      m->touching = false;
      m->pressed = -1;
 +    m->groups = NULL;
++    pd_menu_rail_reset();
  }
  
  /* A host's menu over the game: a grey box of divided rows in the middle, with an orange title where there is a
-@@ -90,6 +91,10 @@ static void simple_draw(struct pd_menu* m, struct pd_canvas* c) {
+@@ -90,6 +92,10 @@ static void simple_draw(struct pd_menu* m, struct pd_canvas* c) {
  }
  
  void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
@@ -10503,7 +10504,7 @@ index 27ff4d8..43435ee 100644
      if (m->overlay && m->count) {
          simple_draw(m, c);
          return;
-@@ -138,6 +143,8 @@ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
+@@ -138,6 +144,8 @@ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
  void pd_menu_move(struct pd_menu* m, int delta) {
      if (!m->count) return;
      m->selected = (m->selected + delta + m->count) % m->count;
@@ -10512,7 +10513,7 @@ index 27ff4d8..43435ee 100644
  }
  
  static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
-@@ -153,7 +160,9 @@ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
+@@ -153,7 +161,9 @@ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
  
  int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h) {
      int row = -1;
@@ -10523,13 +10524,14 @@ index 27ff4d8..43435ee 100644
          struct simple_box b = simple_place(m, w, h);
          int top = b.y + b.head;
          if (x >= b.x && x < b.x + b.w && y >= top && y < top + b.rows * b.rowH) {
-@@ -177,12 +186,18 @@ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int
+@@ -177,12 +187,19 @@ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int
      m->touching = false;
      int picked = m->pressed;
      m->pressed = -1;
 +    if (picked <= -2 && pd_menu_rail_on(m)) { /* a group tab: the cursor goes to the group's first row (nothing is chosen) */
 +        const int first = pd_menu_rail_first(m, -2 - picked);
 +        if (first >= 0) m->selected = first;
++        pd_menu_rail_jump(-2 - picked);
 +        return -1;
 +    }
      if (picked >= 0) m->selected = picked;
@@ -10543,10 +10545,10 @@ index 27ff4d8..43435ee 100644
      const int pad = 8;
      return x >= b.x - pad && x < b.x + b.w + pad && y >= b.y - pad && y < b.y + b.head + b.rows * b.rowH + pad;
 diff --git a/3ds/core/pd_menu.h b/3ds/core/pd_menu.h
-index bd7d1ea..4eb52c1 100644
+index bd7d1ea..f11ce8d 100644
 --- a/3ds/core/pd_menu.h
 +++ b/3ds/core/pd_menu.h
-@@ -17,11 +17,21 @@ struct pd_menu {
+@@ -17,11 +17,23 @@ struct pd_menu {
      bool touching;
      int pressed; // row the stylus went down on, -1 = none
      bool overlay; // just the windows, over whatever is behind (a host's menu over the game)
@@ -10564,50 +10566,73 @@ index bd7d1ea..4eb52c1 100644
 +void pd_menu_rail_draw(struct pd_menu* m, struct pd_canvas* c);
 +int pd_menu_rail_hit(const struct pd_menu* m, int x, int y, int w, int h);
 +int pd_menu_rail_first(const struct pd_menu* m, int tab);
++void pd_menu_rail_reset(void);
++void pd_menu_rail_jump(int tab);
 +bool pd_menu_rail_panel_hit(const struct pd_menu* m, int x, int y, int w, int h);
  // Stylus down / up; returns the row a tap picked (on release), else -1.
  int pd_menu_touch(struct pd_menu* m, int x, int y, bool down);
  // The same on a canvas w x h: the desktop host draws this menu on an overlay that can be larger than 320x240.
 diff --git a/3ds/core/pd_menu_rail.c b/3ds/core/pd_menu_rail.c
 new file mode 100644
-index 0000000..13f74fa
+index 0000000..2fe4e27
 --- /dev/null
 +++ b/3ds/core/pd_menu_rail.c
-@@ -0,0 +1,235 @@
-+/* A host menu drawn as the companion's SETTINGS page is: the same header, the same nine group tabs, the same list window,
-+ * rows, section bands, value column and scroll bar. It is the page's own geometry (pd_ui_settings.c: ui_settings_tab and
-+ * group_rail), drawn on a 320 x 240 canvas of its own and set into the menu's overlay, so that the 3DS games (which have no
-+ * companion of their own) show the page the other systems show.
+@@ -0,0 +1,187 @@
++/* A host menu drawn as the DS companion's SETTINGS page: the shared companion frame (its tab bar along the bottom), the page's
++ * own header, rows and scroll bar (pd_ui_options_view with a host-owned list) and the group tabs down the left - the same
++ * calls DsCompanionUi::draw_settings makes (linux/libretro-ds/companion_ui.cpp), here for a game that has no companion of
++ * its own (the 3DS). Nothing is imitated: the page draws itself, this file only hands it the menu's rows.
 + *
-+ * pd_menu.groups names each item's group (one of the nine tabs below; items of a group are together, in the tabs' order).
-+ * An item "Label  VALUE" is split at its two spaces; a value of "N/A" is a muted row the cursor skips. m->scroll is in
-+ * pixels here. The bottom strip (the page's tab bar's place) shows the buttons' hint until the tabs are moved here. */
++ * pd_menu.groups names each item's group (one of the nine tabs below, items of a group together, in the tabs' order). An
++ * item "Label  VALUE" is split at its two spaces; a value of "N/A" is a row the cursor skips. The other tabs of the bar do
++ * nothing yet (the party, dex, map and bag come from the companion work). */
 +#include "pd_menu.h"
++#include "pd_settings.h"
 +#include "pd_ui_internal.h"
 +
++#include <stdio.h>
 +#include <string.h>
 +
 +#define PANEL_W 320
 +#define PANEL_H 240
-+#define LIST_Y_ (MARGIN + 24 + 4) /* the page's LIST_Y: its header is 24 tall */
-+#define ROW_ARROW_ 8
-+#define VALUE_PCT 58
-+#define GROUP_EXTRA (3 + ROW_H) /* a group's band: 3 px and a row above its first row */
++#define MAX_ITEMS 48
 +
-+static const char* const TABS[] = { "GAME", "FF / SPEED", "SOUND", "GAMEPLAY", "SCREEN", "LOOK", "COMPANION", "CONTROLS", "APP" };
++static const char* const TABS[] = { "GAME", "FF / SPEED", "SOUND", "GAMEPLAY", "SCREENS", "LOOK", "COMPANION", "CONTROLS", "APP" };
 +#define TAB_COUNT ((int) (sizeof TABS / sizeof *TABS))
++#define RAIL_Y0 3  /* companion_ui.cpp's gy0 / gh: the tabs' top and pitch */
++#define RAIL_H 23
++#define RAIL_W 84
 +
-+static int lastFrame = 7; /* the list window's frame, as the last draw saw it */
++static struct pd_ui frame, options;
++static struct pd_settings look;
++static bool ready;
++static struct pd_option_row rows[MAX_ITEMS];
++static char labels[MAX_ITEMS][48], values[MAX_ITEMS][48];
++static struct pd_hit rowHits[PD_UI_MAX_HITS];
++static int rowHitCount, rowCount;
++static int jumpTab = -1; /* a tab was clicked: the list opens that group at its top, as the DS page does */
 +
-+bool pd_menu_rail_on(const struct pd_menu* m) { return m->overlay && m->groups && m->count > 0; }
++static void init(void) {
++    if (ready) return;
++    pd_settings_defaults(&look);
++    pd_ui_init(&frame, &look);
++    pd_ui_init(&options, &look);
++    ready = true;
++}
++void pd_menu_rail_reset(void) { /* a menu opening: the list starts at its top */
++    if (!ready) return;
++    options.settingsScroll = 0;
++    options.optionSelectedSeen = -1;
++    jumpTab = -1;
++}
++
++bool pd_menu_rail_on(const struct pd_menu* m) { return m->overlay && m->groups && m->count > 0 && m->count <= MAX_ITEMS; }
 +
 +static int tab_of(const char* group) {
 +    for (int i = 0; i < TAB_COUNT; i++)
 +        if (!strcmp(group, TABS[i])) return i;
 +    return 0;
 +}
-+static bool group_start(const struct pd_menu* m, int i) { return i == 0 || strcmp(m->groups[i], m->groups[i - 1]) != 0; }
-+
 +static const char* split_value(const char* item) {
 +    const char* two = strstr(item, "  ");
 +    if (!two) return NULL;
@@ -10619,151 +10644,84 @@ index 0000000..13f74fa
 +    const char* v = split_value(m->items[item]);
 +    return v && !strcmp(v, "N/A");
 +}
-+
-+int pd_menu_rail_first(const struct pd_menu* m, int tab) {
++int pd_menu_rail_first(const struct pd_menu* m, int tab) { /* the group's first row you can pick, else its first */
++    int first = -1;
 +    for (int i = 0; i < m->count; i++)
-+        if (tab_of(m->groups[i]) == tab) return i;
-+    return -1;
++        if (tab_of(m->groups[i]) == tab) {
++            if (first < 0) first = i;
++            if (!pd_menu_rail_muted(m, i)) return i;
++        }
++    return first;
 +}
 +
-+/* Where everything is on the 320 x 240 panel. */
-+struct rail {
-+    int railX, railW, listX, listW, listTop, listBottom, lh;
-+    int ix, iw, total;
-+    bool bar;
-+};
-+static int rail_row_total(const struct pd_menu* m) {
-+    int total = 0;
-+    for (int i = 0; i < m->count; i++) total += ROW_H + (group_start(m, i) ? GROUP_EXTRA : 0);
-+    return total;
-+}
-+static void rail_layout(const struct pd_menu* m, struct rail* r) {
-+    int railW = 0;
-+    for (int i = 0; i < TAB_COUNT; i++)
-+        if (pd_text_width(TABS[i]) + 12 > railW) railW = pd_text_width(TABS[i]) + 12;
-+    r->railX = MARGIN;
-+    r->railW = railW;
-+    r->listX = MARGIN + railW + 4;
-+    r->listW = PANEL_W - 2 * MARGIN - railW - 4;
-+    r->lh = PANEL_H - TAB_BAR_H - 2 - LIST_Y_ - MARGIN; /* the page's own height: the tab bar's strip stays below it */
-+    r->listTop = LIST_Y_ + lastFrame;
-+    r->listBottom = LIST_Y_ + r->lh - lastFrame;
-+    r->total = rail_row_total(m);
-+    r->bar = r->total > r->lh - 2 * lastFrame;
-+    r->ix = r->listX + lastFrame + 4;
-+    r->iw = r->listW - 2 * (lastFrame + 4) - (r->bar ? SCROLL_BAR_W + 2 : 0);
-+}
-+/* The row's top in the list's content pixels, and (for a group's first row) where its band starts. */
-+static int item_top(const struct pd_menu* m, int item, int* bandTop) {
-+    int y = 0;
-+    for (int i = 0; i <= item; i++) {
-+        if (group_start(m, i)) {
-+            if (i == item && bandTop) *bandTop = y;
-+            y += GROUP_EXTRA;
-+        }
-+        if (i == item) return y;
-+        y += ROW_H;
++/* DsCompanionUi::draw_settings: the options view, then the group tabs down the left. */
++static void content(void* ctx, struct pd_ui* ui, struct pd_canvas* c) {
++    (void) ui;
++    const struct pd_menu* m = ctx;
++    static const struct pd_game game;
++    static const struct pd_snapshot snap;
++    pd_ui_options_view(&options, c, &game, &snap);
++    options.optionSource = NULL;
++    rowHitCount = options.hitCount < PD_UI_MAX_HITS ? options.hitCount : PD_UI_MAX_HITS;
++    memcpy(rowHits, options.hits, sizeof(struct pd_hit) * (size_t) rowHitCount);
++    const int openTab = tab_of(m->groups[m->selected]);
++    for (int i = 0; i < TAB_COUNT; i++) {
++        const int gy = RAIL_Y0 + i * RAIL_H;
++        const bool open = openTab == i;
++        pd_title_box(c, 4, gy, RAIL_W, RAIL_H - 1, open ? PD_TITLE_FILL : PD_LIST_FILL);
++        pd_text_fit(c, 10, pd_text_y(gy, RAIL_H - 1), 76, pd_tr(TABS[i]), open ? 0xFFFFFF : PD_TITLE_TEXT,
++                    open ? PD_NO_SHADOW : PD_TITLE_SHADOW);
 +    }
-+    return y;
-+}
-+static void follow(struct pd_menu* m, const struct rail* r) {
-+    const int view = r->listBottom - r->listTop;
-+    int band = -1, top = item_top(m, m->selected, &band);
-+    const int from = band >= 0 ? band : top; /* a group's first row keeps its band in view */
-+    if (from < m->scroll) m->scroll = from;
-+    if (top + ROW_H > m->scroll + view) m->scroll = top + ROW_H - view;
-+    m->scroll = ui_clamp_scroll(m->scroll, r->total, view);
 +}
 +
 +void pd_menu_rail_draw(struct pd_menu* m, struct pd_canvas* out) {
 +    static uint32_t px[PANEL_W * PANEL_H];
++    init();
 +    struct pd_canvas pc;
 +    pd_canvas_init(&pc, PANEL_W, PANEL_H, px);
 +    struct pd_canvas* c = &pc;
-+    pd_fill(c, 0, 0, PANEL_W, PANEL_H, 0x202020);
-+
-+    int f = pd_header_box(c, MARGIN, MARGIN, PANEL_W - 2 * MARGIN, 24);
-+    pd_text(c, MARGIN + f + 6, pd_text_y(MARGIN, 24), pd_tr(m->title), PD_HEADER_TEXT, PD_HEADER_SHADOW);
-+
-+    struct rail r;
-+    rail_layout(m, &r);
-+    const int lf = pd_list_box(c, r.listX, LIST_Y_, r.listW, r.lh);
-+    if (lf != lastFrame) { /* the frame decides the rows' room: lay out again with it */
-+        lastFrame = lf;
-+        rail_layout(m, &r);
-+    }
-+    follow(m, &r);
-+    const int view = r.listBottom - r.listTop;
-+
-+    /* the group tabs (group_rail) */
-+    const int openTab = tab_of(m->groups[m->selected]);
-+    {
-+        const int gap = 3, n = TAB_COUNT;
-+        int room = r.lh - gap * (n - 1), th0 = room / n;
-+        if (th0 > 30) th0 = 30, room = th0 * n;
-+        for (int i = 0, ty = LIST_Y_; i < n; i++) {
-+            const int th = th0 + (i < room - th0 * n ? 1 : 0);
-+            const bool on = i == openTab;
-+            pd_chip_face(c, r.railX, ty, r.railW, th, on);
-+            const char* name = pd_tr(TABS[i]);
-+            const int tw = pd_text_width(name), room2 = r.railW - 8;
-+            pd_text_fit(c, r.railX + 4 + (room2 > tw ? (room2 - tw) / 2 : 0), pd_text_y(ty, th), room2, name,
-+                        pd_style ? pd_chip_text(on) : on ? 0xFFFFFF : PD_LABEL,
-+                        pd_style ? pd_chip_shadow(on) : on ? PD_NO_SHADOW : PD_LABEL_SHADOW);
-+            ty += th + gap;
-+        }
-+    }
-+
-+    /* the rows */
-+    pd_clip(c, r.listX + lf, r.listTop, r.listW - 2 * lf, view);
-+    int y = r.listTop - m->scroll, parity = 0;
++    rowCount = m->count;
++    int selected = m->selected;
 +    for (int i = 0; i < m->count; i++) {
-+        if (group_start(m, i)) {
-+            y += 3;
-+            parity = 0;
-+            if (y + ROW_H > r.listTop && y < r.listBottom)
-+                pd_section_title(c, r.ix - 4, y, r.iw + 8, ROW_H, pd_tr(m->groups[i]));
-+            y += ROW_H;
++        const char* two = strstr(m->items[i], "  ");
++        size_t n = two ? (size_t) (two - m->items[i]) : strlen(m->items[i]);
++        if (n >= sizeof labels[i]) n = sizeof labels[i] - 1;
++        memcpy(labels[i], m->items[i], n);
++        labels[i][n] = 0;
++        const char* v = split_value(m->items[i]);
++        snprintf(values[i], sizeof values[i], "%s", v ? v : "");
++        const bool start = i == 0 || strcmp(m->groups[i], m->groups[i - 1]) != 0;
++        rows[i] = (struct pd_option_row) { pd_tr(labels[i]), pd_tr(values[i]), start ? pd_tr(m->groups[i]) : NULL, false };
++    }
++    static struct pd_option_source source;
++    source = (struct pd_option_source) { pd_tr("SETTINGS"), rows, m->count, 0 };
++    options.optionSource = &source;
++    options.optionSelected = selected;
++    options.optionRailWidth = 88;
++    options.hitCount = 0;
++    if (jumpTab >= 0) { /* open the clicked group at its top (the DS page's jumpGroup) */
++        const int first = pd_menu_rail_first(m, jumpTab);
++        if (first >= 0) {
++            int y = 0;
++            for (int i = 0; i < first; i++) y += ROW_H + (rows[i].group ? 3 + ROW_H : 0);
++            options.settingsScroll = y;
 +        }
-+        if (y + ROW_H > r.listTop && y < r.listBottom) {
-+            const bool cursor = i == m->selected || i == m->pressed;
-+            ui_list_row_back(c, r.ix, y, r.iw, parity, cursor);
-+            char label[48];
-+            const char* two = strstr(m->items[i], "  ");
-+            size_t n = two ? (size_t) (two - m->items[i]) : strlen(m->items[i]);
-+            if (n >= sizeof label) n = sizeof label - 1;
-+            memcpy(label, m->items[i], n);
-+            label[n] = 0;
-+            const char* value = split_value(m->items[i]);
-+            if (pd_menu_rail_muted(m, i)) {
-+                const int x = r.ix + ROW_ARROW_, w = r.iw - ROW_ARROW_;
-+                const char* l = pd_tr(label);
-+                pd_text(c, x, pd_text_y(y, ROW_H), l, PD_MUTED, PD_MUTED_SHADOW);
-+                int vx = x + w * VALUE_PCT / 100, past = x + pd_text_width(l) + 8;
-+                pd_text(c, vx < past ? past : vx, pd_text_y(y, ROW_H), value, PD_MUTED, PD_MUTED_SHADOW);
-+            } else {
-+                ui_row_split(c, r.ix + ROW_ARROW_, y, r.iw - ROW_ARROW_, label, value ? value : "", false, VALUE_PCT);
-+            }
-+        }
-+        parity++;
-+        y += ROW_H;
++        jumpTab = -1;
 +    }
-+    pd_unclip(c);
-+    if (r.bar) { /* ui_scroll_rail's look */
-+        const int bx = r.listX + r.listW - lf - SCROLL_BAR_W - 2, by = r.listTop + 2, bh = view - 4;
-+        int th = bh * view / r.total;
-+        if (th < 18) th = 18;
-+        const int max = r.total - view, ty = by + (bh - th) * m->scroll / (max > 0 ? max : 1);
-+        pd_round_rect(c, bx, by, SCROLL_BAR_W, bh, 3, PD_DIVIDER);
-+        pd_round_rect(c, bx + 1, by + 1, SCROLL_BAR_W - 2, bh - 2, 2, PD_LIST_FILL);
-+        pd_round_rect(c, bx, ty, SCROLL_BAR_W, th, 3, PD_LABEL);
-+    }
-+
-+    { /* the strip where the page has its tab bar: what the buttons do (the tabs will come here) */
-+        const char* hint = pd_tr("A CHANGE    B BACK");
-+        const int by = PANEL_H - TAB_BAR_H - 2;
-+        pd_text(c, (PANEL_W - pd_text_width(hint)) / 2, pd_text_y(by, TAB_BAR_H), hint, PD_MUTED, PD_MUTED_SHADOW);
-+    }
++    frame.tab = PD_TAB_SETTINGS;
++    frame.contentCtx = m;
++    frame.content = content;
++    frame.keepBackdrop = true;
++    frame.hitCount = 0;
++    pd_backdrop(c);
++    struct pd_host_info host;
++    memset(&host, 0, sizeof host);
++    host.frontendOwnsPlayback = true;
++    host.showHome = true;
++    host.batteryPct = -1;
++    static const struct pd_game game;
++    static const struct pd_snapshot snap;
++    pd_ui_draw(&frame, c, &game, &snap, &host);
 +
 +    /* the panel, centred on the overlay */
 +    const int ox = (out->w - PANEL_W) / 2, oy = (out->h - PANEL_H) / 2;
@@ -10781,27 +10739,25 @@ index 0000000..13f74fa
 +int pd_menu_rail_hit(const struct pd_menu* m, int x, int y, int w, int h) {
 +    x -= (w - PANEL_W) / 2;
 +    y -= (h - PANEL_H) / 2;
-+    struct rail r;
-+    rail_layout(m, &r);
-+    if (x >= r.railX && x < r.railX + r.railW) {
-+        const int gap = 3, n = TAB_COUNT;
-+        int room = r.lh - gap * (n - 1), th0 = room / n;
-+        if (th0 > 30) th0 = 30, room = th0 * n;
-+        for (int i = 0, ty = LIST_Y_; i < n; i++) {
-+            const int th = th0 + (i < room - th0 * n ? 1 : 0);
-+            if (y >= ty && y < ty + th) return -2 - i;
-+            ty += th + gap;
++    if (x >= 4 && x < 4 + RAIL_W) {
++        for (int i = 0; i < TAB_COUNT; i++) {
++            const int gy = RAIL_Y0 + i * RAIL_H;
++            if (y >= gy && y < gy + RAIL_H - 1) return -2 - i;
 +        }
 +        return -1;
 +    }
-+    if (x < r.listX + lastFrame || x >= r.listX + r.listW - lastFrame || y < r.listTop || y >= r.listBottom) return -1;
-+    const int content = y - r.listTop + m->scroll;
-+    for (int i = 0; i < m->count; i++) {
-+        const int top = item_top(m, i, NULL);
-+        if (content >= top && content < top + ROW_H) return pd_menu_rail_muted(m, i) ? -1 : i;
++    for (int k = 0; k < rowHitCount; k++) {
++        const struct pd_hit* hit = &rowHits[k];
++        if (hit->id < HIT_OPTION || hit->id >= HIT_OPTION + m->count) continue;
++        if (x >= hit->x && x < hit->x + hit->w && y >= hit->y && y < hit->y + hit->h) {
++            const int item = hit->id - HIT_OPTION;
++            return pd_menu_rail_muted(m, item) ? -1 : item;
++        }
 +    }
 +    return -1;
 +}
++
++void pd_menu_rail_jump(int tab) { jumpTab = tab; }
 +
 +bool pd_menu_rail_panel_hit(const struct pd_menu* m, int x, int y, int w, int h) {
 +    (void) m;
@@ -10900,7 +10856,7 @@ index 1c687e0..93b2bb4 100644
    }
    state_load();
 diff --git a/linux/main.c b/linux/main.c
-index 9c594a0..761a484 100644
+index 9c594a0..7962740 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -2608,6 +2608,17 @@ static bool citra_map_pointer(int x, int y, int *px, int *py) {
@@ -10960,7 +10916,7 @@ index 9c594a0..761a484 100644
 +  case M_FFSPEED: case M_REWIND: return "FF / SPEED";
 +  case M_VOLUME: case M_MUTE: return "SOUND";
 +  case M_NA_PLAY: return "GAMEPLAY";
-+  case M_LCD: case M_FPS: case M_FULLSCREEN: return "SCREEN";
++  case M_LCD: case M_FPS: case M_FULLSCREEN: return "SCREENS";
 +  case M_NA_LOOK: return "LOOK";
 +  case M_COMPANION: return "COMPANION";
 +  case M_CONTROLLER: case M_KEYBOARD: case M_HOTKEYS: case M_SWAP: return "CONTROLS";
