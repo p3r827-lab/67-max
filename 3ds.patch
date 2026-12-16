@@ -681,7 +681,7 @@ index 65cd9db..e4d47ed 100644
 +  snprintf(name, n - (size_t)(name - out), "3ds_layout.ini");
 +}
 +/* The one-time look into the player's own cart: where the games keep their font, and what each archive holds. Runs in the
-+ * background, once per cart (the report is "3ds_scan_<game>.txt" beside host.ini; while it exists nothing is scanned),
++ * background, once per cart (the report is "3ds_scan2_<game>.txt" beside host.ini; while it exists nothing is scanned),
 + * only while the companion is on. Read only. An encrypted dump can't be read: nothing is written then. */
 +struct n3dsScanJob {
 +  char cart[1024], report[1100], dump[1100];
@@ -725,7 +725,7 @@ index 65cd9db..e4d47ed 100644
 +  memcpy(job->dump, job->report, dirLen);
 +  job->dump[dirLen] = 0;
 +  snprintf(job->dump + dirLen, sizeof job->dump - dirLen, "3ds_font_%s", k ? tag : "game"); // fonts found: <this>_1.bcfnt ...
-+  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan_%s.txt", k ? tag : "game");
++  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan2_%s.txt", k ? tag : "game");
 +  FILE *have = fopen(job->report, "rb");
 +  if (have) { // scanned before
 +    fclose(have);
@@ -1589,10 +1589,10 @@ index 65cd9db..e4d47ed 100644
    if (audio)
 diff --git a/linux/n3ds_cart.h b/linux/n3ds_cart.h
 new file mode 100644
-index 0000000..c4a3558
+index 0000000..663c9a4
 --- /dev/null
 +++ b/linux/n3ds_cart.h
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,720 @@
 +/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
 + * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
 + * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
@@ -1613,7 +1613,7 @@ index 0000000..c4a3558
 +
 +struct n3ds_fs {
 +  FILE *f;
-+  int64_t level3, data;
++  int64_t part0, level3, data; /* part0: where the first NCCH starts in the image */
 +  uint8_t *dirs, *files;
 +  uint32_t dirsLen, filesLen;
 +};
@@ -1622,10 +1622,15 @@ index 0000000..c4a3558
 +static int64_t n3c_u64(const uint8_t *p) { return (int64_t)n3c_u32(p) | ((int64_t)n3c_u32(p + 4) << 32); }
 +
 +static int64_t n3c_size(FILE *f) {
-+  if (fseek(f, 0, SEEK_END) != 0)
++#ifdef _WIN32
++  if (_fseeki64(f, 0, SEEK_END) != 0)
 +    return -1;
-+  const long long n = ftell(f);
-+  return n;
++  return (int64_t)_ftelli64(f); /* ftell() is 32 bit on Windows: a cart over 2 GB gave -1 */
++#else
++  if (fseeko(f, 0, SEEK_END) != 0)
++    return -1;
++  return (int64_t)ftello(f);
++#endif
 +}
 +static bool n3c_read(FILE *f, int64_t off, void *buf, size_t len) {
 +#ifdef _WIN32
@@ -1661,6 +1666,7 @@ index 0000000..c4a3558
 +  uint8_t n[0x200];
 +  if (!n3c_read(fs->f, part0, n, sizeof n) || memcmp(n + 0x100, "NCCH", 4))
 +    goto fail;
++  fs->part0 = part0;
 +  const int64_t romfs = part0 + (int64_t)n3c_u32(n + 0x1B0) * 0x200;
 +  uint8_t iv[0x60];
 +  if (!n3c_read(fs->f, romfs, iv, sizeof iv) || memcmp(iv, "IVFC", 4))
@@ -1787,74 +1793,35 @@ index 0000000..c4a3558
 +  return op;
 +}
 +
-+/* A GARC's entry tables: the entry count and, for each, the start / end of its first sub-file in the archive (the GARC's
-+ * data offset is added by the caller). [at] the GARC's place in the cart. Caller frees *starts / *ends. */
-+static bool n3ds_garc_entries(FILE *f, int64_t at, int64_t size, uint32_t *count, uint32_t *dataOff, uint32_t **starts, uint32_t **ends) {
-+  uint8_t head[0x1C];
-+  if (size < 0x1C || !n3c_read(f, at, head, sizeof head) || memcmp(head, "CRAG", 4))
-+    return false;
-+  const uint32_t d = n3c_u32(head + 0x10);
-+  if (d < 0x1C || d > size || d > 0x400000)
-+    return false;
-+  uint8_t *t = (uint8_t *)malloc(d);
-+  if (!t)
-+    return false;
-+  bool ok = false;
-+  uint32_t *s = NULL, *e = NULL;
-+  do {
-+    if (!n3c_read(f, at, t, d))
-+      break;
-+    uint32_t o = n3c_u32(t + 4);
-+    if ((uint64_t)o + 12 > d || memcmp(t + o, "OTAF", 4))
-+      break;
-+    o += n3c_u32(t + o + 4);
-+    if ((uint64_t)o + 12 > d || memcmp(t + o, "BTAF", 4))
-+      break;
-+    const uint32_t n = n3c_u32(t + o + 8);
-+    if (n > 2000000u)
-+      break;
-+    s = (uint32_t *)calloc(n ? n : 1, 4);
-+    e = (uint32_t *)calloc(n ? n : 1, 4);
-+    if (!s || !e)
-+      break;
-+    uint64_t p = (uint64_t)o + 12;
-+    bool bad = false;
-+    for (uint32_t i = 0; i < n && !bad; i++) {
-+      if (p + 4 > d) {
-+        bad = true;
-+        break;
++/* The first [want] bytes of an LZ10 stream (0x10, 3-byte size, then flag bytes: a clear bit is a literal, a set bit a 2-byte
++ * reference: length (b0 >> 4) + 3, distance ((b0 & 15) << 8 | b1) + 1). How many came out. */
++static size_t n3ds_lz10_head(const uint8_t *in, size_t n, uint8_t *out, size_t want) {
++  if (n < 4 || in[0] != 0x10)
++    return 0;
++  const size_t total = (size_t)in[1] | ((size_t)in[2] << 8) | ((size_t)in[3] << 16);
++  size_t ip = 4, op = 0;
++  if (want > total)
++    want = total;
++  while (op < want && ip < n) {
++    const unsigned flags = in[ip++];
++    for (int bit = 7; bit >= 0 && op < want; bit--) {
++      if (!((flags >> bit) & 1)) {
++        if (ip >= n)
++          return op;
++        out[op++] = in[ip++];
++        continue;
 +      }
-+      const uint32_t bits = n3c_u32(t + p);
-+      p += 4;
-+      bool first = true;
-+      for (int bit = 0; bit < 32; bit++)
-+        if ((bits >> bit) & 1) {
-+          if (p + 12 > d) {
-+            bad = true;
-+            break;
-+          }
-+          if (first) {
-+            s[i] = n3c_u32(t + p);
-+            e[i] = n3c_u32(t + p + 4);
-+            first = false;
-+          }
-+          p += 12;
-+        }
++      if (ip + 1 >= n)
++        return op;
++      const size_t len = (size_t)(in[ip] >> 4) + 3, disp = ((size_t)(in[ip] & 0xF) << 8 | in[ip + 1]) + 1;
++      ip += 2;
++      if (disp > op)
++        return op;
++      for (size_t k = 0; k < len && op < want; k++, op++)
++        out[op] = out[op - disp];
 +    }
-+    if (bad)
-+      break;
-+    *count = n;
-+    *dataOff = d;
-+    *starts = s;
-+    *ends = e;
-+    ok = true;
-+  } while (0);
-+  free(t);
-+  if (!ok) {
-+    free(s);
-+    free(e);
 +  }
-+  return ok;
++  return op;
 +}
 +
 +/* ---- the scan report ---------------------------------------------------------------------------------------------- */
@@ -1862,14 +1829,15 @@ index 0000000..c4a3558
 +struct n3c_scan {
 +  FILE *out;
 +  struct n3ds_fs *fs;
-+  int files, garcs, fonts;
++  int files, garcs, badGarcs, fonts, rawFiles;
 +  const char *dumpPrefix; /* where a font found is also saved ("<prefix>_<n>.bcfnt"), or NULL */
 +  int dumped;
++  int64_t rawBytes;
 +};
 +
-+/* Saves a font found, unpacked when it is LZ11 (at most 8 MB, at most 12 of them). */
++/* Saves a font found, unpacked when it is LZ11 / LZ10 (at most 8 MB, at most 12 of them). */
 +static void n3c_dump_font(struct n3c_scan *sc, int64_t at, int64_t len) {
-+  if (!sc->dumpPrefix || sc->dumped >= 12 || len < 16 || len > (8 << 20))
++  if (!sc->dumpPrefix || sc->dumped >= 12 || len < 16 || len > (9 << 20))
 +    return;
 +  uint8_t *raw = (uint8_t *)malloc((size_t)len);
 +  if (!raw)
@@ -1878,10 +1846,10 @@ index 0000000..c4a3558
 +  size_t n = (size_t)len;
 +  uint8_t *un = NULL;
 +  if (n3c_read(sc->fs->f, at, raw, n)) {
-+    if (raw[0] == 0x11) {
++    if (raw[0] == 0x11 || raw[0] == 0x10) {
 +      const size_t total = (size_t)raw[1] | ((size_t)raw[2] << 8) | ((size_t)raw[3] << 16);
 +      if (total > 0 && total <= (8u << 20) && (un = (uint8_t *)malloc(total)) != NULL) {
-+        n = n3ds_lz11_head(raw, n, un, total);
++        n = raw[0] == 0x11 ? n3ds_lz11_head(raw, n, un, total) : n3ds_lz10_head(raw, n, un, total);
 +        data = un;
 +      } else
 +        n = 0;
@@ -1918,6 +1886,345 @@ index 0000000..c4a3558
 +  return n >= 4 && (!memcmp(h, "CFNT", 4) || !memcmp(h, "FFNT", 4) || !memcmp(h, "CFNU", 4) || !memcmp(h, "FFNU", 4));
 +}
 +
++/* A plausible font header (magic, byte order mark, file size 64 bytes .. 8 MB): the file size, or 0 when it is not one.
++ * Used where a magic was found in the middle of other data, so a chance match is not counted as a font. */
++static size_t n3c_font_len(const uint8_t *h, size_t n) {
++  if (n < 0x14 || !n3c_is_font_magic(h, n))
++    return 0;
++  const bool le = h[4] == 0xFF && h[5] == 0xFE, be = h[4] == 0xFE && h[5] == 0xFF;
++  if (!le && !be)
++    return 0;
++  const uint32_t size = le ? n3c_u32(h + 0x0C) : ((uint32_t)h[0x0C] << 24 | (uint32_t)h[0x0D] << 16 | (uint32_t)h[0x0E] << 8 | h[0x0F]);
++  const unsigned hdr = le ? (unsigned)(h[6] | (h[7] << 8)) : (unsigned)(h[7] | (h[6] << 8));
++  const unsigned blocks = le ? (unsigned)(h[0x10] | (h[0x11] << 8)) : (unsigned)(h[0x11] | (h[0x10] << 8));
++  /* header size 0x10 .. 0x40 and 1 .. 16 blocks: the bytes of an LZ stream that spell the tag don't line up like that */
++  if (hdr < 0x10 || hdr > 0x40 || blocks < 1 || blocks > 16)
++    return 0;
++  return size >= 0x40 && size <= (8u << 20) ? size : 0;
++}
++
++/* ---- a GARC read tolerantly: every sub-file of every entry, and a reason when it fails ------------------------------- */
++
++struct n3c_sub {
++  uint32_t entry, bit, start, end; /* [bit]: which of the entry's 32 possible sub-files */
++};
++struct n3c_garc {
++  uint32_t count, dataOff, nsub, hs, ver;
++  struct n3c_sub *sub;
++};
++
++static void n3c_garc_free(struct n3c_garc *g) {
++  free(g->sub);
++  memset(g, 0, sizeof *g);
++}
++
++static bool n3c_find_tag(const uint8_t *t, size_t len, size_t from, const char *tag, size_t *at) {
++  for (size_t p = (from + 3) & ~(size_t)3; p + 8 <= len; p += 4)
++    if (!memcmp(t + p, tag, 4)) {
++      *at = p;
++      return true;
++    }
++  return false;
++}
++
++#define N3C_TABLE_MAX (16 << 20)
++
++/* Reads the entry tables of the GARC at [at] ([size] bytes) in the cart. Unlike n3ds_garc_entries it keeps every sub-file
++ * of an entry (an entry's bit vector can have several bits), accepts header sizes 0x1C (version 4) and 0x24 (version 6),
++ * finds the OTAF / BTAF chunks by their tag when the sizes in the header don't lead to them, reads up to 16 MB of tables and
++ * says why when it gives up. */
++static bool n3c_garc_all(FILE *f, int64_t at, int64_t size, struct n3c_garc *g, char *why, size_t whyN) {
++  memset(g, 0, sizeof *g);
++  why[0] = 0;
++  uint8_t head[0x40] = {0};
++  if (size < 0x1C || !n3c_read(f, at, head, size < 0x40 ? (size_t)size : 0x40)) {
++    snprintf(why, whyN, "file too short or not readable");
++    return false;
++  }
++  if (memcmp(head, "CRAG", 4)) {
++    snprintf(why, whyN, "no CRAG magic");
++    return false;
++  }
++  g->hs = n3c_u32(head + 4);
++  g->ver = (uint32_t)head[0x0A] | ((uint32_t)head[0x0B] << 8);
++  const uint32_t d = n3c_u32(head + 0x10);
++  const size_t tabLen = (size_t)(size < N3C_TABLE_MAX ? size : N3C_TABLE_MAX);
++  uint8_t *t = (uint8_t *)malloc(tabLen);
++  if (!t) {
++    snprintf(why, whyN, "out of memory");
++    return false;
++  }
++  bool ok = false;
++  do {
++    if (!n3c_read(f, at, t, tabLen)) {
++      snprintf(why, whyN, "can't read the first %zu bytes", tabLen);
++      break;
++    }
++    size_t o = 0, b = 0;
++    if (g->hs >= 0x1C && g->hs <= 0x100 && (size_t)g->hs + 8 <= tabLen && !memcmp(t + g->hs, "OTAF", 4))
++      o = g->hs;
++    else if (!n3c_find_tag(t, tabLen, 0x1C, "OTAF", &o)) {
++      snprintf(why, whyN, "no OTAF chunk in the first %zu bytes", tabLen);
++      break;
++    }
++    const uint32_t osz = n3c_u32(t + o + 4);
++    if ((uint64_t)o + osz + 12 <= tabLen && !memcmp(t + o + osz, "BTAF", 4))
++      b = o + osz;
++    else if (!n3c_find_tag(t, tabLen, o + 8, "BTAF", &b)) {
++      snprintf(why, whyN, "no BTAF chunk after the OTAF at 0x%zX (OTAF size 0x%X)", o, osz);
++      break;
++    }
++    const uint32_t n = n3c_u32(t + b + 8);
++    if (n > 2000000u || (uint64_t)b + 12 + 4ull * n > tabLen) {
++      snprintf(why, whyN, "BTAF at 0x%zX says %u entries: more than fit in the %zu bytes read", b, n, tabLen);
++      break;
++    }
++    size_t cap = (size_t)n + 16, p = b + 12;
++    g->sub = (struct n3c_sub *)malloc(cap * sizeof *g->sub);
++    if (!g->sub) {
++      snprintf(why, whyN, "out of memory");
++      break;
++    }
++    bool bad = false;
++    for (uint32_t i = 0; i < n && !bad; i++) {
++      if (p + 4 > tabLen) {
++        snprintf(why, whyN, "BTAF entry %u starts past the tables (offset 0x%zX of %zu)", i, p, tabLen);
++        bad = true;
++        break;
++      }
++      const uint32_t bits = n3c_u32(t + p);
++      p += 4;
++      for (uint32_t bit = 0; bit < 32; bit++) {
++        if (!((bits >> bit) & 1))
++          continue;
++        if (p + 12 > tabLen) {
++          snprintf(why, whyN, "BTAF entry %u runs past the tables (offset 0x%zX of %zu)", i, p, tabLen);
++          bad = true;
++          break;
++        }
++        if (g->nsub == cap) {
++          cap *= 2;
++          struct n3c_sub *ns = (struct n3c_sub *)realloc(g->sub, cap * sizeof *ns);
++          if (!ns) {
++            snprintf(why, whyN, "out of memory");
++            bad = true;
++            break;
++          }
++          g->sub = ns;
++        }
++        g->sub[g->nsub].entry = i;
++        g->sub[g->nsub].bit = bit;
++        g->sub[g->nsub].start = n3c_u32(t + p);
++        g->sub[g->nsub].end = n3c_u32(t + p + 4);
++        g->nsub++;
++        p += 12;
++      }
++    }
++    if (bad)
++      break;
++    uint32_t dataOff = 0;
++    if (d >= p && (int64_t)d <= size && d <= (64u << 20))
++      dataOff = d;
++    else {
++      size_t m = 0;
++      if (n3c_find_tag(t, tabLen, p, "BMIF", &m))
++        dataOff = (uint32_t)m + 12; /* the data comes right after the BMIF chunk's 12 byte header */
++      else {
++        snprintf(why, whyN, "no usable data offset (header says 0x%X, tables end at 0x%zX, no BMIF chunk)", d, p);
++        break;
++      }
++    }
++    g->count = n;
++    g->dataOff = dataOff;
++    ok = true;
++  } while (0);
++  free(t);
++  if (!ok)
++    n3c_garc_free(g);
++  return ok;
++}
++
++/* What a GARC that can't be read looks like, so the next report says why: its first 48 bytes and where the chunk tags are. */
++static void n3c_garc_diag(struct n3c_scan *sc, FILE *f, int64_t at, int64_t size) {
++  uint8_t h[0x30] = {0};
++  const size_t n = size < (int64_t)sizeof h ? (size_t)size : sizeof h;
++  if (!n3c_read(f, at, h, n))
++    return;
++  fprintf(sc->out, "    first bytes:");
++  for (size_t i = 0; i < n; i++)
++    fprintf(sc->out, "%s%02X", i % 16 ? " " : "\n      ", h[i]);
++  fprintf(sc->out, "\n");
++  if (n >= 0x18)
++    fprintf(sc->out, "    header size 0x%X, version 0x%X, chunks %u, data offset 0x%X, length 0x%X (file is 0x%llX)\n", n3c_u32(h + 4),
++            (unsigned)(h[0x0A] | (h[0x0B] << 8)), n3c_u32(h + 0x0C), n3c_u32(h + 0x10), n3c_u32(h + 0x14), (unsigned long long)size);
++  const size_t lim = (size_t)(size < (1 << 20) ? size : (1 << 20));
++  uint8_t *t = (uint8_t *)malloc(lim ? lim : 1);
++  if (!t || !n3c_read(f, at, t, lim)) {
++    free(t);
++    return;
++  }
++  static const char *const tags[] = {"OTAF", "BTAF", "BMIF", "GRAC"};
++  fprintf(sc->out, "    tags in the first %zu bytes:", lim);
++  int shown = 0;
++  for (size_t p = 0; p + 8 <= lim && shown < 12; p += 4)
++    for (int k = 0; k < 4; k++)
++      if (!memcmp(t + p, tags[k], 4)) {
++        fprintf(sc->out, " %s@0x%zX(size 0x%X)", tags[k], p, n3c_u32(t + p + 4));
++        shown++;
++      }
++  if (!shown)
++    fprintf(sc->out, " none");
++  fprintf(sc->out, "\n");
++  free(t);
++}
++
++/* ---- a plain search through a file's bytes, for when the structure can't be followed --------------------------------- */
++
++#define N3C_BLK (1 << 20)
++#define N3C_RAW_MAX (64 << 20)
++
++/* Looks through [size] bytes at [at] in the cart for a font header at any offset (a plain CFNT / FFNT / CFNU / FFNU with a
++ * believable header), and, when [probeLz], for an LZ11 / LZ10 stream at a 4-aligned offset that unpacks to one. [skip0]: a
++ * hit at offset 0 is not reported (the caller has seen it). */
++static void n3c_raw_search(struct n3c_scan *sc, const char *label, int64_t at, int64_t size, bool probeLz, bool skip0) {
++  if (size < 0x14)
++    return;
++  if (size > N3C_RAW_MAX) {
++    fprintf(sc->out, "  %s: byte search skipped (%lld bytes, over 64 MB)\n", label, (long long)size);
++    return;
++  }
++  uint8_t *buf = (uint8_t *)malloc((size_t)N3C_BLK + 64);
++  if (!buf)
++    return;
++  sc->rawFiles++;
++  sc->rawBytes += size;
++  int rejected = 0;
++  for (int64_t pos = 0; pos < size; pos += N3C_BLK) {
++    const int64_t left = size - pos;
++    const int64_t want = left < N3C_BLK + 64 ? left : N3C_BLK + 64; /* this block and a little of the next */
++    const int64_t own = left < N3C_BLK ? left : N3C_BLK;            /* the offsets this block is responsible for */
++    if (!n3c_read(sc->fs->f, at + pos, buf, (size_t)want))
++      break;
++    for (int64_t i = 0; i < own; i++) {
++      const uint8_t c = buf[i];
++      if ((c == 'C' || c == 'F') && want - i >= 4 && n3c_is_font_magic(buf + i, (size_t)(want - i))) {
++        if (pos + i == 0 && skip0)
++          continue;
++        const size_t len = n3c_font_len(buf + i, (size_t)(want - i));
++        if (len && pos + i + (int64_t)len <= size) {
++          sc->fonts++;
++          fprintf(sc->out, "  FONT %s at offset 0x%llX (found in the bytes, %zu bytes long) <== FONT\n", label, (unsigned long long)(pos + i), len);
++          n3c_dump_font(sc, at + pos + i, (int64_t)len);
++        } else if (rejected++ < 20)
++          fprintf(sc->out, "  %s: a font tag at offset 0x%llX but no believable header (ignored)\n", label, (unsigned long long)(pos + i));
++        continue;
++      }
++      if (probeLz && (i & 3) == 0 && (c == 0x11 || c == 0x10) && want - i >= 16) {
++        const size_t total = (size_t)buf[i + 1] | ((size_t)buf[i + 2] << 8) | ((size_t)buf[i + 3] << 16);
++        if (total < 0x40 || total > (4u << 20))
++          continue;
++        uint8_t un[0x14];
++        const size_t win = (size_t)(want - i < 64 ? want - i : 64);
++        const size_t k = c == 0x11 ? n3ds_lz11_head(buf + i, win, un, sizeof un) : n3ds_lz10_head(buf + i, win, un, sizeof un);
++        const size_t len = k >= sizeof un ? n3c_font_len(un, k) : 0;
++        if (len && len <= total) {
++          const int64_t room = size - (pos + i);
++          const int64_t take = (int64_t)(total + total / 8 + 64) < room ? (int64_t)(total + total / 8 + 64) : room;
++          sc->fonts++;
++          fprintf(sc->out, "  FONT %s at offset 0x%llX (%s stream, unpacks to %zu bytes) <== FONT\n", label, (unsigned long long)(pos + i),
++                  c == 0x11 ? "LZ11" : "LZ10", total);
++          n3c_dump_font(sc, at + pos + i, take);
++        }
++      }
++    }
++  }
++  free(buf);
++}
++
++/* ---- GARC archives ------------------------------------------------------------------------------------------------ */
++
++static void n3c_scan_garc(struct n3c_scan *sc, const char *path, int64_t at, int64_t size) {
++  struct n3c_garc g;
++  char why[200];
++  if (!n3c_garc_all(sc->fs->f, at, size, &g, why, sizeof why)) {
++    sc->badGarcs++;
++    fprintf(sc->out, "  GARC %s: tables not readable: %s\n", path, why);
++    n3c_garc_diag(sc, sc->fs->f, at, size);
++    n3c_raw_search(sc, path, at, size, true, false); /* look through the bytes instead */
++    return;
++  }
++  sc->garcs++;
++  /* which things the sub-files start with: up to 12 different 4-byte heads with their counts, and every font */
++  char kinds[12][16];
++  int kindN[12] = {0}, kinds_used = 0, others = 0, compressed = 0;
++  uint32_t validSubs = 0, validEntries = 0, lastValid = 0xFFFFFFFFu;
++  for (uint32_t s = 0; s < g.nsub; s++) {
++    const struct n3c_sub *sb = &g.sub[s];
++    const int64_t len = (int64_t)sb->end - (int64_t)sb->start;
++    if (len <= 0 || (int64_t)g.dataOff + sb->end > size)
++      continue;
++    validSubs++;
++    if (sb->entry != lastValid) { /* the sub-files of an entry follow each other */
++      validEntries++;
++      lastValid = sb->entry;
++    }
++    uint8_t raw[64], head[16];
++    const size_t take = len < (int64_t)sizeof raw ? (size_t)len : sizeof raw;
++    if (!n3c_read(sc->fs->f, at + g.dataOff + sb->start, raw, take))
++      continue;
++    size_t got = take < 16 ? take : 16;
++    memcpy(head, raw, got);
++    const char *packed = "";
++    if (raw[0] == 0x11) { /* LZ11: look at what it unpacks to */
++      uint8_t un[16] = {0};
++      const size_t k = n3ds_lz11_head(raw, take, un, 16);
++      if (k >= 4) {
++        memcpy(head, un, 16);
++        got = k;
++        compressed++;
++        packed = " (LZ11)";
++      }
++    } else if (raw[0] == 0x10) { /* LZ10: only to see whether it is a font */
++      uint8_t un[16] = {0};
++      const size_t k = n3ds_lz10_head(raw, take, un, 16);
++      if (k >= 4 && n3c_is_font_magic(un, k)) {
++        memcpy(head, un, 16);
++        got = k;
++        packed = " (LZ10)";
++      }
++    }
++    char tag[16];
++    n3c_head_text(head, got, tag);
++    if (n3c_is_font_magic(head, got)) {
++      sc->fonts++;
++      char subName[24] = "";
++      if (sb->bit)
++        snprintf(subName, sizeof subName, " sub-file %u", sb->bit);
++      fprintf(sc->out, "  FONT %s entry %u%s size %lld%s <== FONT\n", path, sb->entry, subName, (long long)len, packed);
++      n3c_dump_font(sc, at + g.dataOff + sb->start, len);
++    }
++    int k = 0;
++    while (k < kinds_used && strcmp(kinds[k], tag))
++      k++;
++    if (k < kinds_used)
++      kindN[k]++;
++    else if (kinds_used < 12) {
++      snprintf(kinds[kinds_used], sizeof kinds[0], "%s", tag);
++      kindN[kinds_used++] = 1;
++    } else
++      others++;
++  }
++  fprintf(sc->out, "  GARC %s: %u entries (%u empty, %d LZ11); starts with:", path, g.count, g.count - validEntries, compressed);
++  for (int k = 0; k < kinds_used; k++)
++    fprintf(sc->out, " %s x%d", kinds[k], kindN[k]);
++  if (others)
++    fprintf(sc->out, " (+%d other)", others);
++  if (validSubs != validEntries)
++    fprintf(sc->out, " [%u sub-files in %u entries]", validSubs, validEntries);
++  fprintf(sc->out, "\n");
++  n3c_garc_free(&g);
++}
++
 +static void n3c_scan_file(const char *path, int64_t at, int64_t size, void *user) {
 +  struct n3c_scan *sc = (struct n3c_scan *)user;
 +  uint8_t h[16] = {0};
@@ -1932,69 +2239,59 @@ index 0000000..c4a3558
 +    sc->fonts++;
 +    n3c_dump_font(sc, at, size);
 +  }
-+  if (want < 4 || memcmp(h, "CRAG", 4))
-+    return;
-+  uint32_t count = 0, dataOff = 0, *s = NULL, *e = NULL;
-+  if (!n3ds_garc_entries(sc->fs->f, at, size, &count, &dataOff, &s, &e)) {
-+    fprintf(sc->out, "  GARC %s: tables not readable\n", path);
++  if (want >= 4 && !memcmp(h, "CRAG", 4)) {
++    n3c_scan_garc(sc, path, at, size);
 +    return;
 +  }
-+  sc->garcs++;
-+  /* which things the entries start with: up to 12 different 4-byte heads with their counts, and every font */
-+  char kinds[12][16];
-+  int kindN[12] = {0}, kinds_used = 0, others = 0, compressed = 0, empty = 0;
-+  for (uint32_t i = 0; i < count; i++) {
-+    const int64_t len = (int64_t)e[i] - (int64_t)s[i];
-+    if (len <= 0 || (int64_t)dataOff + e[i] > size) {
-+      empty++;
-+      continue;
-+    }
-+    uint8_t raw[64], head[16];
-+    size_t take = len < (int64_t)sizeof raw ? (size_t)len : sizeof raw, got = take;
-+    if (!n3c_read(sc->fs->f, at + dataOff + s[i], raw, take))
-+      continue;
-+    memcpy(head, raw, take < 16 ? take : 16);
-+    got = take < 16 ? take : 16;
-+    if (raw[0] == 0x11) { /* LZ11: look at what it unpacks to */
-+      uint8_t un[16] = {0};
-+      const size_t k = n3ds_lz11_head(raw, take, un, 16);
-+      if (k >= 4) {
-+        memcpy(head, un, 16);
-+        got = k;
-+        compressed++;
-+      }
-+    }
-+    char tag[16];
-+    n3c_head_text(head, got, tag);
-+    if (n3c_is_font_magic(head, got)) {
-+      sc->fonts++;
-+      fprintf(sc->out, "  FONT %s entry %u size %lld%s <== FONT\n", path, i, (long long)len, raw[0] == 0x11 ? " (LZ11)" : "");
-+      n3c_dump_font(sc, at + dataOff + s[i], len);
-+    }
-+    int k = 0;
-+    while (k < kinds_used && strcmp(kinds[k], tag))
-+      k++;
-+    if (k < kinds_used)
-+      kindN[k]++;
-+    else if (kinds_used < 12) {
-+      snprintf(kinds[kinds_used], sizeof kinds[0], "%s", tag);
-+      kindN[kinds_used++] = 1;
-+    } else
-+      others++;
++  if (!strncmp(path, "sound", 5) || !strncmp(path, "m/", 2)) /* music and video: no fonts there */
++    return;
++  n3c_raw_search(sc, path, at, size, true, true);
++}
++
++/* The ExeFS (the game's code): its file list, and a byte search through each file. A compressed .code is searched as it is. */
++static void n3c_scan_exefs(struct n3c_scan *sc) {
++  uint8_t n[0x200];
++  if (!n3c_read(sc->fs->f, sc->fs->part0, n, sizeof n) || memcmp(n + 0x100, "NCCH", 4))
++    return;
++  const int64_t exOff = sc->fs->part0 + (int64_t)n3c_u32(n + 0x1A0) * 0x200;
++  const int64_t exLen = (int64_t)n3c_u32(n + 0x1A4) * 0x200;
++  if (exLen < 0x200) {
++    fprintf(sc->out, "\nEXEFS: none\n");
++    return;
 +  }
-+  fprintf(sc->out, "  GARC %s: %u entries (%d empty, %d LZ11); starts with:", path, count, empty, compressed);
-+  for (int k = 0; k < kinds_used; k++)
-+    fprintf(sc->out, " %s x%d", kinds[k], kindN[k]);
-+  if (others)
-+    fprintf(sc->out, " (+%d other)", others);
-+  fprintf(sc->out, "\n");
-+  free(s);
-+  free(e);
++  uint8_t hdr[0x200];
++  if (!n3c_read(sc->fs->f, exOff, hdr, sizeof hdr)) {
++    fprintf(sc->out, "\nEXEFS: can't read its header\n");
++    return;
++  }
++  bool codePacked = false;
++  uint8_t ex[0x10];
++  if (n3c_u32(n + 0x180) >= 0x400 && n3c_read(sc->fs->f, sc->fs->part0 + 0x200, ex, sizeof ex))
++    codePacked = (ex[0x0D] & 1) != 0;
++  fprintf(sc->out, "\nEXEFS at %lld, %lld bytes%s\n", (long long)exOff, (long long)exLen, codePacked ? " (the .code is compressed: only its plain bytes are searched)" : "");
++  for (int i = 0; i < 10; i++) {
++    const uint8_t *e = hdr + i * 16;
++    if (!e[0])
++      continue;
++    char nm[9];
++    memcpy(nm, e, 8);
++    nm[8] = 0;
++    const int64_t off = (int64_t)n3c_u32(e + 8), len = (int64_t)n3c_u32(e + 12);
++    fprintf(sc->out, "EXEFS %s size %lld\n", nm, (long long)len);
++    if (off + len + 0x200 > exLen)
++      continue;
++    char label[40];
++    snprintf(label, sizeof label, "exefs/%s", nm);
++    n3c_raw_search(sc, label, exOff + 0x200 + off, len, true, false);
++  }
 +}
 +
 +/* Writes the report of the cart at [cartPath] to [outPath], and saves every font found as "<dumpPrefix>_<n>.bcfnt" (NULL: no
-+ * files). Returns the number of font-looking things found, or -1 when
-+ * the cart can't be read (an encrypted dump, or not a 3DS image). */
++ * files). Returns the number of font-looking things found, or -1 when the cart can't be read (an encrypted dump, or not a 3DS
++ * image).
++ * v27: GARC tables are read tolerantly (every sub-file; why it failed when it does; first bytes and chunk tags of the ones that
++ * can't be read), those and every other RomFS file are also searched byte by byte for a font header (also LZ11 / LZ10 streams
++ * at 4-aligned offsets), and so are the ExeFS files. */
 +static int n3ds_cart_scan(const char *cartPath, const char *outPath, const char *dumpPrefix) {
 +  struct n3ds_fs fs;
 +  if (!n3ds_fs_open(&fs, cartPath))
@@ -2004,10 +2301,12 @@ index 0000000..c4a3558
 +    n3ds_fs_close(&fs);
 +    return -1;
 +  }
-+  fprintf(out, "PokeJohn cart scan\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
-+  struct n3c_scan sc = {out, &fs, 0, 0, 0, dumpPrefix, 0};
++  fprintf(out, "PokeJohn cart scan v27\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
++  struct n3c_scan sc = {out, &fs, 0, 0, 0, 0, 0, dumpPrefix, 0, 0};
 +  n3ds_fs_walk(&fs, n3c_scan_file, &sc);
-+  fprintf(out, "\nsummary: %d files, %d archives, %d font-looking\n", sc.files, sc.garcs, sc.fonts);
++  n3c_scan_exefs(&sc);
++  fprintf(out, "\nsummary: %d files, %d archives read, %d archives not readable, %d font-looking; searched %d files (%lld MB) byte by byte\n", sc.files,
++          sc.garcs, sc.badGarcs, sc.fonts, sc.rawFiles, (long long)(sc.rawBytes >> 20));
 +  fclose(out);
 +  n3ds_fs_close(&fs);
 +  return sc.fonts;
