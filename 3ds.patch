@@ -3089,7 +3089,7 @@ new file mode 100644
 index 0000000..4b4b3ee
 --- /dev/null
 +++ b/linux/n3ds_font.h
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,436 @@
 +/* 3DS companion: the games' OWN FONT on the companion screen.
 + *
 + * Nintendo's font cannot be bundled, so it is read from the player's own cart when the companion screen is first drawn
@@ -3100,9 +3100,10 @@ index 0000000..4b4b3ee
 + *
 + * Switch: F9 (the companion master switch) off = nothing is drawn and nothing is loaded; PD_3DS_FONT=0 in the environment
 + * keeps the host's font on the companion screen.
-+ * Where the font is: Omega Ruby / Alpha Sapphire (USA Rev 2, checked on a real cart): RomFS a/1/6/7, entry 2 (13 x 15 cells,
++ * Where the fonts are: Omega Ruby / Alpha Sapphire (USA Rev 2, checked on a real cart): RomFS a/1/6/7, entry 2 (13 x 15 cells,
 + * 2834 glyphs, LA4). That archive has 11 fonts in 5 entries: 0 = 24 x 30 (3312 glyphs), 1 = 24 x 30 (2863), 2 = 13 x 15 (2834),
-+ * 3 = seven 31-glyph symbol fonts, 4 = 37 x 23 (230). Other games: add a row to N3F_LOCS (their scan report names the fonts);
++ * 3 = seven 31-glyph symbol fonts, 4 = 37 x 23 (230). The set is entry 2 (Latin, kana, Hangul) plus entry 1 shrunk to half
++ * (kanji, Greek, math / arrows, 2001 + glyphs) for whatever entry 2 lacks, and the clear gender signs. Other games: add a row to N3F_LOCS (their scan report names the fonts);
 + * a cart without a known font keeps the host's.
 + *
 + * CFNT layout (all little endian): header 0x14 'CFNT', BOM FF FE, header size, version, file size, block count; blocks in
@@ -3200,34 +3201,6 @@ index 0000000..4b4b3ee
 +  return f->ncmap > 0 && f->ncwdh > 0;
 +}
 +
-+/* The glyph number for a code point, or -1. */
-+static int n3f_glyph_of(const struct n3f *f, uint32_t cp) {
-+  for (int i = 0; i < f->ncmap; i++) {
-+    const size_t c = f->cmap[i], end = c + n3f_u32(f, c + 4);
-+    const uint32_t b = n3f_u16(f, c + 8), e = n3f_u16(f, c + 10), ty = n3f_u16(f, c + 12);
-+    if (cp < b || cp > e)
-+      continue;
-+    uint32_t g = 0xFFFF;
-+    if (ty == 0) {
-+      g = cp - b + n3f_u16(f, c + 20);
-+    } else if (ty == 1) {
-+      const size_t o = c + 20 + (size_t)(cp - b) * 2;
-+      if (o + 2 <= end)
-+        g = n3f_u16(f, o);
-+    } else if (ty == 2) {
-+      const uint32_t count = n3f_u16(f, c + 20);
-+      for (uint32_t k = 0; k < count && c + 22 + (size_t)k * 4 + 4 <= end; k++)
-+        if (n3f_u16(f, c + 22 + (size_t)k * 4) == cp) {
-+          g = n3f_u16(f, c + 24 + (size_t)k * 4);
-+          break;
-+        }
-+    }
-+    if (g < 0xFFFF && g < (uint32_t)f->nsheets * (uint32_t)f->cols * (uint32_t)f->rows)
-+      return (int)g;
-+  }
-+  return -1;
-+}
-+
 +/* A glyph's left bearing, glyph width and the pen advance (the font's defaults when no CWDH block has it). */
 +static void n3f_metrics(const struct n3f *f, int g, int *left, int *gw, int *adv) {
 +  *left = f->defLeft;
@@ -3272,12 +3245,15 @@ index 0000000..4b4b3ee
 +  }
 +}
 +
-+/* ---- the host's glyph set built from a font -------------------------------------------------------------------------- */
++/* ---- the host's glyph set built from the fonts ---------------------------------------------------------------------------- */
++
++#define N3F_MAX_GLYPHS 8192
 +
 +struct n3f_set {
 +  struct pd_glyph *g;
 +  uint8_t *alpha;  /* 16 x 16 per glyph */
 +  uint16_t *cover; /* 16 rows per glyph */
++  uint8_t *seen;   /* one byte per code point: already in the set */
 +  int n;
 +};
 +
@@ -3285,76 +3261,161 @@ index 0000000..4b4b3ee
 +  free(s->g);
 +  free(s->alpha);
 +  free(s->cover);
++  free(s->seen);
 +  memset(s, 0, sizeof *s);
 +}
 +
-+/* ASCII first (the host looks glyphs up in order), then Latin-1 / Latin Extended-A and a few symbols the party screen can
-+ * show (the gender signs, ellipsis, quotes, arrows). A code point the font lacks is left out: the host then draws its own. */
-+static bool n3f_set_build(struct n3f_set *s, const struct n3f *f) {
-+  static const uint16_t extra[] = {0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x2190, 0x2191, 0x2192, 0x2193, 0x2605, 0x2606, 0x2640, 0x2642, 0x266A};
-+  const int cap = 95 + (0x17F - 0xA0 + 1) + (int)(sizeof extra / sizeof extra[0]);
-+  memset(s, 0, sizeof *s);
-+  s->g = (struct pd_glyph *)calloc((size_t)cap, sizeof *s->g);
-+  s->alpha = (uint8_t *)calloc((size_t)cap, 256);
-+  s->cover = (uint16_t *)calloc((size_t)cap, 16 * sizeof(uint16_t));
-+  if (!s->g || !s->alpha || !s->cover) {
-+    n3f_set_free(s);
-+    return false;
-+  }
-+  int ascii = 0;
-+  for (int k = 0; k < cap; k++) {
-+    const uint32_t cp = k < 95 ? 0x20u + (uint32_t)k : k < 95 + 224 ? 0xA0u + (uint32_t)(k - 95) : extra[k - 95 - 224];
-+    const int g = n3f_glyph_of(f, cp);
-+    if (g < 0)
-+      continue;
-+    int left, gw, adv;
-+    n3f_metrics(f, g, &left, &gw, &adv);
-+    uint8_t *a = s->alpha + (size_t)s->n * 256;
-+    uint16_t *cv = s->cover + (size_t)s->n * 16;
-+    struct pd_glyph *o = &s->g[s->n];
-+    const int per = f->cols * f->rows, sheet = g / per, cell = g % per;
-+    const int cx = (cell % f->cols) * (f->cw + 1) + 1, cy = (cell / f->cols) * (f->ch + 1) + 1;
-+    const int oy = N3F_PD_BASELINE - f->base; /* the game's baseline on Pixel Operator's */
-+    for (int y = 0; y < f->ch; y++) {
-+      const int py = y + oy;
-+      if (py < 0 || py >= PD_FONT_HEIGHT)
-+        continue;
-+      for (int x = 0; x < f->cw; x++) {
-+        const int px = left + x;
-+        if (px < 0 || px >= 16)
-+          continue;
-+        const int v = n3f_px(f, sheet, cx + x, cy + y);
-+        a[py * 16 + px] = (uint8_t)v;
-+        if (v > 0)
-+          cv[py] |= (uint16_t)(1u << px);
-+        if (v >= 128)
-+          o->rows[py] |= (uint16_t)(1u << px);
++/* Every code point a font has, with its glyph number (0xFFFF = none): the first CMAP block that has a code wins. */
++static void n3f_enum(const struct n3f *f, uint16_t *gmap) {
++  for (int i = 0; i < 0x10000; i++)
++    gmap[i] = 0xFFFF;
++  const uint32_t total = (uint32_t)f->nsheets * (uint32_t)f->cols * (uint32_t)f->rows;
++  for (int i = 0; i < f->ncmap; i++) {
++    const size_t c = f->cmap[i], end = c + n3f_u32(f, c + 4);
++    const uint32_t b = n3f_u16(f, c + 8), e = n3f_u16(f, c + 10), ty = n3f_u16(f, c + 12);
++    if (ty == 0) {
++      const uint32_t first = n3f_u16(f, c + 20);
++      for (uint32_t cp = b; cp <= e; cp++)
++        if (gmap[cp] == 0xFFFF && first + (cp - b) < total)
++          gmap[cp] = (uint16_t)(first + (cp - b));
++    } else if (ty == 1) {
++      for (uint32_t cp = b; cp <= e; cp++) {
++        const size_t o = c + 20 + (size_t)(cp - b) * 2;
++        if (o + 2 > end)
++          break;
++        const uint32_t g = n3f_u16(f, o);
++        if (gmap[cp] == 0xFFFF && g < total)
++          gmap[cp] = (uint16_t)g;
++      }
++    } else if (ty == 2) {
++      const uint32_t count = n3f_u16(f, c + 20);
++      for (uint32_t k = 0; k < count && c + 22 + (size_t)k * 4 + 4 <= end; k++) {
++        const uint32_t cp = n3f_u16(f, c + 22 + (size_t)k * 4), g = n3f_u16(f, c + 24 + (size_t)k * 4);
++        if (gmap[cp] == 0xFFFF && g < total)
++          gmap[cp] = (uint16_t)g;
 +      }
 +    }
-+    o->codepoint = (uint16_t)cp;
-+    o->advance = (uint8_t)(adv < 1 ? 1 : adv > 255 ? 255 : adv);
-+    o->alpha = a;
-+    o->cover = cv;
-+    s->n++;
-+    if (cp >= 0x20 && cp < 0x7F)
-+      ascii++;
 +  }
-+  if (ascii < 80) { /* not a text font */
-+    n3f_set_free(s);
++}
++
++/* One glyph of font [f] into the set, shrunk by [div] (1 = as it is, 2 = a 24 x 30 font to 12 x 15: the average of each 2 x 2
++ * block), on Pixel Operator's baseline. Returns false when the set is full. */
++static bool n3f_put(struct n3f_set *s, const struct n3f *f, uint32_t cp, int g, int div) {
++  if (s->n >= N3F_MAX_GLYPHS)
 +    return false;
++  int left, gw, adv;
++  n3f_metrics(f, g, &left, &gw, &adv);
++  uint8_t *a = s->alpha + (size_t)s->n * 256;
++  uint16_t *cv = s->cover + (size_t)s->n * 16;
++  struct pd_glyph *o = &s->g[s->n];
++  const int per = f->cols * f->rows, sheet = g / per, cell = g % per;
++  const int cx = (cell % f->cols) * (f->cw + 1) + 1, cy = (cell / f->cols) * (f->ch + 1) + 1;
++  const int oy = N3F_PD_BASELINE - f->base / div; /* the game's baseline on Pixel Operator's */
++  const int ox = (left >= 0 ? left + div / 2 : left - div / 2) / div;
++  for (int y = 0; y < (f->ch + div - 1) / div; y++) {
++    const int py = y + oy;
++    if (py < 0 || py >= PD_FONT_HEIGHT)
++      continue;
++    for (int x = 0; x < (f->cw + div - 1) / div; x++) {
++      const int px = ox + x;
++      if (px < 0 || px >= 16)
++        continue;
++      int sum = 0;
++      for (int dy = 0; dy < div; dy++)
++        for (int dx = 0; dx < div; dx++)
++          if (x * div + dx < f->cw && y * div + dy < f->ch)
++            sum += n3f_px(f, sheet, cx + x * div + dx, cy + y * div + dy);
++      const int v = sum / (div * div);
++      a[py * 16 + px] = (uint8_t)v;
++      if (v > 0)
++        cv[py] |= (uint16_t)(1u << px);
++      if (v >= 128)
++        o->rows[py] |= (uint16_t)(1u << px);
++    }
 +  }
++  o->codepoint = (uint16_t)cp;
++  o->advance = (uint8_t)((adv + div - 1) / div < 1 ? 1 : (adv + div - 1) / div > 255 ? 255 : (adv + div - 1) / div);
++  o->alpha = a;
++  o->cover = cv;
++  s->seen[cp] = 1;
++  s->n++;
 +  return true;
 +}
 +
-+/* ---- finding the font in a cart ------------------------------------------------------------------------------------------ */
++/* Adds what font [f] has and the set does not: ASCII first (the host looks glyphs up in order), then every other code point
++ * (Latin, Greek, kana, Hangul, kanji, symbols, the game's own private-use icons). [only] (or NULL) limits it to those codes. */
++static void n3f_add(struct n3f_set *s, const struct n3f *f, int div, const uint16_t *gmap, const uint16_t *only, int nOnly) {
++  if (only) {
++    for (int k = 0; k < nOnly; k++)
++      if (!s->seen[only[k]] && gmap[only[k]] != 0xFFFF)
++        n3f_put(s, f, only[k], gmap[only[k]], div);
++    return;
++  }
++  for (uint32_t cp = 0x20; cp < 0x10000; cp++) {
++    if (cp == 0x7F || (cp >= 0x80 && cp < 0xA0) || (cp >= 0xD800 && cp < 0xE000) || s->seen[cp] || gmap[cp] == 0xFFFF)
++      continue;
++    if (!n3f_put(s, f, cp, gmap[cp], div))
++      return;
++  }
++}
++
++/* The gender signs: the primary 13 x 15 font draws them very small, the 24 x 30 one has them clearly, so those come from it. */
++static const uint16_t N3F_PREFER_FALLBACK[] = {0x2640, 0x2642};
++
++/* [fb] (or NULL) is the fallback font, [fbDiv] its shrink factor. Fails (and frees the set) when [prim] is not a text font. */
++static bool n3f_set_build(struct n3f_set *s, const struct n3f *prim, const struct n3f *fb, int fbDiv) {
++  memset(s, 0, sizeof *s);
++  s->g = (struct pd_glyph *)calloc(N3F_MAX_GLYPHS, sizeof *s->g);
++  s->alpha = (uint8_t *)calloc(N3F_MAX_GLYPHS, 256);
++  s->cover = (uint16_t *)calloc(N3F_MAX_GLYPHS, 16 * sizeof(uint16_t));
++  s->seen = (uint8_t *)calloc(0x10000, 1);
++  uint16_t *gp = (uint16_t *)malloc(0x10000 * sizeof(uint16_t));
++  uint16_t *gf = fb ? (uint16_t *)malloc(0x10000 * sizeof(uint16_t)) : NULL;
++  bool ok = s->g && s->alpha && s->cover && s->seen && gp && (gf || !fb);
++  if (ok) {
++    n3f_enum(prim, gp);
++    if (fb) {
++      n3f_enum(fb, gf);
++      n3f_add(s, fb, fbDiv, gf, N3F_PREFER_FALLBACK, (int)(sizeof N3F_PREFER_FALLBACK / sizeof N3F_PREFER_FALLBACK[0]));
++    }
++    n3f_add(s, prim, 1, gp, NULL, 0);
++    int ascii = 0;
++    for (int cp = 0x20; cp < 0x7F; cp++)
++      ascii += gp[cp] != 0xFFFF;
++    if (ascii < 80) /* not a text font */
++      ok = false;
++    else if (fb)
++      n3f_add(s, fb, fbDiv, gf, NULL, 0);
++  }
++  free(gp);
++  free(gf);
++  if (!ok)
++    n3f_set_free(s);
++  return ok;
++}
++
++/* ---- finding the fonts in a cart ----------------------------------------------------------------------------------------- */
++
++/* The game's private-use icons (code points the font file carries; UTF-8 strings for pd_text): the four faces, the rising
++ * and falling arrows, "zZ" for sleep. Seen on a render of the real fonts; they are the same in both. */
++#define N3F_ICON_FACE_NEUTRAL "\xEE\x82\x81"
++#define N3F_ICON_FACE_HAPPY "\xEE\x82\x82"
++#define N3F_ICON_FACE_SAD "\xEE\x82\x83"
++#define N3F_ICON_FACE_ANGRY "\xEE\x82\x84"
++#define N3F_ICON_ARROW_UP "\xEE\x82\x85"
++#define N3F_ICON_ARROW_DOWN "\xEE\x82\x86"
++#define N3F_ICON_ZZ "\xEE\x82\x87"
 +
 +struct n3f_loc {
 +  const char *path; /* the RomFS file (a GARC) */
 +  int entry, bit;   /* the entry and sub-file inside it */
++  int div;          /* shrink factor (1 = as it is); the first row is the primary font, the others fallbacks */
 +};
 +static const struct n3f_loc N3F_LOCS[] = {
-+    {"a/1/6/7", 2, 0}, /* Omega Ruby / Alpha Sapphire (USA Rev 2): the 13 x 15 font */
++    {"a/1/6/7", 2, 0, 1}, /* Omega Ruby / Alpha Sapphire (USA Rev 2): the 13 x 15 font: Latin, kana, Hangul */
++    {"a/1/6/7", 1, 0, 2}, /* ... and the 24 x 30 font shrunk to half: kanji, Greek, symbols, the clear gender signs */
 +};
++#define N3F_NLOCS ((int)(sizeof N3F_LOCS / sizeof N3F_LOCS[0]))
 +
 +struct n3f_find {
 +  const char *path;
@@ -3369,41 +3430,58 @@ index 0000000..4b4b3ee
 +  }
 +}
 +
-+/* The font at the cart's first known place, as a glyph set; [what] says which one. */
++/* One font of a cart: its bytes (to free) and its parsed form. */
++static bool n3f_read_font(struct n3ds_fs *fs, const struct n3f_loc *l, uint8_t **buf, struct n3f *f) {
++  struct n3f_find fd = {l->path, -1, 0};
++  n3ds_fs_walk(fs, n3f_find_cb, &fd);
++  if (fd.at < 0)
++    return false;
++  struct n3c_garc g;
++  char why[200];
++  if (!n3c_garc_all(fs->f, fd.at, fd.size, &g, why, sizeof why))
++    return false;
++  bool ok = false;
++  for (uint32_t s = 0; s < g.nsub && !ok; s++) {
++    const struct n3c_sub *sb = &g.sub[s];
++    if ((int)sb->entry != l->entry || (int)sb->bit != l->bit)
++      continue;
++    const int64_t len = (int64_t)sb->end - (int64_t)sb->start;
++    if (len < 0x40 || len > (8 << 20) || (int64_t)g.dataOff + sb->end > fd.size)
++      continue;
++    uint8_t *b = (uint8_t *)malloc((size_t)len);
++    if (!b)
++      continue;
++    if (n3c_read(fs->f, fd.at + g.dataOff + sb->start, b, (size_t)len) && n3f_parse(f, b, (size_t)len)) {
++      *buf = b;
++      ok = true;
++    } else
++      free(b);
++  }
++  n3c_garc_free(&g);
++  return ok;
++}
++
++/* The fonts at the cart's known places, as one glyph set; [what] says which ones. */
 +static bool n3f_load_cart(const char *cartPath, struct n3f_set *set, char *what, size_t whatN) {
 +  struct n3ds_fs fs;
 +  if (!n3ds_fs_open(&fs, cartPath))
 +    return false;
++  uint8_t *buf[N3F_NLOCS] = {0};
++  struct n3f f[N3F_NLOCS];
++  bool have[N3F_NLOCS] = {false};
 +  bool ok = false;
-+  for (size_t i = 0; i < sizeof N3F_LOCS / sizeof N3F_LOCS[0] && !ok; i++) {
-+    struct n3f_find fd = {N3F_LOCS[i].path, -1, 0};
-+    n3ds_fs_walk(&fs, n3f_find_cb, &fd);
-+    if (fd.at < 0)
-+      continue;
-+    struct n3c_garc g;
-+    char why[200];
-+    if (!n3c_garc_all(fs.f, fd.at, fd.size, &g, why, sizeof why))
-+      continue;
-+    for (uint32_t s = 0; s < g.nsub && !ok; s++) {
-+      const struct n3c_sub *sb = &g.sub[s];
-+      if ((int)sb->entry != N3F_LOCS[i].entry || (int)sb->bit != N3F_LOCS[i].bit)
-+        continue;
-+      const int64_t len = (int64_t)sb->end - (int64_t)sb->start;
-+      if (len < 0x40 || len > (8 << 20) || (int64_t)g.dataOff + sb->end > fd.size)
-+        continue;
-+      uint8_t *buf = (uint8_t *)malloc((size_t)len);
-+      if (!buf)
-+        continue;
-+      struct n3f f;
-+      if (n3c_read(fs.f, fd.at + g.dataOff + sb->start, buf, (size_t)len) && n3f_parse(&f, buf, (size_t)len) && n3f_set_build(set, &f)) {
-+        snprintf(what, whatN, "%s entry %d (%dx%d cells, %d glyphs)", N3F_LOCS[i].path, N3F_LOCS[i].entry, f.cw, f.ch, set->n);
-+        ok = true;
-+      }
-+      free(buf);
-+    }
-+    n3c_garc_free(&g);
-+  }
++  for (int i = 0; i < N3F_NLOCS; i++)
++    have[i] = n3f_read_font(&fs, &N3F_LOCS[i], &buf[i], &f[i]);
 +  n3ds_fs_close(&fs);
++  if (have[0]) {
++    const int fbAt = have[1] ? 1 : -1;
++    ok = n3f_set_build(set, &f[0], fbAt >= 0 ? &f[fbAt] : NULL, fbAt >= 0 ? N3F_LOCS[fbAt].div : 1);
++    if (ok)
++      snprintf(what, whatN, "%s entry %d (%dx%d cells)%s, %d glyphs", N3F_LOCS[0].path, N3F_LOCS[0].entry, f[0].cw, f[0].ch,
++               fbAt >= 0 ? " + entry 1 shrunk (kanji, symbols)" : "", set->n);
++  }
++  for (int i = 0; i < N3F_NLOCS; i++)
++    free(buf[i]);
 +  return ok;
 +}
 +
