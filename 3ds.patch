@@ -849,7 +849,7 @@ index 975f0f6..b30f9da 100644
    }
  }
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..9132e2f 100644
+index 65cd9db..52b585d 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -88,6 +88,9 @@ static bool open_url(const char *url) {
@@ -1729,7 +1729,7 @@ index 65cd9db..9132e2f 100644
 +    }
 +    if (compTexture) {
 +      pd_canvas_init(&compCanvas, N3DS_COMP_W, N3DS_COMP_H, compPx);
-+      n3ds_comp_draw(&compCanvas);
++      n3ds_font_draw(&compCanvas);
 +      for (int i = 0; i < N3DS_COMP_W * N3DS_COMP_H; i++)
 +        compPx[i] |= 0xFF000000u;
 +      if (SDL_UpdateTexture(compTexture, NULL, compPx, N3DS_COMP_W * 4) == 0) {
@@ -1844,7 +1844,7 @@ index 65cd9db..9132e2f 100644
 +  coreIsCitra = strstr(coreName, "azahar_libretro") != NULL || strstr(coreName, "citra_libretro") != NULL;
 +  if (coreIsCitra) {
 +    citra_layout_load();
-+    if (n3dsCompOn)
++    n3ds_font_cart(path); if (n3dsCompOn)
 +      n3ds_scan_start(path); // once per cart, in the background
 +  }
    gc_detect_game(path);
@@ -2071,10 +2071,10 @@ index 65cd9db..9132e2f 100644
    if (audio)
 diff --git a/linux/n3ds_cart.h b/linux/n3ds_cart.h
 new file mode 100644
-index 0000000..5c1cbd9
+index 0000000..bd9d4a1
 --- /dev/null
 +++ b/linux/n3ds_cart.h
-@@ -0,0 +1,756 @@
+@@ -0,0 +1,758 @@
 +/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
 + * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
 + * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
@@ -2830,13 +2830,15 @@ index 0000000..5c1cbd9
 +  return sc.fonts;
 +}
 +
++#include "n3ds_font.h" /* the games' own font for the companion screen (reads through the functions above) */
++
 +#endif
 diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
 new file mode 100644
-index 0000000..2b99592
+index 0000000..bddd908
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,245 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -2848,10 +2850,12 @@ index 0000000..2b99592
 +
 +#include "n3ds_names.h"
 +
++#include "n3ds_names2.h"
 +#define N3DS_COMP_W 320
 +#define N3DS_COMP_H 240
 +
 +static bool n3dsCompOn = true; /* THE master switch (F9, 3ds_layout.ini "companion="): off = nothing of the companion runs */
++static int n3dsCompPage;       /* 0 = IVs / EVs / moves, 1 = the info page (item, stats, friendship, ball, where it was met) */
 +static int n3dsCompSel;        /* the party slot shown on the right */
 +
 +#define NC_BG 0x262626u
@@ -2880,6 +2884,8 @@ index 0000000..2b99592
 +static const char *n3ds_move_name(int id, char *buf, size_t n) {
 +  if (id >= 1 && id <= N3DS_MOVES_MAX && n3dsMoveNames[id][0])
 +    return n3dsMoveNames[id];
++  if (id >= N3DS_MOVE7_FIRST && id <= N3DS_MOVE7_LAST && n3dsMove7Names[id - N3DS_MOVE7_FIRST][0])
++    return n3dsMove7Names[id - N3DS_MOVE7_FIRST];
 +  snprintf(buf, n, "MOVE %d", id);
 +  return buf;
 +}
@@ -2919,6 +2925,8 @@ index 0000000..2b99592
 +  const int row = n3ds_comp_row_at(cx, cy);
 +  if (row >= 0)
 +    n3dsCompSel = row;
++  else if (cx >= NC_LIST_X + NC_LIST_W + 4 && n3dsPartyCount > 0)
++    n3dsCompPage ^= 1; /* a click on the right-hand panel flips its page */
 +}
 +static void n3ds_comp_step(int dir) {
 +  if (n3dsPartyCount > 0)
@@ -2930,6 +2938,58 @@ index 0000000..2b99592
 +  pd_text(c, (N3DS_COMP_W - pd_text_width(l1)) / 2, y, l1, NC_TEXT, PD_NO_SHADOW);
 +  if (l2)
 +    pd_text(c, (N3DS_COMP_W - pd_text_width(l2)) / 2, y + 20, l2, NC_DIM, PD_NO_SHADOW);
++}
++
++/* The info page: what the party block holds besides the IVs / EVs and moves. Stats use the real values, the nature's raised stat
++ * green with a + and its lowered one red with a -. */
++static void n3ds_comp_info(struct pd_canvas *c, const struct n3ds_mon *m, int rx, int rw, int y) {
++  static const char *const lab[6] = {"HP", "ATK", "DEF", "SPE", "SPA", "SPD"}; /* the game's order */
++  const int up = m->nature >= 0 && m->nature < 25 ? 1 + m->nature / 5 : -1, dn = up > 0 ? 1 + m->nature % 5 : -1;
++  const bool plain = up == dn;
++  char t[80], nb[48];
++  snprintf(t, sizeof t, "Lv%d  %s", m->level, m->nature >= 0 && m->nature < 25 ? n3dsNatureNames[m->nature] : "?");
++  pd_text(c, rx + 2, y, t, NC_TEXT, PD_NO_SHADOW);
++  int x = rx + 2 + pd_text_width(t) + 8;
++  if (!plain && up > 0) {
++    snprintf(t, sizeof t, "+%s", lab[up]);
++    x += pd_text(c, x, y, t, NC_GREEN, PD_NO_SHADOW) + 6;
++    snprintf(t, sizeof t, "-%s", lab[dn]);
++    pd_text(c, x, y, t, NC_RED, PD_NO_SHADOW);
++  }
++  y += 17;
++  const char *item = m->heldItem > 0 && m->heldItem < N3DS_ITEMS_MAX && n3dsItemNames[m->heldItem][0] ? n3dsItemNames[m->heldItem] : "none";
++  snprintf(t, sizeof t, "Item  %s", item);
++  pd_text_fit(c, rx + 2, y, rw - 4, t, m->heldItem > 0 ? NC_TEXT : NC_DIM, PD_NO_SHADOW);
++  y += 14;
++  snprintf(t, sizeof t, "Ball  %s", m->ball >= 1 && m->ball <= 26 ? n3dsBallNames[m->ball] : "?");
++  pd_text_fit(c, rx + 2, y, rw - 4, t, NC_TEXT, PD_NO_SHADOW);
++  y += 14;
++  snprintf(t, sizeof t, "Friendship  %d", m->friendship);
++  pd_text(c, rx + 2, y, t, m->friendship >= 255 ? NC_GREEN : NC_TEXT, PD_NO_SHADOW);
++  y += 14;
++  const bool sm = n3dsGame && n3ds_str_ieq(n3dsGame, "Sun / Moon");
++  const char *loc = m->metLoc >= 0 && m->metLoc < (sm ? N3DS_LOC_SM_MAX : N3DS_LOC_XY_MAX) ? (sm ? n3dsLocSM : n3dsLocXY)[m->metLoc] : "";
++  if (!*loc)
++    snprintf(nb, sizeof nb, m->metLoc ? "place %d" : "traded / event", m->metLoc);
++  else
++    snprintf(nb, sizeof nb, "%s", loc);
++  snprintf(t, sizeof t, "Met  %s%s", nb, m->metLevel ? "" : "");
++  pd_text_fit(c, rx + 2, y, rw - 4, t, NC_TEXT, PD_NO_SHADOW);
++  y += 14;
++  if (m->metLevel) {
++    snprintf(t, sizeof t, "at Lv%d", m->metLevel);
++    pd_text(c, rx + 2, y, t, NC_DIM, PD_NO_SHADOW);
++  }
++  y += 18;
++  pd_fill(c, rx + 2, y - 4, rw - 4, 1, NC_ORANGE);
++  static const int src[6] = {0, 1, 2, 4, 5, 3}; /* shown as HP ATK DEF | SPA SPD SPE */
++  for (int i = 0; i < 6; i++) {
++    const int s = src[i], xx = rx + 2 + (i / 3) * 80, yy = y + (i % 3) * 16;
++    pd_text(c, xx, yy, lab[s], NC_TEXT, PD_NO_SHADOW);
++    const bool hi = !plain && s == up, lo = !plain && s == dn;
++    snprintf(t, sizeof t, "%d%s", m->stats[s], hi ? "+" : lo ? "-" : "");
++    pd_text(c, xx + 32, yy, t, hi ? NC_GREEN : lo ? NC_RED : NC_TEXT, PD_NO_SHADOW);
++  }
 +}
 +
 +static void n3ds_comp_draw(struct pd_canvas *c) {
@@ -2979,6 +3039,12 @@ index 0000000..2b99592
 +  if (m->shiny)
 +    pd_text_right(c, rx + rw - 2, y, "SHINY", NC_YELLOW, PD_NO_SHADOW);
 +  y += 18;
++  if (n3dsCompPage == 1) {
++    n3ds_comp_info(c, m, rx, rw, y);
++    pd_text_right(c, rx + rw - 2, c->h - 20, "< MOVES", NC_DIM, PD_NO_SHADOW);
++    return;
++  }
++  pd_text_right(c, rx + rw - 2, c->h - 20, "INFO >", NC_DIM, PD_NO_SHADOW);
 +  char line[64];
 +  snprintf(line, sizeof line, "Lv%d  %s", m->level, m->nature >= 0 && m->nature < 25 ? n3dsNatureNames[m->nature] : "?");
 +  pd_text(c, rx + 2, y, line, NC_TEXT, PD_NO_SHADOW);
@@ -3018,12 +3084,376 @@ index 0000000..2b99592
 +}
 +
 +#endif
+diff --git a/linux/n3ds_font.h b/linux/n3ds_font.h
+new file mode 100644
+index 0000000..4b4b3ee
+--- /dev/null
++++ b/linux/n3ds_font.h
+@@ -0,0 +1,358 @@
++/* 3DS companion: the games' OWN FONT on the companion screen.
++ *
++ * Nintendo's font cannot be bundled, so it is read from the player's own cart when the companion screen is first drawn
++ * (once per game, 20-50 ms): a CFNT font (the 3DS system font format, "BCFNT") out of a RomFS GARC archive (n3ds_cart.h),
++ * turned into the host's glyph set (struct pd_glyph with coverage, as a Game Boy game's own font is) and installed with
++ * pd_font_set ONLY while the companion canvas is drawn, then the host's font is put back (the font is process-wide).
++ * Read only. Nothing is written, nothing is kept outside the process, no font file is ever in the repo.
++ *
++ * Switch: F9 (the companion master switch) off = nothing is drawn and nothing is loaded; PD_3DS_FONT=0 in the environment
++ * keeps the host's font on the companion screen.
++ * Where the font is: Omega Ruby / Alpha Sapphire (USA Rev 2, checked on a real cart): RomFS a/1/6/7, entry 2 (13 x 15 cells,
++ * 2834 glyphs, LA4). That archive has 11 fonts in 5 entries: 0 = 24 x 30 (3312 glyphs), 1 = 24 x 30 (2863), 2 = 13 x 15 (2834),
++ * 3 = seven 31-glyph symbol fonts, 4 = 37 x 23 (230). Other games: add a row to N3F_LOCS (their scan report names the fonts);
++ * a cart without a known font keeps the host's.
++ *
++ * CFNT layout (all little endian): header 0x14 'CFNT', BOM FF FE, header size, version, file size, block count; blocks in
++ * order, each 'XXXX' + size: FINF (type, line feed, default width {left s8, glyph width, char width}, ...), TGLP (cell width,
++ * cell height, baseline, max char width, sheet size, sheet count, format, columns, rows, sheet width / height, data offset),
++ * CWDH (first / last glyph, then 3 bytes each: left s8, glyph width, char width), CMAP (first / last code, type 0 direct
++ * {u16 first glyph} / 1 table {u16 per code} / 2 scan {u16 count, {code, glyph}...}, 0xFFFF = none). A sheet is 8 x 8 tiles
++ * (row by row) of Morton ordered pixels; a glyph's cell sits at (col * (cell width + 1) + 1, row * (cell height + 1) + 1): a
++ * border of one pixel round every cell. Formats: 8 = A8, 11 = A4 (low nibble first), 9 = LA4 (a byte: high nibble the ink,
++ * low nibble a wider mask behind it: the ink is the coverage), 7 = L8, 10 = L4.
++ *
++ * Include after n3ds_cart.h (n3ds_cart.h includes it at its end) and after n3ds_comp.h. Everything is static. */
++#ifndef N3DS_FONT_H
++#define N3DS_FONT_H
++
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include "pd_font.h"
++
++#define N3F_MAX_BLOCKS 64
++#define N3F_PD_BASELINE 12 /* the row under the capitals of Pixel Operator (its capitals fill rows 4-12) */
++
++struct n3f {
++  const uint8_t *d;
++  size_t n;
++  int cw, ch, base, fmt, cols, rows, sw, sh, nsheets, lineFeed, defLeft, defGlyphW, defChar;
++  uint32_t sheetSize, sheetOff;
++  size_t cwdh[N3F_MAX_BLOCKS], cmap[N3F_MAX_BLOCKS];
++  int ncwdh, ncmap;
++};
++
++static uint32_t n3f_u16(const struct n3f *f, size_t o) { return o + 2 <= f->n ? (uint32_t)f->d[o] | ((uint32_t)f->d[o + 1] << 8) : 0; }
++static uint32_t n3f_u32(const struct n3f *f, size_t o) { return o + 4 <= f->n ? n3c_u32(f->d + o) : 0; }
++
++/* Reads and checks a CFNT in [d, d + n): every offset the later reading uses is inside the file. */
++static bool n3f_parse(struct n3f *f, const uint8_t *d, size_t n) {
++  memset(f, 0, sizeof *f);
++  f->d = d;
++  f->n = n;
++  if (n < 0x40 || memcmp(d, "CFNT", 4) || d[4] != 0xFF || d[5] != 0xFE)
++    return false;
++  size_t p = n3f_u16(f, 6);
++  const uint32_t nb = n3f_u32(f, 0x10);
++  if (p < 0x10 || p > 0x40 || nb < 1 || nb > 4 * N3F_MAX_BLOCKS)
++    return false;
++  size_t finf = 0, tglp = 0;
++  for (uint32_t i = 0; i < nb; i++) {
++    if (p + 8 > n)
++      return false;
++    const uint32_t sz = n3f_u32(f, p + 4);
++    if (sz < 8 || (uint64_t)p + sz > n)
++      return false;
++    if (!memcmp(d + p, "FINF", 4))
++      finf = p;
++    else if (!memcmp(d + p, "TGLP", 4))
++      tglp = p;
++    else if (!memcmp(d + p, "CWDH", 4) && f->ncwdh < N3F_MAX_BLOCKS)
++      f->cwdh[f->ncwdh++] = p;
++    else if (!memcmp(d + p, "CMAP", 4) && f->ncmap < N3F_MAX_BLOCKS)
++      f->cmap[f->ncmap++] = p;
++    p += sz;
++  }
++  if (!finf || !tglp || finf + 0x20 > n || tglp + 0x20 > n)
++    return false;
++  f->lineFeed = d[finf + 9];
++  f->defLeft = (int8_t)d[finf + 12];
++  f->defGlyphW = d[finf + 13];
++  f->defChar = d[finf + 14];
++  f->cw = d[tglp + 8];
++  f->ch = d[tglp + 9];
++  f->base = d[tglp + 10];
++  f->sheetSize = n3f_u32(f, tglp + 12);
++  f->nsheets = (int)n3f_u16(f, tglp + 16);
++  f->fmt = (int)n3f_u16(f, tglp + 18);
++  f->cols = (int)n3f_u16(f, tglp + 20);
++  f->rows = (int)n3f_u16(f, tglp + 22);
++  f->sw = (int)n3f_u16(f, tglp + 24);
++  f->sh = (int)n3f_u16(f, tglp + 26);
++  f->sheetOff = n3f_u32(f, tglp + 28);
++  if (f->cw < 1 || f->cw > 64 || f->ch < 1 || f->ch > 64 || f->cols < 1 || f->rows < 1 || f->nsheets < 1 || f->nsheets > 8192)
++    return false;
++  if (f->sw < 8 || f->sh < 8 || f->sw > 4096 || f->sh > 4096 || (f->sw & 7) || (f->sh & 7))
++    return false;
++  if (f->fmt != 7 && f->fmt != 8 && f->fmt != 9 && f->fmt != 10 && f->fmt != 11)
++    return false;
++  const uint64_t bytes = (uint64_t)f->sw * f->sh * (f->fmt == 10 || f->fmt == 11 ? 4 : 8) / 8;
++  if (f->sheetSize < bytes || (uint64_t)f->sheetOff + (uint64_t)f->nsheets * f->sheetSize > n)
++    return false;
++  if (f->cols * (f->cw + 1) > f->sw || f->rows * (f->ch + 1) > f->sh)
++    return false;
++  return f->ncmap > 0 && f->ncwdh > 0;
++}
++
++/* The glyph number for a code point, or -1. */
++static int n3f_glyph_of(const struct n3f *f, uint32_t cp) {
++  for (int i = 0; i < f->ncmap; i++) {
++    const size_t c = f->cmap[i], end = c + n3f_u32(f, c + 4);
++    const uint32_t b = n3f_u16(f, c + 8), e = n3f_u16(f, c + 10), ty = n3f_u16(f, c + 12);
++    if (cp < b || cp > e)
++      continue;
++    uint32_t g = 0xFFFF;
++    if (ty == 0) {
++      g = cp - b + n3f_u16(f, c + 20);
++    } else if (ty == 1) {
++      const size_t o = c + 20 + (size_t)(cp - b) * 2;
++      if (o + 2 <= end)
++        g = n3f_u16(f, o);
++    } else if (ty == 2) {
++      const uint32_t count = n3f_u16(f, c + 20);
++      for (uint32_t k = 0; k < count && c + 22 + (size_t)k * 4 + 4 <= end; k++)
++        if (n3f_u16(f, c + 22 + (size_t)k * 4) == cp) {
++          g = n3f_u16(f, c + 24 + (size_t)k * 4);
++          break;
++        }
++    }
++    if (g < 0xFFFF && g < (uint32_t)f->nsheets * (uint32_t)f->cols * (uint32_t)f->rows)
++      return (int)g;
++  }
++  return -1;
++}
++
++/* A glyph's left bearing, glyph width and the pen advance (the font's defaults when no CWDH block has it). */
++static void n3f_metrics(const struct n3f *f, int g, int *left, int *gw, int *adv) {
++  *left = f->defLeft;
++  *gw = f->defGlyphW;
++  *adv = f->defChar;
++  for (int i = 0; i < f->ncwdh; i++) {
++    const size_t c = f->cwdh[i], end = c + n3f_u32(f, c + 4);
++    const int a = (int)n3f_u16(f, c + 8), b = (int)n3f_u16(f, c + 10);
++    if (g < a || g > b)
++      continue;
++    const size_t o = c + 16 + (size_t)(g - a) * 3;
++    if (o + 3 <= end) {
++      *left = (int8_t)f->d[o];
++      *gw = f->d[o + 1];
++      *adv = f->d[o + 2];
++      return;
++    }
++  }
++}
++
++static unsigned n3f_mort(unsigned x, unsigned y) { /* the position of pixel (x, y) in an 8 x 8 tile: x bits at 0, 2, 4, y bits at 1, 3, 5 */
++  unsigned r = 0;
++  for (unsigned i = 0; i < 3; i++)
++    r |= ((x >> i) & 1u) << (2 * i) | ((y >> i) & 1u) << (2 * i + 1);
++  return r;
++}
++
++/* A pixel's coverage 0-255 (x < sheet width, y < sheet height: checked by the caller's cell geometry). */
++static int n3f_px(const struct n3f *f, int sheet, int x, int y) {
++  const size_t idx = ((size_t)(y >> 3) * (size_t)(f->sw >> 3) + (size_t)(x >> 3)) * 64 + n3f_mort((unsigned)(x & 7), (unsigned)(y & 7));
++  const uint8_t *s = f->d + f->sheetOff + (size_t)sheet * f->sheetSize;
++  switch (f->fmt) {
++  case 7:
++  case 8:
++    return s[idx];
++  case 9:
++    return (s[idx] >> 4) * 17; /* LA4: the ink in the high nibble */
++  default: { /* 10, 11: 4 bits, the low nibble first */
++    const int v = (idx & 1) ? s[idx >> 1] >> 4 : s[idx >> 1] & 15;
++    return v * 17;
++  }
++  }
++}
++
++/* ---- the host's glyph set built from a font -------------------------------------------------------------------------- */
++
++struct n3f_set {
++  struct pd_glyph *g;
++  uint8_t *alpha;  /* 16 x 16 per glyph */
++  uint16_t *cover; /* 16 rows per glyph */
++  int n;
++};
++
++static void n3f_set_free(struct n3f_set *s) {
++  free(s->g);
++  free(s->alpha);
++  free(s->cover);
++  memset(s, 0, sizeof *s);
++}
++
++/* ASCII first (the host looks glyphs up in order), then Latin-1 / Latin Extended-A and a few symbols the party screen can
++ * show (the gender signs, ellipsis, quotes, arrows). A code point the font lacks is left out: the host then draws its own. */
++static bool n3f_set_build(struct n3f_set *s, const struct n3f *f) {
++  static const uint16_t extra[] = {0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x2190, 0x2191, 0x2192, 0x2193, 0x2605, 0x2606, 0x2640, 0x2642, 0x266A};
++  const int cap = 95 + (0x17F - 0xA0 + 1) + (int)(sizeof extra / sizeof extra[0]);
++  memset(s, 0, sizeof *s);
++  s->g = (struct pd_glyph *)calloc((size_t)cap, sizeof *s->g);
++  s->alpha = (uint8_t *)calloc((size_t)cap, 256);
++  s->cover = (uint16_t *)calloc((size_t)cap, 16 * sizeof(uint16_t));
++  if (!s->g || !s->alpha || !s->cover) {
++    n3f_set_free(s);
++    return false;
++  }
++  int ascii = 0;
++  for (int k = 0; k < cap; k++) {
++    const uint32_t cp = k < 95 ? 0x20u + (uint32_t)k : k < 95 + 224 ? 0xA0u + (uint32_t)(k - 95) : extra[k - 95 - 224];
++    const int g = n3f_glyph_of(f, cp);
++    if (g < 0)
++      continue;
++    int left, gw, adv;
++    n3f_metrics(f, g, &left, &gw, &adv);
++    uint8_t *a = s->alpha + (size_t)s->n * 256;
++    uint16_t *cv = s->cover + (size_t)s->n * 16;
++    struct pd_glyph *o = &s->g[s->n];
++    const int per = f->cols * f->rows, sheet = g / per, cell = g % per;
++    const int cx = (cell % f->cols) * (f->cw + 1) + 1, cy = (cell / f->cols) * (f->ch + 1) + 1;
++    const int oy = N3F_PD_BASELINE - f->base; /* the game's baseline on Pixel Operator's */
++    for (int y = 0; y < f->ch; y++) {
++      const int py = y + oy;
++      if (py < 0 || py >= PD_FONT_HEIGHT)
++        continue;
++      for (int x = 0; x < f->cw; x++) {
++        const int px = left + x;
++        if (px < 0 || px >= 16)
++          continue;
++        const int v = n3f_px(f, sheet, cx + x, cy + y);
++        a[py * 16 + px] = (uint8_t)v;
++        if (v > 0)
++          cv[py] |= (uint16_t)(1u << px);
++        if (v >= 128)
++          o->rows[py] |= (uint16_t)(1u << px);
++      }
++    }
++    o->codepoint = (uint16_t)cp;
++    o->advance = (uint8_t)(adv < 1 ? 1 : adv > 255 ? 255 : adv);
++    o->alpha = a;
++    o->cover = cv;
++    s->n++;
++    if (cp >= 0x20 && cp < 0x7F)
++      ascii++;
++  }
++  if (ascii < 80) { /* not a text font */
++    n3f_set_free(s);
++    return false;
++  }
++  return true;
++}
++
++/* ---- finding the font in a cart ------------------------------------------------------------------------------------------ */
++
++struct n3f_loc {
++  const char *path; /* the RomFS file (a GARC) */
++  int entry, bit;   /* the entry and sub-file inside it */
++};
++static const struct n3f_loc N3F_LOCS[] = {
++    {"a/1/6/7", 2, 0}, /* Omega Ruby / Alpha Sapphire (USA Rev 2): the 13 x 15 font */
++};
++
++struct n3f_find {
++  const char *path;
++  int64_t at, size;
++};
++
++static void n3f_find_cb(const char *path, int64_t at, int64_t size, void *user) {
++  struct n3f_find *f = (struct n3f_find *)user;
++  if (!strcmp(path, f->path)) {
++    f->at = at;
++    f->size = size;
++  }
++}
++
++/* The font at the cart's first known place, as a glyph set; [what] says which one. */
++static bool n3f_load_cart(const char *cartPath, struct n3f_set *set, char *what, size_t whatN) {
++  struct n3ds_fs fs;
++  if (!n3ds_fs_open(&fs, cartPath))
++    return false;
++  bool ok = false;
++  for (size_t i = 0; i < sizeof N3F_LOCS / sizeof N3F_LOCS[0] && !ok; i++) {
++    struct n3f_find fd = {N3F_LOCS[i].path, -1, 0};
++    n3ds_fs_walk(&fs, n3f_find_cb, &fd);
++    if (fd.at < 0)
++      continue;
++    struct n3c_garc g;
++    char why[200];
++    if (!n3c_garc_all(fs.f, fd.at, fd.size, &g, why, sizeof why))
++      continue;
++    for (uint32_t s = 0; s < g.nsub && !ok; s++) {
++      const struct n3c_sub *sb = &g.sub[s];
++      if ((int)sb->entry != N3F_LOCS[i].entry || (int)sb->bit != N3F_LOCS[i].bit)
++        continue;
++      const int64_t len = (int64_t)sb->end - (int64_t)sb->start;
++      if (len < 0x40 || len > (8 << 20) || (int64_t)g.dataOff + sb->end > fd.size)
++        continue;
++      uint8_t *buf = (uint8_t *)malloc((size_t)len);
++      if (!buf)
++        continue;
++      struct n3f f;
++      if (n3c_read(fs.f, fd.at + g.dataOff + sb->start, buf, (size_t)len) && n3f_parse(&f, buf, (size_t)len) && n3f_set_build(set, &f)) {
++        snprintf(what, whatN, "%s entry %d (%dx%d cells, %d glyphs)", N3F_LOCS[i].path, N3F_LOCS[i].entry, f.cw, f.ch, set->n);
++        ok = true;
++      }
++      free(buf);
++    }
++    n3c_garc_free(&g);
++  }
++  n3ds_fs_close(&fs);
++  return ok;
++}
++
++/* ---- the host's hooks ---------------------------------------------------------------------------------------------------- */
++
++static char n3fCart[1024];
++static int n3fState; /* 0 = not tried for this game, 1 = loaded, 2 = no font (or switched off) */
++static struct n3f_set n3fSet;
++
++/* A 3DS game starts: remember its cart (the font is read when the companion screen is first drawn). */
++static void n3ds_font_cart(const char *path) {
++  n3f_set_free(&n3fSet);
++  n3fState = 0;
++  snprintf(n3fCart, sizeof n3fCart, "%s", path ? path : "");
++}
++
++/* Draws the companion canvas with the game's font installed, then puts the host's back. Loads the font the first time. */
++static void n3ds_font_draw(struct pd_canvas *c) {
++  if (n3fState == 0) {
++    n3fState = 2;
++    const char *off = getenv("PD_3DS_FONT");
++    if (n3fCart[0] && !(off && off[0] == '0')) {
++      char what[160] = "";
++      const clock_t t0 = clock();
++      if (n3f_load_cart(n3fCart, &n3fSet, what, sizeof what)) {
++        n3fState = 1;
++        fprintf(stderr, "3DS game font: %s, %ld ms\n", what, (long)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
++      } else
++        fprintf(stderr, "3DS game font: none known for this cart (the host font is used)\n");
++    }
++  }
++  if (n3fState != 1) {
++    n3ds_comp_draw(c);
++    return;
++  }
++  const struct pd_glyph *prev = NULL;
++  int prevN = 0;
++  pd_font_get(&prev, &prevN);
++  pd_font_set(n3fSet.g, n3fSet.n);
++  n3ds_comp_draw(c);
++  pd_font_set(prev, prevN);
++}
++
++#endif
 diff --git a/linux/n3ds_mem.h b/linux/n3ds_mem.h
 new file mode 100644
-index 0000000..e2191ba
+index 0000000..223052d
 --- /dev/null
 +++ b/linux/n3ds_mem.h
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,344 @@
 +/* PokeJohn: the 3DS Pokemon companion, step 1 (memory bridge + party).
 + *
 + * The stock azahar_libretro.dll cannot show a game's memory to the host: its libretro memory map is made once at load,
@@ -3055,6 +3485,8 @@ index 0000000..e2191ba
 +struct n3ds_mon {
 +  int species, form, level, hp, maxHp, nature, ability, heldItem, exp;
 +  int moves[4], pp[4], ivs[6], evs[6];
++  int stats[6];                          /* HP max, ATK, DEF, SPE, SPA, SPD (the game's order) */
++  int friendship, ball, metLoc, metLevel;
 +  bool egg, shiny, female;
 +  char nick[25]; /* ASCII; anything else shown as '?' */
 +};
@@ -3139,6 +3571,12 @@ index 0000000..e2191ba
 +  m->ability = p[0x14];
 +  m->nature = p[0x1C];
 +  m->exp = (int)n3ds_u32(p, 0x10);
++  m->friendship = p[0xE3] ? p[0xA2] : p[0xCA]; /* the current handler (0 = the OT, 1 = the last trainer) keeps it */
++  m->ball = p[0xDC];
++  m->metLoc = n3ds_u16(p, 0xDA);
++  m->metLevel = p[0xDD] & 0x7F;
++  for (int i = 0; i < 6; i++)
++    m->stats[i] = n3ds_u16(p, 0xF2 + i * 2);
 +  m->hp = n3ds_u16(p, 0xF0);
 +  m->shiny = ((tid ^ sid ^ (pid >> 16) ^ (pid & 0xFFFF)) & 0xFFFF) < 16;
 +  const uint32_t ivw = n3ds_u32(p, 0x74);
@@ -3566,6 +4004,219 @@ index 0000000..939fe0c
 +  "Grassy Surge", "Full Metal Body", "Shadow Shield", "Prism Armor", "Neuroforce",
 +};
 +static const char *const n3dsNatureNames[25] = {"Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish", "Lax", "Timid", "Hasty", "Serious", "Jolly", "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm", "Gentle", "Sassy", "Careful", "Quirky"};
++#endif
+diff --git a/linux/n3ds_names2.h b/linux/n3ds_names2.h
+new file mode 100644
+index 0000000..6127ac4
+--- /dev/null
++++ b/linux/n3ds_names2.h
+@@ -0,0 +1,207 @@
++/* Name lists the party screen's info page uses: held items (ids 0-959), the Gen 7 moves that n3ds_names.h lacks (622-742), met
++ * locations (X / Y + Omega Ruby / Alpha Sapphire, then Sun / Moon) and the ball names. From PKHeX's English text resources
++ * (kwsch/PKHeX, GPL-3.0), reduced to ASCII. */
++#ifndef PD_N3DS_NAMES2_H
++#define PD_N3DS_NAMES2_H
++#define N3DS_ITEMS_MAX 960
++#define N3DS_MOVE7_FIRST 622
++#define N3DS_MOVE7_LAST 742
++#define N3DS_LOC_XY_MAX 355
++#define N3DS_LOC_SM_MAX 234
++static const char *const n3dsItemNames[960] = {
++  "None", "Master Ball", "Ultra Ball", "Great Ball", "Poke Ball", "Safari Ball", "Net Ball", "Dive Ball", "Nest Ball",
++  "Repeat Ball", "Timer Ball", "Luxury Ball", "Premier Ball", "Dusk Ball", "Heal Ball", "Quick Ball", "Cherish Ball",
++  "Potion", "Antidote", "Burn Heal", "Ice Heal", "Awakening", "Paralyze Heal", "Full Restore", "Max Potion", "Hyper Potion",
++  "Super Potion", "Full Heal", "Revive", "Max Revive", "Fresh Water", "Soda Pop", "Lemonade", "Moomoo Milk", "Energy Powder",
++  "Energy Root", "Heal Powder", "Revival Herb", "Ether", "Max Ether", "Elixir", "Max Elixir", "Lava Cookie", "Berry Juice",
++  "Sacred Ash", "HP Up", "Protein", "Iron", "Carbos", "Calcium", "Rare Candy", "PP Up", "Zinc", "PP Max", "Old Gateau",
++  "Guard Spec.", "Dire Hit", "X Attack", "X Defense", "X Speed", "X Accuracy", "X Sp. Atk", "X Sp. Def", "Poke Doll",
++  "Fluffy Tail", "Blue Flute", "Yellow Flute", "Red Flute", "Black Flute", "White Flute", "Shoal Salt", "Shoal Shell",
++  "Red Shard", "Blue Shard", "Yellow Shard", "Green Shard", "Super Repel", "Max Repel", "Escape Rope", "Repel", "Sun Stone",
++  "Moon Stone", "Fire Stone", "Thunder Stone", "Water Stone", "Leaf Stone", "Tiny Mushroom", "Big Mushroom", "Pearl",
++  "Big Pearl", "Stardust", "Star Piece", "Nugget", "Heart Scale", "Honey", "Growth Mulch", "Damp Mulch", "Stable Mulch",
++  "Gooey Mulch", "Root Fossil", "Claw Fossil", "Helix Fossil", "Dome Fossil", "Old Amber", "Armor Fossil", "Skull Fossil",
++  "Rare Bone", "Shiny Stone", "Dusk Stone", "Dawn Stone", "Oval Stone", "Odd Keystone", "Griseous Orb", "Tea", "???",
++  "Autograph", "Douse Drive", "Shock Drive", "Burn Drive", "Chill Drive", "???", "Pokemon Box Link", "Medicine Pocket",
++  "TM Case", "Candy Jar", "Power-Up Pocket", "Clothing Trunk", "Catching Pocket", "Battle Pocket", "???", "???", "???",
++  "???", "???", "Sweet Heart", "Adamant Orb", "Lustrous Orb", "Greet Mail", "Favored Mail", "RSVP Mail", "Thanks Mail",
++  "Inquiry Mail", "Like Mail", "Reply Mail", "Bridge Mail S", "Bridge Mail D", "Bridge Mail T", "Bridge Mail V", "Bridge Mail M",
++  "Cheri Berry", "Chesto Berry", "Pecha Berry", "Rawst Berry", "Aspear Berry", "Leppa Berry", "Oran Berry", "Persim Berry",
++  "Lum Berry", "Sitrus Berry", "Figy Berry", "Wiki Berry", "Mago Berry", "Aguav Berry", "Iapapa Berry", "Razz Berry",
++  "Bluk Berry", "Nanab Berry", "Wepear Berry", "Pinap Berry", "Pomeg Berry", "Kelpsy Berry", "Qualot Berry", "Hondew Berry",
++  "Grepa Berry", "Tamato Berry", "Cornn Berry", "Magost Berry", "Rabuta Berry", "Nomel Berry", "Spelon Berry", "Pamtre Berry",
++  "Watmel Berry", "Durin Berry", "Belue Berry", "Occa Berry", "Passho Berry", "Wacan Berry", "Rindo Berry", "Yache Berry",
++  "Chople Berry", "Kebia Berry", "Shuca Berry", "Coba Berry", "Payapa Berry", "Tanga Berry", "Charti Berry", "Kasib Berry",
++  "Haban Berry", "Colbur Berry", "Babiri Berry", "Chilan Berry", "Liechi Berry", "Ganlon Berry", "Salac Berry", "Petaya Berry",
++  "Apicot Berry", "Lansat Berry", "Starf Berry", "Enigma Berry", "Micle Berry", "Custap Berry", "Jaboca Berry", "Rowap Berry",
++  "Bright Powder", "White Herb", "Macho Brace", "Exp. Share", "Quick Claw", "Soothe Bell", "Mental Herb", "Choice Band",
++  "King's Rock", "Silver Powder", "Amulet Coin", "Cleanse Tag", "Soul Dew", "Deep Sea Tooth", "Deep Sea Scale", "Smoke Ball",
++  "Everstone", "Focus Band", "Lucky Egg", "Scope Lens", "Metal Coat", "Leftovers", "Dragon Scale", "Light Ball", "Soft Sand",
++  "Hard Stone", "Miracle Seed", "Black Glasses", "Black Belt", "Magnet", "Mystic Water", "Sharp Beak", "Poison Barb",
++  "Never-Melt Ice", "Spell Tag", "Twisted Spoon", "Charcoal", "Dragon Fang", "Silk Scarf", "Upgrade", "Shell Bell",
++  "Sea Incense", "Lax Incense", "Lucky Punch", "Metal Powder", "Thick Club", "Leek", "Red Scarf", "Blue Scarf", "Pink Scarf",
++  "Green Scarf", "Yellow Scarf", "Wide Lens", "Muscle Band", "Wise Glasses", "Expert Belt", "Light Clay", "Life Orb",
++  "Power Herb", "Toxic Orb", "Flame Orb", "Quick Powder", "Focus Sash", "Zoom Lens", "Metronome", "Iron Ball", "Lagging Tail",
++  "Destiny Knot", "Black Sludge", "Icy Rock", "Smooth Rock", "Heat Rock", "Damp Rock", "Grip Claw", "Choice Scarf",
++  "Sticky Barb", "Power Bracer", "Power Belt", "Power Lens", "Power Band", "Power Anklet", "Power Weight", "Shed Shell",
++  "Big Root", "Choice Specs", "Flame Plate", "Splash Plate", "Zap Plate", "Meadow Plate", "Icicle Plate", "Fist Plate",
++  "Toxic Plate", "Earth Plate", "Sky Plate", "Mind Plate", "Insect Plate", "Stone Plate", "Spooky Plate", "Draco Plate",
++  "Dread Plate", "Iron Plate", "Odd Incense", "Rock Incense", "Full Incense", "Wave Incense", "Rose Incense", "Luck Incense",
++  "Pure Incense", "Protector", "Electirizer", "Magmarizer", "Dubious Disc", "Reaper Cloth", "Razor Claw", "Razor Fang",
++  "TM01", "TM02", "TM03", "TM04", "TM05", "TM06", "TM07", "TM08", "TM09", "TM10", "TM11", "TM12", "TM13", "TM14", "TM15",
++  "TM16", "TM17", "TM18", "TM19", "TM20", "TM21", "TM22", "TM23", "TM24", "TM25", "TM26", "TM27", "TM28", "TM29", "TM30",
++  "TM31", "TM32", "TM33", "TM34", "TM35", "TM36", "TM37", "TM38", "TM39", "TM40", "TM41", "TM42", "TM43", "TM44", "TM45",
++  "TM46", "TM47", "TM48", "TM49", "TM50", "TM51", "TM52", "TM53", "TM54", "TM55", "TM56", "TM57", "TM58", "TM59", "TM60",
++  "TM61", "TM62", "TM63", "TM64", "TM65", "TM66", "TM67", "TM68", "TM69", "TM70", "TM71", "TM72", "TM73", "TM74", "TM75",
++  "TM76", "TM77", "TM78", "TM79", "TM80", "TM81", "TM82", "TM83", "TM84", "TM85", "TM86", "TM87", "TM88", "TM89", "TM90",
++  "TM91", "TM92", "HM01", "HM02", "HM03", "HM04", "HM05", "HM06", "???", "???", "Explorer Kit", "Loot Sack", "Rule Book",
++  "Poke Radar", "Point Card", "Guidebook", "Sticker Case", "Fashion Case", "Sticker Bag", "Pal Pad", "Works Key", "Old Charm",
++  "Galactic Key", "Red Chain", "Town Map", "Vs. Seeker", "Coin Case", "Old Rod", "Good Rod", "Super Rod", "Sprayduck",
++  "Poffin Case", "Bike", "Suite Key", "Oak's Letter", "Lunar Feather", "Member Card", "Azure Flute", "S.S. Ticket",
++  "Contest Pass", "Magma Stone", "Parcel", "Coupon 1", "Coupon 2", "Coupon 3", "Storage Key", "Secret Medicine", "Vs. Recorder",
++  "Gracidea", "Secret Key", "Apricorn Box", "Unown Report", "Berry Pots", "Dowsing Machine", "Blue Card", "Slowpoke Tail",
++  "Clear Bell", "Card Key", "Basement Key", "Squirt Bottle", "Red Scale", "Lost Item", "Pass", "Machine Part", "Silver Feather",
++  "Rainbow Feather", "Mystery Egg", "Red Apricorn", "Blue Apricorn", "Yellow Apricorn", "Green Apricorn", "Pink Apricorn",
++  "White Apricorn", "Black Apricorn", "Fast Ball", "Level Ball", "Lure Ball", "Heavy Ball", "Love Ball", "Friend Ball",
++  "Moon Ball", "Sport Ball", "Park Ball", "Photo Album", "GB Sounds", "Tidal Bell", "Rage Candy Bar", "Data Card 01",
++  "Data Card 02", "Data Card 03", "Data Card 04", "Data Card 05", "Data Card 06", "Data Card 07", "Data Card 08", "Data Card 09",
++  "Data Card 10", "Data Card 11", "Data Card 12", "Data Card 13", "Data Card 14", "Data Card 15", "Data Card 16", "Data Card 17",
++  "Data Card 18", "Data Card 19", "Data Card 20", "Data Card 21", "Data Card 22", "Data Card 23", "Data Card 24", "Data Card 25",
++  "Data Card 26", "Data Card 27", "Jade Orb", "Lock Capsule", "Red Orb", "Blue Orb", "Enigma Stone", "Prism Scale",
++  "Eviolite", "Float Stone", "Rocky Helmet", "Air Balloon", "Red Card", "Ring Target", "Binding Band", "Absorb Bulb",
++  "Cell Battery", "Eject Button", "Fire Gem", "Water Gem", "Electric Gem", "Grass Gem", "Ice Gem", "Fighting Gem",
++  "Poison Gem", "Ground Gem", "Flying Gem", "Psychic Gem", "Bug Gem", "Rock Gem", "Ghost Gem", "Dragon Gem", "Dark Gem",
++  "Steel Gem", "Normal Gem", "Health Feather", "Muscle Feather", "Resist Feather", "Genius Feather", "Clever Feather",
++  "Swift Feather", "Pretty Feather", "Cover Fossil", "Plume Fossil", "Liberty Pass", "Pass Orb", "Dream Ball", "Poke Toy",
++  "Prop Case", "Dragon Skull", "Balm Mushroom", "Big Nugget", "Pearl String", "Comet Shard", "Relic Copper", "Relic Silver",
++  "Relic Gold", "Relic Vase", "Relic Band", "Relic Statue", "Relic Crown", "Casteliacone", "Dire Hit 2", "X Speed 2",
++  "X Sp. Atk 2", "X Sp. Def 2", "X Defense 2", "X Attack 2", "X Accuracy 2", "X Speed 3", "X Sp. Atk 3", "X Sp. Def 3",
++  "X Defense 3", "X Attack 3", "X Accuracy 3", "X Speed 6", "X Sp. Atk 6", "X Sp. Def 6", "X Defense 6", "X Attack 6",
++  "X Accuracy 6", "Ability Urge", "Item Drop", "Item Urge", "Reset Urge", "Dire Hit 3", "Light Stone", "Dark Stone",
++  "TM93", "TM94", "TM95", "Xtransceiver", "???", "Gram 1", "Gram 2", "Gram 3", "Xtransceiver", "Medal Box", "DNA Splicers",
++  "DNA Splicers", "Permit", "Oval Charm", "Shiny Charm", "Plasma Card", "Grubby Hanky", "Colress Machine", "Dropped Item",
++  "Dropped Item", "Reveal Glass", "Weakness Policy", "Assault Vest", "Holo Caster", "Prof's Letter", "Roller Skates",
++  "Pixie Plate", "Ability Capsule", "Whipped Dream", "Sachet", "Luminous Moss", "Snowball", "Safety Goggles", "Poke Flute",
++  "Rich Mulch", "Surprise Mulch", "Boost Mulch", "Amaze Mulch", "Gengarite", "Gardevoirite", "Ampharosite", "Venusaurite",
++  "Charizardite X", "Blastoisinite", "Mewtwonite X", "Mewtwonite Y", "Blazikenite", "Medichamite", "Houndoominite",
++  "Aggronite", "Banettite", "Tyranitarite", "Scizorite", "Pinsirite", "Aerodactylite", "Lucarionite", "Abomasite",
++  "Kangaskhanite", "Gyaradosite", "Absolite", "Charizardite Y", "Alakazite", "Heracronite", "Mawilite", "Manectite",
++  "Garchompite", "Latiasite", "Latiosite", "Roseli Berry", "Kee Berry", "Maranga Berry", "Sprinklotad", "TM96", "TM97",
++  "TM98", "TM99", "TM100", "Power Plant Pass", "Mega Ring", "Intriguing Stone", "Common Stone", "Discount Coupon",
++  "Elevator Key", "TMV Pass", "Honor of Kalos", "Adventure Guide", "Strange Souvenir", "Lens Case", "Makeup Bag", "Travel Trunk",
++  "Lumiose Galette", "Shalour Sable", "Jaw Fossil", "Sail Fossil", "Looker Ticket", "Bike", "Holo Caster", "Fairy Gem",
++  "Mega Charm", "Mega Glove", "Mach Bike", "Acro Bike", "Wailmer Pail", "Devon Parts", "Soot Sack", "Basement Key",
++  "Pokeblock Kit", "Letter", "Eon Ticket", "Scanner", "Go-Goggles", "Meteorite", "Key to Room 1", "Key to Room 2",
++  "Key to Room 4", "Key to Room 6", "Storage Key", "Devon Scope", "S.S. Ticket", "HM07", "Devon Scuba Gear", "Contest Costume",
++  "Contest Costume", "Magma Suit", "Aqua Suit", "Pair of Tickets", "Mega Bracelet", "Mega Pendant", "Mega Glasses",
++  "Mega Anchor", "Mega Stickpin", "Mega Tiara", "Mega Anklet", "Meteorite", "Swampertite", "Sceptilite", "Sablenite",
++  "Altarianite", "Galladite", "Audinite", "Metagrossite", "Sharpedonite", "Slowbronite", "Steelixite", "Pidgeotite",
++  "Glalitite", "Diancite", "Prison Bottle", "Mega Cuff", "Cameruptite", "Lopunnite", "Salamencite", "Beedrillite",
++  "Meteorite", "Meteorite", "Key Stone", "Meteorite Shard", "Eon Flute", "Normalium Z", "Firium Z", "Waterium Z", "Electrium Z",
++  "Grassium Z", "Icium Z", "Fightinium Z", "Poisonium Z", "Groundium Z", "Flyinium Z", "Psychium Z", "Buginium Z",
++  "Rockium Z", "Ghostium Z", "Dragonium Z", "Darkinium Z", "Steelium Z", "Fairium Z", "Pikanium Z", "Bottle Cap", "Gold Bottle Cap",
++  "Z-Ring", "Decidium Z", "Incinium Z", "Primarium Z", "Tapunium Z", "Marshadium Z", "Aloraichium Z", "Snorlium Z",
++  "Eevium Z", "Mewnium Z", "Normalium Z", "Firium Z", "Waterium Z", "Electrium Z", "Grassium Z", "Icium Z", "Fightinium Z",
++  "Poisonium Z", "Groundium Z", "Flyinium Z", "Psychium Z", "Buginium Z", "Rockium Z", "Ghostium Z", "Dragonium Z",
++  "Darkinium Z", "Steelium Z", "Fairium Z", "Pikanium Z", "Decidium Z", "Incinium Z", "Primarium Z", "Tapunium Z",
++  "Marshadium Z", "Aloraichium Z", "Snorlium Z", "Eevium Z", "Mewnium Z", "Pikashunium Z", "Pikashunium Z", "???",
++  "???", "???", "???", "Forage Bag", "Fishing Rod", "Professor's Mask", "Festival Ticket", "Sparkling Stone", "Adrenaline Orb",
++  "Zygarde Cube", "???", "Ice Stone", "Ride Pager", "Beast Ball", "Big Malasada", "Red Nectar", "Yellow Nectar", "Pink Nectar",
++  "Purple Nectar", "Sun Flute", "Moon Flute", "???", "Enigmatic Card", "Silver Razz Berry", "Golden Razz Berry", "Silver Nanab Berry",
++  "Golden Nanab Berry", "Silver Pinap Berry", "Golden Pinap Berry", "???", "???", "???", "???", "???", "Secret Key",
++  "S.S. Ticket", "Silph Scope", "Parcel", "Card Key", "Gold Teeth", "Lift Key", "Terrain Extender", "Protective Pads",
++  "Electric Seed", "Psychic Seed", "Misty Seed", "Grassy Seed", "Stretchy Spring", "Chalky Stone", "Marble", "Lone Earring",
++  "Beach Glass", "Gold Leaf", "Silver Leaf", "Polished Mud Ball", "Tropical Shell", "Leaf Letter", "Leaf Letter", "Small Bouquet",
++  "???", "???", "???", "Lure", "Super Lure", "Max Lure", "Pewter Crunchies", "Fighting Memory", "Flying Memory", "Poison Memory",
++  "Ground Memory", "Rock Memory", "Bug Memory", "Ghost Memory", "Steel Memory", "Fire Memory", "Water Memory", "Grass Memory",
++  "Electric Memory", "Psychic Memory", "Ice Memory", "Dragon Memory", "Dark Memory", "Fairy Memory", "Solganium Z",
++  "Lunalium Z", "Ultranecrozium Z", "Mimikium Z", "Lycanium Z", "Kommonium Z", "Solganium Z", "Lunalium Z", "Ultranecrozium Z",
++  "Mimikium Z", "Lycanium Z", "Kommonium Z", "Z-Power Ring", "Pink Petal", "Orange Petal", "Blue Petal", "Red Petal",
++  "Green Petal", "Yellow Petal", "Purple Petal", "Rainbow Flower", "Surge Badge", "N-Solarizer", "N-Lunarizer", "N-Solarizer",
++  "N-Lunarizer", "Ilima's Normalium Z", "Left Poke Ball", "Roto Hatch", "Roto Bargain", "Roto Prize Money", "Roto Exp. Points",
++  "Roto Friendship", "Roto Encounter", "Roto Stealth", "Roto HP Restore", "Roto PP Restore", "Roto Boost", "Roto Catch",
++};
++static const char *const n3dsMove7Names[121] = {
++  "Breakneck Blitz", "Breakneck Blitz", "All-Out Pummeling", "All-Out Pummeling", "Supersonic Skystrike", "Supersonic Skystrike",
++  "Acid Downpour", "Acid Downpour", "Tectonic Rage", "Tectonic Rage", "Continental Crush", "Continental Crush", "Savage Spin-Out",
++  "Savage Spin-Out", "Never-Ending Nightmare", "Never-Ending Nightmare", "Corkscrew Crash", "Corkscrew Crash", "Inferno Overdrive",
++  "Inferno Overdrive", "Hydro Vortex", "Hydro Vortex", "Bloom Doom", "Bloom Doom", "Gigavolt Havoc", "Gigavolt Havoc",
++  "Shattered Psyche", "Shattered Psyche", "Subzero Slammer", "Subzero Slammer", "Devastating Drake", "Devastating Drake",
++  "Black Hole Eclipse", "Black Hole Eclipse", "Twinkle Tackle", "Twinkle Tackle", "Catastropika", "Shore Up", "First Impression",
++  "Baneful Bunker", "Spirit Shackle", "Darkest Lariat", "Sparkling Aria", "Ice Hammer", "Floral Healing", "High Horsepower",
++  "Strength Sap", "Solar Blade", "Leafage", "Spotlight", "Toxic Thread", "Laser Focus", "Gear Up", "Throat Chop", "Pollen Puff",
++  "Anchor Shot", "Psychic Terrain", "Lunge", "Fire Lash", "Power Trip", "Burn Up", "Speed Swap", "Smart Strike", "Purify",
++  "Revelation Dance", "Core Enforcer", "Trop Kick", "Instruct", "Beak Blast", "Clanging Scales", "Dragon Hammer", "Brutal Swing",
++  "Aurora Veil", "Sinister Arrow Raid", "Malicious Moonsault", "Oceanic Operetta", "Guardian of Alola", "Soul-Stealing 7-Star Strike",
++  "Stoked Sparksurfer", "Pulverizing Pancake", "Extreme Evoboost", "Genesis Supernova", "Shell Trap", "Fleur Cannon",
++  "Psychic Fangs", "Stomping Tantrum", "Shadow Bone", "Accelerock", "Liquidation", "Prismatic Laser", "Spectral Thief",
++  "Sunsteel Strike", "Moongeist Beam", "Tearful Look", "Zing Zap", "Nature's Madness", "Multi-Attack", "10,000,000 Volt Thunderbolt",
++  "Mind Blown", "Plasma Fists", "Photon Geyser", "Light That Burns the Sky", "Searing Sunraze Smash", "Menacing Moonraze Maelstrom",
++  "Let's Snuggle Forever", "Splintered Stormshards", "Clangorous Soulblaze", "Zippy Zap", "Splishy Splash", "Floaty Fall",
++  "Pika Papow", "Bouncy Bubble", "Buzzy Buzz", "Sizzly Slide", "Glitzy Glow", "Baddy Bad", "Sappy Seed", "Freezy Frost",
++  "Sparkly Swirl", "Veevee Volley", "Double Iron Bash",
++};
++static const char *const n3dsLocXY[355] = {
++  "------", "", "Mystery Zone", "", "Faraway Place", "", "Vaniville Town", "", "Route 1", "Vaniville Pathway", "Aquacorde Town",
++  "", "Route 2", "Avance Trail", "Santalune Forest", "", "Route 3", "Ouvert Way", "Santalune City", "", "Route 4",
++  "Parterre Way", "Lumiose City", "", "Prism Tower", "", "Lysandre Labs", "", "Route 5", "Versant Road", "Camphrier Town",
++  "", "Shabboneau Castle", "", "Route 6", "Palais Lane", "Parfum Palace", "", "Route 7", "Rivi?re Walk", "Cyllage City",
++  "", "Route 8", "Muraille Coast", "Ambrette Town", "", "Route 9", "Spikes Passage", "Battle Chateau", "", "Route 10",
++  "Menhir Trail", "Geosenge Town", "", "Route 11", "Miroir Way", "Reflection Cave", "", "Shalour City", "", "Tower of Mastery",
++  "", "Route 12", "Fourrage Road", "Coumarine City", "", "Route 13", "Lumiose Badlands", "Route 14", "Laverre Nature Trail",
++  "Laverre City", "", "Poke Ball Factory", "", "Route 15", "Brun Way", "Dendemille Town", "", "Route 16", "Melancolie Path",
++  "[~ 80]", "[~ 81]", "Frost Cavern", "", "Route 17", "Mamoswine Road", "Anistar City", "", "Route 18", "Vallee Etroite Way",
++  "Couriway Town", "", "Route 19", "Grande Vallee Way", "Snowbelle City", "", "Route 20", "Winding Woods", "Pokemon Village",
++  "", "Route 21", "Derni?re Way", "Route 22", "Detourner Way", "Victory Road", "", "Pokemon League", "", "Kiloude City",
++  "", "Battle Maison", "", "Azure Bay", "", "Dendemille Gate", "", "Couriway Gate", "", "Ambrette Gate", "", "Lumiose Gate",
++  "", "Shalour Gate", "", "Coumarine Gate", "", "Laverre Gate", "", "Anistar Gate", "", "Snowbelle Gate", "", "Glittering Cave",
++  "", "Connecting Cave", "Zubat Roost", "Kalos Power Plant", "", "Team Flare Secret HQ", "", "Terminus Cave", "", "Lost Hotel",
++  "", "Chamber of Emptiness", "", "Sea Spirit's Den", "", "Friend Safari", "", "Blazing Chamber", "", "Flood Chamber",
++  "", "Ironworks Chamber", "", "Dragonmark Chamber", "", "Radiant Chamber", "", "Pokemon League Gate", "", "Lumiose Station",
++  "", "Kiloude Station", "", "Ambrette Aquarium", "", "Unknown Dungeon", "", "Littleroot Town", "", "Oldale Town",
++  "", "Dewford Town", "", "Lavaridge Town", "", "Fallarbor Town", "", "Verdanturf Town", "", "Pacifidlog Town", "",
++  "Petalburg City", "", "Slateport City", "", "Mauville City", "", "Rustboro City", "", "Fortree City", "", "Lilycove City",
++  "", "Mossdeep City", "", "Sootopolis City", "", "Ever Grande City", "", "Pokemon League", "", "Route 101", "", "Route 102",
++  "", "Route 103", "", "Route 104", "", "Route 105", "", "Route 106", "", "Route 107", "", "Route 108", "", "Route 109",
++  "", "Route 110", "", "Route 111", "", "Route 112", "", "Route 113", "", "Route 114", "", "Route 115", "", "Route 116",
++  "", "Route 117", "", "Route 118", "", "Route 119", "", "Route 120", "", "Route 121", "", "Route 122", "", "Route 123",
++  "", "Route 124", "", "Route 125", "", "Route 126", "", "Route 127", "", "Route 128", "", "Route 129", "", "Route 130",
++  "", "Route 131", "", "Route 132", "", "Route 133", "", "Route 134", "", "Meteor Falls", "", "Rusturf Tunnel", "",
++  "???", "", "Desert Ruins", "", "Granite Cave", "", "Petalburg Woods", "", "Mt. Chimney", "", "Jagged Pass", "", "Fiery Path",
++  "", "Mt. Pyre", "", "Team Aqua Hideout", "", "Seafloor Cavern", "", "Cave of Origin", "", "Victory Road", "", "Shoal Cave",
++  "", "New Mauville", "", "Sea Mauville", "", "Island Cave", "", "Ancient Tomb", "", "Sealed Chamber", "", "Scorched Slab",
++  "", "Team Magma Hideout", "", "Sky Pillar", "", "Battle Resort", "", "Southern Island", "", "S.S. Tidal", "", "Safari Zone",
++  "", "Mirage Forest", "", "Mirage Cave", "", "Mirage Island", "", "Mirage Mountain", "", "Trackless Forest", "", "Pathless Plain",
++  "", "Nameless Cavern", "", "Fabled Cave", "", "Gnarled Den", "", "Crescent Isle", "", "Secret Islet", "", "Soaring in the sky",
++  "", "Secret Shore", "", "Secret Meadow", "", "Secret Base",
++};
++static const char *const n3dsLocSM[234] = {
++  "------", "", "Mystery Zone", "", "Faraway Place", "", "Route 1", "Hau'oli Outskirts", "Route 1", "", "Route 3",
++  "", "Route 2", "", "Kala'e Bay", "", "Melemele Sea", "", "Hau'oli City", "Beachfront", "Hau'oli City", "Shopping District",
++  "Hau'oli City", "Marina", "Iki Town", "", "Mahalo Trail", "", "Mahalo Trail", "Plank Bridge", "Ruins of Conflict",
++  "", "Ruins of Conflict", "", "Ten Carat Hill", "", "Ten Carat Hill", "Farthest Hollow", "Hau'oli Cemetery", "", "Melemele Meadow",
++  "", "Seaward Cave", "", "Berry Fields", "", "Verdant Cavern", "Trial Site", "Verdant Cavern", "Totem's Den", "Route 4",
++  "", "Route 5", "", "Route 6", "", "Route 7", "", "Route 8", "", "Route 9", "", "Hano Grand Resort", "", "Hano Beach",
++  "", "Akala Meadow", "", "Paniola Town", "", "Heahea City", "", "Konikoni City", "", "Royal Avenue", "", "Memorial Hill",
++  "", "Paniola Ranch", "", "", "", "Wela Volcano Park", "", "Wela Volcano Park", "Totem's Den", "Brooklet Hill", "",
++  "Brooklet Hill", "Totem's Den", "Lush Jungle", "", "Ruins of Life", "", "Akala Outskirts", "", "", "", "", "", "Diglett's Tunnel",
++  "", "Hano Grand Resort", "", "Battle Royal Dome", "", "Route 10", "", "Route 11", "", "Ula'ula Beach", "", "Route 13",
++  "", "Tapu Village", "", "Route 15", "", "Route 16", "", "Route 17", "", "Route 12", "", "Haina Desert", "", "Route 14",
++  "", "Ula'ula Meadow", "", "Po Town", "", "Malie City", "", "Malie Garden", "", "Mount Hokulani", "", "Blush Mountain",
++  "", "Ruins of Abundance", "", "Lake of the Sunne", "", "Lake of the Moone", "", "Mount Lanakila", "", "Shady House",
++  "", "Thrifty Megamart", "Abandoned Site", "Hokulani Observatory", "", "Pokemon League", "", "Poni Meadow", "", "Poni Wilds",
++  "", "Ancient Poni Path", "", "Poni Breaker Coast", "", "Poni Grove", "", "Poni Plains", "", "Poni Coast", "", "Poni Gauntlet",
++  "", "Seafolk Village", "", "Vast Poni Canyon", "", "Altar of the Sunne", "", "Altar of the Moone", "", "Ruins of Hope",
++  "", "Resolution Cave", "", "Exeggutor Island", "", "Battle Tree", "", "Aether Paradise", "", "Ultra Deep Sea", "",
++  "Malie City", "Outer Cape", "Melemele", "Akala", "Ula'ula", "Poni", "Big Wave Beach", "", "Sandy Cave", "", "Heahea Beach",
++  "", "Poni Beach", "", "Ultra Megalopolis", "", "Megalo Tower", "", "Ultra Plant", "", "Ultra Crater", "", "Ultra Desert",
++  "", "Ultra Forest", "", "Ultra Jungle", "", "Ultra Ruin", "", "Ultra Space Wilds", "", "Team Rocket's Castle", "",
++  "Plains Grotto", "", "Pikachu Valley", "", "Route 1", "Trainers' School", "Dividing Peak Tunnel", "",
++};
++static const char *const n3dsBallNames[27] = {
++  "None", "Master Ball", "Ultra Ball", "Great Ball", "Poke Ball", "Safari Ball", "Net Ball", "Dive Ball", "Nest Ball",
++  "Repeat Ball", "Timer Ball", "Luxury Ball", "Premier Ball", "Dusk Ball", "Heal Ball", "Quick Ball", "Cherish Ball",
++  "Fast Ball", "Level Ball", "Lure Ball", "Heavy Ball", "Love Ball", "Friend Ball", "Moon Ball", "Sport Ball", "Dream Ball",
++  "Beast Ball",
++};
 +#endif
 diff --git a/linux/stb_image.h b/linux/stb_image.h
 new file mode 100644
