@@ -1,64 +1,13 @@
 diff --git a/3ds/core/pd_menu.c b/3ds/core/pd_menu.c
-index 702b75b..cd3f12e 100644
+index 702b75b..27ff4d8 100644
 --- a/3ds/core/pd_menu.c
 +++ b/3ds/core/pd_menu.c
-@@ -26,6 +26,8 @@ void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items
-     m->fixed = 0;
-     m->touching = false;
-     m->pressed = -1;
-+    m->groups = NULL;
-+    pd_menu_rail_reset();
- }
- 
- /* A host's menu over the game: a grey box of divided rows in the middle, with an orange title where there is a
-@@ -90,6 +92,10 @@ static void simple_draw(struct pd_menu* m, struct pd_canvas* c) {
- }
- 
- void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
-+    if (pd_menu_rail_on(m)) {
-+        pd_menu_rail_draw(m, c);
-+        return;
-+    }
-     if (m->overlay && m->count) {
-         simple_draw(m, c);
-         return;
-@@ -138,6 +144,8 @@ void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c) {
- void pd_menu_move(struct pd_menu* m, int delta) {
-     if (!m->count) return;
-     m->selected = (m->selected + delta + m->count) % m->count;
-+    for (int guard = 0; guard < m->count && pd_menu_rail_muted(m, m->selected); guard++) /* a muted row is not a choice */
-+        m->selected = (m->selected + (delta < 0 ? -1 : 1) + m->count) % m->count;
- }
- 
- static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
-@@ -153,7 +161,9 @@ static int row_at(const struct pd_menu* m, int x, int y, int rows, int w) {
- 
- int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h) {
-     int row = -1;
--    if (m->overlay) {
-+    if (pd_menu_rail_on(m)) {
-+        row = pd_menu_rail_hit(m, x, y, w, h);
-+    } else if (m->overlay) {
-         struct simple_box b = simple_place(m, w, h);
-         int top = b.y + b.head;
-         if (x >= b.x && x < b.x + b.w && y >= top && y < top + b.rows * b.rowH) {
-@@ -177,10 +187,24 @@ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int
-     m->touching = false;
-     int picked = m->pressed;
-     m->pressed = -1;
-+    if (picked <= -2 && pd_menu_rail_on(m)) { /* a group tab: the cursor goes to the group's first row (nothing is chosen) */
-+        const int first = pd_menu_rail_first(m, -2 - picked);
-+        if (first >= 0) m->selected = first;
-+        pd_menu_rail_jump(-2 - picked);
-+        return -1;
-+    }
-     if (picked >= 0) m->selected = picked;
+@@ -181,6 +181,13 @@ int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int
      return picked;
  }
  
 +bool pd_menu_panel_hit(const struct pd_menu* m, int x, int y, int w, int h) {
 +    if (!m->overlay) return true;   // a full-screen list has no outside
-+    if (pd_menu_rail_on(m)) return pd_menu_rail_panel_hit(m, x, y, w, h);
 +    struct simple_box b = simple_place(m, w, h);
 +    const int pad = 8;
 +    return x >= b.x - pad && x < b.x + b.w + pad && y >= b.y - pad && y < b.y + b.head + b.rows * b.rowH + pad;
@@ -68,31 +17,10 @@ index 702b75b..cd3f12e 100644
      // The bottom screen is the canvas these rows were drawn on: 320x240.
      return pd_menu_touch_canvas(m, x, y, down, 320, 240);
 diff --git a/3ds/core/pd_menu.h b/3ds/core/pd_menu.h
-index f6f25b0..f11ce8d 100644
+index f6f25b0..bd7d1ea 100644
 --- a/3ds/core/pd_menu.h
 +++ b/3ds/core/pd_menu.h
-@@ -17,15 +17,30 @@ struct pd_menu {
-     bool touching;
-     int pressed; // row the stylus went down on, -1 = none
-     bool overlay; // just the windows, over whatever is behind (a host's menu over the game)
-+    // Optional (overlay menus): each item's group name; runs of one name are a group. Set, the menu draws as SETTINGS does: group
-+    // tabs on the left, the rows with their group headings on the right (an item "Label  VALUE" is split at its two spaces).
-+    const char* const* groups;
- };
- 
- void pd_menu_init(struct pd_menu* m, const char* title, const char* const* items, int count);
- void pd_menu_draw(struct pd_menu* m, struct pd_canvas* c);
- void pd_menu_move(struct pd_menu* m, int delta);
-+/* The rail look (pd_menu_rail.c): m->groups set on an overlay menu draws it as the companion's SETTINGS page. */
-+bool pd_menu_rail_on(const struct pd_menu* m);
-+bool pd_menu_rail_muted(const struct pd_menu* m, int item);
-+void pd_menu_rail_draw(struct pd_menu* m, struct pd_canvas* c);
-+int pd_menu_rail_hit(const struct pd_menu* m, int x, int y, int w, int h);
-+int pd_menu_rail_first(const struct pd_menu* m, int tab);
-+void pd_menu_rail_reset(void);
-+void pd_menu_rail_jump(int tab);
-+bool pd_menu_rail_panel_hit(const struct pd_menu* m, int x, int y, int w, int h);
- // Stylus down / up; returns the row a tap picked (on release), else -1.
+@@ -26,6 +26,9 @@ void pd_menu_move(struct pd_menu* m, int delta);
  int pd_menu_touch(struct pd_menu* m, int x, int y, bool down);
  // The same on a canvas w x h: the desktop host draws this menu on an overlay that can be larger than 320x240.
  int pd_menu_touch_canvas(struct pd_menu* m, int x, int y, bool down, int w, int h);
@@ -102,199 +30,6 @@ index f6f25b0..f11ce8d 100644
  
  // The top screen: the name, then up to three lines of help.
  void pd_splash_draw(struct pd_canvas* c, const char* line1, const char* line2, const char* line3);
-diff --git a/3ds/core/pd_menu_rail.c b/3ds/core/pd_menu_rail.c
-new file mode 100644
-index 0000000..2fe4e27
---- /dev/null
-+++ b/3ds/core/pd_menu_rail.c
-@@ -0,0 +1,187 @@
-+/* A host menu drawn as the DS companion's SETTINGS page: the shared companion frame (its tab bar along the bottom), the page's
-+ * own header, rows and scroll bar (pd_ui_options_view with a host-owned list) and the group tabs down the left - the same
-+ * calls DsCompanionUi::draw_settings makes (linux/libretro-ds/companion_ui.cpp), here for a game that has no companion of
-+ * its own (the 3DS). Nothing is imitated: the page draws itself, this file only hands it the menu's rows.
-+ *
-+ * pd_menu.groups names each item's group (one of the nine tabs below, items of a group together, in the tabs' order). An
-+ * item "Label  VALUE" is split at its two spaces; a value of "N/A" is a row the cursor skips. The other tabs of the bar do
-+ * nothing yet (the party, dex, map and bag come from the companion work). */
-+#include "pd_menu.h"
-+#include "pd_settings.h"
-+#include "pd_ui_internal.h"
-+
-+#include <stdio.h>
-+#include <string.h>
-+
-+#define PANEL_W 320
-+#define PANEL_H 240
-+#define MAX_ITEMS 48
-+
-+static const char* const TABS[] = { "GAME", "FF / SPEED", "SOUND", "GAMEPLAY", "SCREENS", "LOOK", "COMPANION", "CONTROLS", "APP" };
-+#define TAB_COUNT ((int) (sizeof TABS / sizeof *TABS))
-+#define RAIL_Y0 3  /* companion_ui.cpp's gy0 / gh: the tabs' top and pitch */
-+#define RAIL_H 23
-+#define RAIL_W 84
-+
-+static struct pd_ui frame, options;
-+static struct pd_settings look;
-+static bool ready;
-+static struct pd_option_row rows[MAX_ITEMS];
-+static char labels[MAX_ITEMS][48], values[MAX_ITEMS][48];
-+static struct pd_hit rowHits[PD_UI_MAX_HITS];
-+static int rowHitCount, rowCount;
-+static int jumpTab = -1; /* a tab was clicked: the list opens that group at its top, as the DS page does */
-+
-+static void init(void) {
-+    if (ready) return;
-+    pd_settings_defaults(&look);
-+    pd_ui_init(&frame, &look);
-+    pd_ui_init(&options, &look);
-+    ready = true;
-+}
-+void pd_menu_rail_reset(void) { /* a menu opening: the list starts at its top */
-+    if (!ready) return;
-+    options.settingsScroll = 0;
-+    options.optionSelectedSeen = -1;
-+    jumpTab = -1;
-+}
-+
-+bool pd_menu_rail_on(const struct pd_menu* m) { return m->overlay && m->groups && m->count > 0 && m->count <= MAX_ITEMS; }
-+
-+static int tab_of(const char* group) {
-+    for (int i = 0; i < TAB_COUNT; i++)
-+        if (!strcmp(group, TABS[i])) return i;
-+    return 0;
-+}
-+static const char* split_value(const char* item) {
-+    const char* two = strstr(item, "  ");
-+    if (!two) return NULL;
-+    while (*two == ' ') two++;
-+    return *two ? two : NULL;
-+}
-+bool pd_menu_rail_muted(const struct pd_menu* m, int item) {
-+    if (!pd_menu_rail_on(m) || item < 0 || item >= m->count) return false;
-+    const char* v = split_value(m->items[item]);
-+    return v && !strcmp(v, "N/A");
-+}
-+int pd_menu_rail_first(const struct pd_menu* m, int tab) { /* the group's first row you can pick, else its first */
-+    int first = -1;
-+    for (int i = 0; i < m->count; i++)
-+        if (tab_of(m->groups[i]) == tab) {
-+            if (first < 0) first = i;
-+            if (!pd_menu_rail_muted(m, i)) return i;
-+        }
-+    return first;
-+}
-+
-+/* DsCompanionUi::draw_settings: the options view, then the group tabs down the left. */
-+static void content(void* ctx, struct pd_ui* ui, struct pd_canvas* c) {
-+    (void) ui;
-+    const struct pd_menu* m = ctx;
-+    static const struct pd_game game;
-+    static const struct pd_snapshot snap;
-+    pd_ui_options_view(&options, c, &game, &snap);
-+    options.optionSource = NULL;
-+    rowHitCount = options.hitCount < PD_UI_MAX_HITS ? options.hitCount : PD_UI_MAX_HITS;
-+    memcpy(rowHits, options.hits, sizeof(struct pd_hit) * (size_t) rowHitCount);
-+    const int openTab = tab_of(m->groups[m->selected]);
-+    for (int i = 0; i < TAB_COUNT; i++) {
-+        const int gy = RAIL_Y0 + i * RAIL_H;
-+        const bool open = openTab == i;
-+        pd_title_box(c, 4, gy, RAIL_W, RAIL_H - 1, open ? PD_TITLE_FILL : PD_LIST_FILL);
-+        pd_text_fit(c, 10, pd_text_y(gy, RAIL_H - 1), 76, pd_tr(TABS[i]), open ? 0xFFFFFF : PD_TITLE_TEXT,
-+                    open ? PD_NO_SHADOW : PD_TITLE_SHADOW);
-+    }
-+}
-+
-+void pd_menu_rail_draw(struct pd_menu* m, struct pd_canvas* out) {
-+    static uint32_t px[PANEL_W * PANEL_H];
-+    init();
-+    struct pd_canvas pc;
-+    pd_canvas_init(&pc, PANEL_W, PANEL_H, px);
-+    struct pd_canvas* c = &pc;
-+    rowCount = m->count;
-+    int selected = m->selected;
-+    for (int i = 0; i < m->count; i++) {
-+        const char* two = strstr(m->items[i], "  ");
-+        size_t n = two ? (size_t) (two - m->items[i]) : strlen(m->items[i]);
-+        if (n >= sizeof labels[i]) n = sizeof labels[i] - 1;
-+        memcpy(labels[i], m->items[i], n);
-+        labels[i][n] = 0;
-+        const char* v = split_value(m->items[i]);
-+        snprintf(values[i], sizeof values[i], "%s", v ? v : "");
-+        const bool start = i == 0 || strcmp(m->groups[i], m->groups[i - 1]) != 0;
-+        rows[i] = (struct pd_option_row) { pd_tr(labels[i]), pd_tr(values[i]), start ? pd_tr(m->groups[i]) : NULL, false };
-+    }
-+    static struct pd_option_source source;
-+    source = (struct pd_option_source) { pd_tr("SETTINGS"), rows, m->count, 0 };
-+    options.optionSource = &source;
-+    options.optionSelected = selected;
-+    options.optionRailWidth = 88;
-+    options.hitCount = 0;
-+    if (jumpTab >= 0) { /* open the clicked group at its top (the DS page's jumpGroup) */
-+        const int first = pd_menu_rail_first(m, jumpTab);
-+        if (first >= 0) {
-+            int y = 0;
-+            for (int i = 0; i < first; i++) y += ROW_H + (rows[i].group ? 3 + ROW_H : 0);
-+            options.settingsScroll = y;
-+        }
-+        jumpTab = -1;
-+    }
-+    frame.tab = PD_TAB_SETTINGS;
-+    frame.contentCtx = m;
-+    frame.content = content;
-+    frame.keepBackdrop = true;
-+    frame.hitCount = 0;
-+    pd_backdrop(c);
-+    struct pd_host_info host;
-+    memset(&host, 0, sizeof host);
-+    host.frontendOwnsPlayback = true;
-+    host.showHome = true;
-+    host.batteryPct = -1;
-+    static const struct pd_game game;
-+    static const struct pd_snapshot snap;
-+    pd_ui_draw(&frame, c, &game, &snap, &host);
-+
-+    /* the panel, centred on the overlay */
-+    const int ox = (out->w - PANEL_W) / 2, oy = (out->h - PANEL_H) / 2;
-+    for (int yy = 0; yy < PANEL_H; yy++) {
-+        const int dy = oy + yy;
-+        if (dy < 0 || dy >= out->h) continue;
-+        for (int xx = 0; xx < PANEL_W; xx++) {
-+            const int dx = ox + xx;
-+            if (dx >= 0 && dx < out->w) out->px[dy * out->w + dx] = px[yy * PANEL_W + xx];
-+        }
-+    }
-+}
-+
-+/* A point on the overlay (w x h): the item under it, -2 - tab on a group tab, else -1. */
-+int pd_menu_rail_hit(const struct pd_menu* m, int x, int y, int w, int h) {
-+    x -= (w - PANEL_W) / 2;
-+    y -= (h - PANEL_H) / 2;
-+    if (x >= 4 && x < 4 + RAIL_W) {
-+        for (int i = 0; i < TAB_COUNT; i++) {
-+            const int gy = RAIL_Y0 + i * RAIL_H;
-+            if (y >= gy && y < gy + RAIL_H - 1) return -2 - i;
-+        }
-+        return -1;
-+    }
-+    for (int k = 0; k < rowHitCount; k++) {
-+        const struct pd_hit* hit = &rowHits[k];
-+        if (hit->id < HIT_OPTION || hit->id >= HIT_OPTION + m->count) continue;
-+        if (x >= hit->x && x < hit->x + hit->w && y >= hit->y && y < hit->y + hit->h) {
-+            const int item = hit->id - HIT_OPTION;
-+            return pd_menu_rail_muted(m, item) ? -1 : item;
-+        }
-+    }
-+    return -1;
-+}
-+
-+void pd_menu_rail_jump(int tab) { jumpTab = tab; }
-+
-+bool pd_menu_rail_panel_hit(const struct pd_menu* m, int x, int y, int w, int h) {
-+    (void) m;
-+    x -= (w - PANEL_W) / 2;
-+    y -= (h - PANEL_H) / 2;
-+    return x >= -8 && x < PANEL_W + 8 && y >= -8 && y < PANEL_H + 8;
-+}
 diff --git a/3ds/core/pd_ui.c b/3ds/core/pd_ui.c
 index c2dd948..ccd28dd 100644
 --- a/3ds/core/pd_ui.c
@@ -456,7 +191,7 @@ index 112dfe6..2f42bd9 100644
          if (full) {
              // The app's APP group, ending with the rows Android ends it with: TIPS, LANGUAGE, DISCORD, SEND A BUG REPORT,
 diff --git a/linux/library.c b/linux/library.c
-index 2319723..be9f7eb 100644
+index 2319723..1a1186c 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -68,7 +68,7 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -589,7 +324,7 @@ index 2319723..be9f7eb 100644
    if (getenv("POCKET_NO_SEASONAL")) // the host test: its scripted keys are the game list's
      return;
    const time_t now = time(NULL);
-@@ -2743,6 +2832,83 @@ static int work(void *unused) {
+@@ -2743,6 +2832,13 @@ static int work(void *unused) {
  
  /* ---- the views and the order ---- */
  
@@ -600,80 +335,10 @@ index 2319723..be9f7eb 100644
 +               !strcasecmp(e, ".zcci") || !strcasecmp(e, ".zcxi"));
 +}
 +
-+/* A 3DS dump's own title ID: an NCSD file (.3ds / .cci) has the media ID at 0x108 and its first partition's NCCH header (the
-+ * partition offset is at 0x120, in 0x200 units) the same ID at +0x108; a .cxi is that NCCH on its own. The Pokémon games'
-+ * IDs are the same in every region (3DS title list), so a dump is told by its ID and not by what its file was called:
-+ * a known ID is that game (retail, whatever the file is named), a Pokémon-named dump with another ID is a HACK, and a game
-+ * with a LayeredFS mod folder in the core's Azahar/load/mods/<ID> is HACK too (that is how the 3DS games are modded).
-+ * PokeJohn. */
-+static const struct { unsigned long long id; const char *name; } N3DS_GAMES[] = {
-+    {0x0004000000055D00ULL, "Pokémon X"},          {0x0004000000055E00ULL, "Pokémon Y"},
-+    {0x000400000011C400ULL, "Pokémon Omega Ruby"}, {0x000400000011C500ULL, "Pokémon Alpha Sapphire"},
-+    {0x0004000000164800ULL, "Pokémon Sun"},        {0x0004000000175E00ULL, "Pokémon Moon"},
-+    {0x00040000001B5000ULL, "Pokémon Ultra Sun"},  {0x00040000001B5100ULL, "Pokémon Ultra Moon"}};
-+
-+static unsigned long long le_read(const unsigned char *p, int n) {
-+  unsigned long long v = 0;
-+  for (int i = n - 1; i >= 0; i--)
-+    v = v << 8 | p[i];
-+  return v;
-+}
-+
-+static bool n3ds_title_id(const char *path, unsigned long long *id) {
-+  FILE *f = fopen(path, "rb");
-+  if (!f)
-+    return false;
-+  unsigned char h[0x200], n[0x200];
-+  bool ok = fread(h, 1, sizeof h, f) == sizeof h;
-+  if (ok && !memcmp(h + 0x100, "NCSD", 4)) {
-+    const unsigned long long off = le_read(h + 0x120, 4) * 0x200ULL;
-+    *id = le_read(h + 0x108, 8);
-+    if (off && off < 0x40000000ULL && fseek(f, (long)off, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n &&
-+        !memcmp(n + 0x100, "NCCH", 4))
-+      *id = le_read(n + 0x108, 8);
-+  } else if (ok && !memcmp(h + 0x100, "NCCH", 4)) {
-+    *id = le_read(h + 0x108, 8);
-+  } else {
-+    ok = false;
-+  }
-+  fclose(f);
-+  return ok && *id;
-+}
-+
-+static bool n3ds_has_mods(unsigned long long id) {
-+  char dir[PATH_MAX + 64];
-+  snprintf(dir, sizeof dir, "%s/Azahar/load/mods/%016llX", savesDir, id);
-+  DIR *d = opendir(dir);
-+  struct dirent *e;
-+  bool any = false;
-+  while (d && !any && (e = readdir(d)))
-+    any = strcmp(e->d_name, ".") && strcmp(e->d_name, "..");
-+  if (d)
-+    closedir(d);
-+  return any;
-+}
-+
-+static bool contains(const char *hay, const char *needle);
-+
-+static void n3ds_identify(struct game *g) {
-+  unsigned long long id;
-+  if (!n3ds_title_id(g->path, &id))
-+    return; // a .3dsx, a zipped dump or an unreadable file: it keeps its name's tag
-+  for (size_t i = 0; i < sizeof N3DS_GAMES / sizeof *N3DS_GAMES; i++)
-+    if (N3DS_GAMES[i].id == id) {
-+      snprintf(g->title, sizeof g->title, "%s", N3DS_GAMES[i].name);
-+      g->hack = n3ds_has_mods(id);
-+      g->named = true;
-+      return;
-+    }
-+  if (contains(g->title, "Pok") || contains(g->file, "Pok"))
-+    g->hack = true; // a Pokémon game with an ID none of the retail ones has
-+}
-+
  static bool in_view(const struct game *g, int v) {
    if (g->hidden)
      return false;
-@@ -2753,8 +2919,9 @@ static bool in_view(const struct game *g, int v) {
+@@ -2753,8 +2849,9 @@ static bool in_view(const struct game *g, int v) {
    case V_GB: return g->console == C_GB;
    case V_GBC: return g->console == C_GBC;
    case V_GBA: return g->console == C_GBA;
@@ -684,7 +349,7 @@ index 2319723..be9f7eb 100644
    case V_HACKS: return g->hack;
    default: return false;
    }
-@@ -2886,7 +3053,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+@@ -2886,7 +2983,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
      snprintf(g->file, sizeof g->file, "%s", file);
      snprintf(g->rom, sizeof g->rom, "%s", rom);
      const char *ext = strrchr(g->rom, '.');
@@ -694,16 +359,7 @@ index 2319723..be9f7eb 100644
                   : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                     !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
                   : !strcasecmp(ext, ".gbc") ? C_GBC
-@@ -2894,6 +3062,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
-                                            : C_GBA;
-     g->size = file_size(g->path, &g->mtime);
-     name_game(g);
-+    if (is_3ds_file(g))
-+      n3ds_identify(g);
-     check_saves(g);
-   }
-   state_load();
-@@ -3205,7 +3375,9 @@ static void step_view(int dir) {
+@@ -3205,7 +3303,9 @@ static void step_view(int dir) {
  
  /* SETTINGS' rows: the library's three, then the host's, BUTTON COLORS (after the host's A/B BUTTONS), then VERSION and
   * LICENSES. */
@@ -714,7 +370,7 @@ index 2319723..be9f7eb 100644
  static int host_rows(void) { return host ? host->settings : 0; }
  // + BUTTON COLORS, HIDDEN GAMES, SEND A BUG REPORT (where this build can send one), VERSION, LICENSES
  static int bug_row(void) { return pd_bug_available() ? SET_OWN + host_rows() + 2 : -1; }
-@@ -4163,9 +4335,10 @@ static const struct look LOOKS[V_COUNT] = {
+@@ -4163,9 +4263,10 @@ static const struct look LOOKS[V_COUNT] = {
      {0x2F7FD8, 0x2670C4, 0xFFFFFF, 0x0C315E}, {0x8A8A94, 0x7A7A84, 0xFFFFFF, 0x3A3A42},
      {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
      {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
@@ -726,7 +382,7 @@ index 2319723..be9f7eb 100644
  static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
  #ifdef PD_RETROACHIEVEMENTS
                                                  , "RETRO"
-@@ -4416,6 +4589,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
+@@ -4416,6 +4517,7 @@ static void draw_pills(struct pd_canvas *c, int x, int y, int w) {
   * diagonal stripes in the kind's colours, on one grid of whole pixels. */
  static const char *glyph(char ch) {
    switch (ch) {
@@ -734,7 +390,7 @@ index 2319723..be9f7eb 100644
    case 'A': return "010101111101101";
    case 'B': return "110101110101110";
    case 'C': return "011100100100011";
-@@ -4434,13 +4608,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
+@@ -4434,13 +4536,13 @@ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y
            : g->console == C_GBC ? V_GBC
            : g->console == C_GBA ? V_GBA
            : g->console == C_GC ? V_GC
@@ -750,7 +406,7 @@ index 2319723..be9f7eb 100644
    const struct look *k = &LOOKS[v];
    enum { GRID = 18 };
    int cell = s / GRID > 0 ? s / GRID : 1, left = x + (s - cell * GRID) / 2, top = y + (s - cell * GRID) / 2;
-@@ -4539,6 +4713,15 @@ static void played_text(unsigned long long played, char *out, int len) {
+@@ -4539,6 +4641,15 @@ static void played_text(unsigned long long played, char *out, int len) {
    snprintf(out, (size_t)len, "%d %s %d", (int)(played / 1000000ULL % 100), MONTHS[month - 1], (int)(played / 10000000000ULL));
  }
  
@@ -766,7 +422,7 @@ index 2319723..be9f7eb 100644
  static void draw_games(struct pd_canvas *c) {
    if (!shownCount) {
      int f = pd_list_box(c, contentX, contentY, contentW, 44);
-@@ -4600,11 +4783,11 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4600,11 +4711,11 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -781,7 +437,7 @@ index 2319723..be9f7eb 100644
        pd_text_fit(c, tx, y + 44, tw, info, PD_MUTED, PD_MUTED_SHADOW);
        hit_add_clipped(contentX, y, contentW, rh, contentX - 4, contentY, contentW + 8, contentH, LIB_HIT_GAME, i);
      }
-@@ -4629,8 +4812,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4629,8 +4740,8 @@ static void draw_games(struct pd_canvas *c) {
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
@@ -792,7 +448,7 @@ index 2319723..be9f7eb 100644
        int lv[2] = {v, V_HACKS};
        for (int k = 0; k < 2 && tags[k]; k++) {
          int bw = pd_text_width(tags[k]) + 8;
-@@ -4907,8 +5090,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+@@ -4907,8 +5018,10 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
      *slash = 0;
    static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC"}; // by enum console
    const char *labels[6] = {"FILE", "FOLDER", "SIZE", "CONSOLE", "SHA-1", "SAVE"};
@@ -849,20 +505,10 @@ index 975f0f6..b30f9da 100644
    }
  }
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..52b585d 100644
+index 4577587..1b05b32 100644
 --- a/linux/main.c
 +++ b/linux/main.c
-@@ -88,6 +88,9 @@ static bool open_url(const char *url) {
- }
- #include "pd_env.h"
- #include "pd_version.h"
-+#include "n3ds_mem.h" // 3DS companion: game memory through the PokeJohn build of the Azahar core
-+#include "n3ds_comp.h" // 3DS companion: the third screen (party)
-+#include "n3ds_cart.h" // 3DS companion: reading the player's own cart (RomFS, GARC, LZ11); the one-time scan
- 
- #include "bug_report.h"
- #include "library.h"
-@@ -620,9 +623,18 @@ static bool libraryClick;              // a left press this frame
+@@ -620,9 +620,17 @@ static bool libraryClick;              // a left press this frame
  static bool libraryMenuClick;          // a right press this frame: the game under it opens its menu
  static int libraryWheel;               // wheel notches this frame (+ up)
  static bool menuMouseDown, menuMouseUp; // the host menu's left click edges this frame
@@ -871,7 +517,6 @@ index 65cd9db..52b585d 100644
  
 +static bool citra_map_pointer(int x, int y, int *px, int *py); // 3DS: your own screen layout (below)
 +static bool citra_edit_mouse(const SDL_Event *e);
-+static bool n3ds_comp_mouse(const SDL_Event *e);
  static void pointer_at(int x, int y) {
 +  int cx, cy;
 +  if (citra_map_pointer(x, y, &cx, &cy)) {
@@ -881,16 +526,16 @@ index 65cd9db..52b585d 100644
    if (frameRect.w <= 0 || frameRect.h <= 0)
      return;
    int px = (int)((long)(x - frameRect.x) * 0xFFFE / frameRect.w) - 0x7FFF;
-@@ -781,6 +793,8 @@ static void events(void) {
+@@ -781,6 +789,8 @@ static void events(void) {
      // key, or a text prompt has the keyboard, it is that key instead.
      if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && kbCapture < 0 && ctlCapture < 0 && !promptOpen && window_hotkey(&e.key))
        continue;
-+    if (citra_edit_mouse(&e) || n3ds_comp_mouse(&e))
++    if (citra_edit_mouse(&e))
 +      continue;
      if (libraryText && !promptOpen) {
        if (e.type == SDL_TEXTINPUT) {
          library_text(e.text.text);
-@@ -1412,12 +1426,15 @@ static void window_set_fullscreen(bool on) {
+@@ -1412,12 +1422,15 @@ static void window_set_fullscreen(bool on) {
    outputChanged = true;
    host_save();
  }
@@ -906,7 +551,7 @@ index 65cd9db..52b585d 100644
    // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
    if (k->keysym.sym == SDLK_F3) {
      for (int i = 0; i < KB_COUNT; i++)
-@@ -2033,6 +2050,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
+@@ -2033,6 +2046,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
    return gc_cards_backup_in(gc, into, 0);
  }
  
@@ -975,7 +620,7 @@ index 65cd9db..52b585d 100644
  /* ---- the core ---- */
  static struct {
    void *dl;
-@@ -2257,6 +2336,389 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2257,6 +2332,248 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
@@ -1003,17 +648,10 @@ index 65cd9db..52b585d 100644
 +  double x, y, w;
 +} citraBox;
 +static citraBox citraTopBox, citraBotBox;
-+/* The COMPANION screen (n3ds_comp.h): a third 320 x 240 screen in YOUR layout, moved and resized like the other two. */
-+static citraBox citraCompBox;
-+static bool citraCompInit, citraCompShown; // it has a place; it was drawn this frame
-+static SDL_Rect citraCompRect;
-+static SDL_Texture *compTexture;
-+static struct pd_canvas compCanvas;
-+static uint32_t compPx[N3DS_COMP_W * N3DS_COMP_H];
 +static bool citraBoxInit;         // the boxes hold real values (loaded, or made from the stacked default)
 +static bool citraEdit, citraLive; // editing now; the custom layout was drawn this frame (so the rects below are current)
 +static SDL_Rect citraArea, citraTopRect, citraBotRect;
-+static int citraDrag; // 0 none; 1 / 2 / 3 moving the top / bottom / companion screen, 4 / 5 / 6 resizing it
++static int citraDrag; // 0 none, 1 / 2 moving the top / bottom screen, 3 / 4 resizing it
 +static int citraGrabX, citraGrabY;
 +static SDL_Rect citraGrabRect;
 +static void citra_layout_path(char *out, size_t n) {
@@ -1023,64 +661,6 @@ index 65cd9db..52b585d 100644
 +    s = b;
 +  char *name = s ? s + 1 : out;
 +  snprintf(name, n - (size_t)(name - out), "3ds_layout.ini");
-+}
-+/* The one-time look into the player's own cart: where the games keep their font, and what each archive holds. Runs in the
-+ * background, once per cart (the report is "3ds_scan3_<game>.txt" beside host.ini; while it exists nothing is scanned),
-+ * only while the companion is on. Read only. An encrypted dump can't be read: nothing is written then. */
-+struct n3dsScanJob {
-+  char cart[1024], report[1100], dump[1100];
-+};
-+static int n3ds_scan_thread(void *arg) {
-+  struct n3dsScanJob *job = (struct n3dsScanJob *)arg;
-+  char part[1120];
-+  snprintf(part, sizeof part, "%s.part", job->report);
-+  const int fonts = n3ds_cart_scan(job->cart, part, job->dump);
-+  if (fonts < 0) {
-+    remove(part);
-+    fprintf(stderr, "3DS scan: this dump can't be read (encrypted?): nothing written\n");
-+  } else {
-+    remove(job->report);
-+    if (rename(part, job->report) == 0)
-+      fprintf(stderr, "3DS scan: wrote %s (%d font-looking things)\n", job->report, fonts);
-+  }
-+  free(job);
-+  return 0;
-+}
-+static void n3ds_scan_start(const char *cartPath) {
-+  struct n3dsScanJob *job = (struct n3dsScanJob *)calloc(1, sizeof *job);
-+  if (!job)
-+    return;
-+  snprintf(job->cart, sizeof job->cart, "%s", cartPath);
-+  citra_layout_path(job->report, sizeof job->report); // ..\3ds_layout.ini -> the folder
-+  char *dirEnd = strrchr(job->report, '/'), *b = strrchr(job->report, '\\');
-+  if (b > dirEnd)
-+    dirEnd = b;
-+  const char *base = strrchr(cartPath, '/'), *b2 = strrchr(cartPath, '\\');
-+  if (b2 > base)
-+    base = b2;
-+  base = base ? base + 1 : cartPath;
-+  char tag[48];
-+  size_t k = 0;
-+  for (const char *p = base; *p && *p != '.' && k + 1 < sizeof tag; p++) // the file's name up to its first dot, letters and digits only
-+    if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))
-+      tag[k++] = *p;
-+  tag[k] = 0;
-+  const size_t dirLen = dirEnd ? (size_t)(dirEnd + 1 - job->report) : 0;
-+  memcpy(job->dump, job->report, dirLen);
-+  job->dump[dirLen] = 0;
-+  snprintf(job->dump + dirLen, sizeof job->dump - dirLen, "3ds_font_%s", k ? tag : "game"); // fonts found: <this>_1.bcfnt ...
-+  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan3_%s.txt", k ? tag : "game");
-+  FILE *have = fopen(job->report, "rb");
-+  if (have) { // scanned before
-+    fclose(have);
-+    free(job);
-+    return;
-+  }
-+  SDL_Thread *t = SDL_CreateThread(n3ds_scan_thread, "3ds-scan", job);
-+  if (t)
-+    SDL_DetachThread(t);
-+  else
-+    free(job);
 +}
 +static void citra_layout_save(void) {
 +  char path[PATH_MAX];
@@ -1094,9 +674,6 @@ index 65cd9db..52b585d 100644
 +    fprintf(f, "top=%.5f,%.5f,%.5f\n", citraTopBox.x, citraTopBox.y, citraTopBox.w);
 +    fprintf(f, "bottom=%.5f,%.5f,%.5f\n", citraBotBox.x, citraBotBox.y, citraBotBox.w);
 +  }
-+  fprintf(f, "companion=%d\n", n3dsCompOn ? 1 : 0); // the 3DS COMPANION master switch (F9)
-+  if (citraCompInit)
-+    fprintf(f, "comp=%.5f,%.5f,%.5f\n", citraCompBox.x, citraCompBox.y, citraCompBox.w);
 +  fclose(f);
 +}
 +static void citra_layout_load(void) {
@@ -1116,13 +693,6 @@ index 65cd9db..52b585d 100644
 +      tops = 1;
 +    if (sscanf(line, "bottom=%lf,%lf,%lf", &bot.x, &bot.y, &bot.w) == 3)
 +      bots = 1;
-+    if (sscanf(line, "companion=%d", &v) == 1)
-+      n3dsCompOn = v != 0;
-+    citraBox cb = {0, 0, 0};
-+    if (sscanf(line, "comp=%lf,%lf,%lf", &cb.x, &cb.y, &cb.w) == 3 && cb.w > 0.02 && cb.w < 8) {
-+      citraCompBox = cb;
-+      citraCompInit = true;
-+    }
 +  }
 +  if (f)
 +    fclose(f);
@@ -1137,31 +707,18 @@ index 65cd9db..52b585d 100644
 +  if (!haveScale)
 +    citra_layout_save(); // the file now shows the scale= line to edit
 +}
-+/* The screens as large as the area lets them be: the two stacked, and (companion on) the companion screen beside them. */
++/* The two screens stacked, as large as the area lets them be. */
 +static void citra_boxes_default(void) {
 +  const double aw = citraArea.w > 0 ? citraArea.w : 1, ah = citraArea.h > 0 ? citraArea.h : 1;
-+  const double units = n3dsCompOn ? 400.0 + 12.0 + 320.0 : 400.0; // the width of the group, in 3DS pixels
-+  const double sx = aw / units, sy = ah / 480.0, s = sx < sy ? sx : sy;
-+  const double x0 = (aw - units * s) / 2, y0 = (ah - 480.0 * s) / 2;
++  const double sx = aw / 400.0, sy = ah / 480.0, s = sx < sy ? sx : sy;
++  const double y0 = (ah - 480.0 * s) / 2;
 +  citraTopBox.w = 400.0 * s / aw;
-+  citraTopBox.x = x0 / aw;
++  citraTopBox.x = (1 - citraTopBox.w) / 2;
 +  citraTopBox.y = y0 / ah;
 +  citraBotBox.w = 320.0 * s / aw;
-+  citraBotBox.x = (x0 + 40.0 * s) / aw;
++  citraBotBox.x = (1 - citraBotBox.w) / 2;
 +  citraBotBox.y = (y0 + 240.0 * s) / ah;
 +  citraBoxInit = true;
-+  citraCompBox.w = 320.0 * s / aw;
-+  citraCompBox.x = (x0 + 412.0 * s) / aw;
-+  citraCompBox.y = (y0 + 120.0 * s) / ah;
-+  citraCompInit = true;
-+}
-+/* A layout saved before the companion screen existed has no place for it: bottom right, a quarter of the width. */
-+static void citra_comp_default(void) {
-+  const double aw = citraArea.w > 0 ? citraArea.w : 1, ah = citraArea.h > 0 ? citraArea.h : 1;
-+  citraCompBox.w = 0.26;
-+  citraCompBox.x = 1 - citraCompBox.w - 0.01;
-+  citraCompBox.y = 1 - citraCompBox.w * aw * 240.0 / 320.0 / ah - 0.01;
-+  citraCompInit = true;
 +}
 +static SDL_Rect citra_box_rect(const citraBox *b, int shapeW) { // shapeW: the screen's own width (400 top, 320 bottom), 240 high
 +  SDL_Rect r;
@@ -1193,28 +750,26 @@ index 65cd9db..52b585d 100644
 +  b->w = (double)r.w / citraArea.w;
 +}
 +static bool in_rect(const SDL_Rect *r, int x, int y) { return x >= r->x && y >= r->y && x < r->x + r->w && y < r->y + r->h; }
-+static SDL_Rect *citra_screen_rect(int i) { return i == 0 ? &citraTopRect : i == 1 ? &citraBotRect : &citraCompRect; }
-+static citraBox *citra_screen_box(int i) { return i == 0 ? &citraTopBox : i == 1 ? &citraBotBox : &citraCompBox; }
-+static int citra_screen_shape(int i) { return i == 0 ? 400 : 320; }
 +/* Edit mode: the mouse moves a screen (drag it), resizes it (drag its bottom-right corner, or the wheel over it). */
 +static bool citra_edit_mouse(const SDL_Event *e) {
 +  if (!coreIsCitra || !citraEdit || !citraLive)
 +    return false;
-+  const int count = n3dsCompOn && citraCompShown ? 3 : 2;
++  SDL_Rect *rects[2] = {&citraBotRect, &citraTopRect}; // the bottom screen is on top where they overlap
++  citraBox *boxes[2] = {&citraBotBox, &citraTopBox};
++  const int shapes[2] = {320, 400};
 +  if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT) {
 +    const int x = e->button.x, y = e->button.y;
 +    mouseWindowX = x, mouseWindowY = y;
 +    citraDrag = 0;
-+    for (int i = count - 1; i >= 0 && !citraDrag; i--) { // the one drawn last (the companion, then the bottom screen) is on top
-+      SDL_Rect *r = citra_screen_rect(i);
-+      const SDL_Rect corner = {r->x + r->w - 28, r->y + r->h - 28, 28, 28};
++    for (int i = 0; i < 2 && !citraDrag; i++) {
++      const SDL_Rect corner = {rects[i]->x + rects[i]->w - 28, rects[i]->y + rects[i]->h - 28, 28, 28};
 +      if (in_rect(&corner, x, y))
-+        citraDrag = 4 + i;
-+      else if (in_rect(r, x, y))
-+        citraDrag = 1 + i;
++        citraDrag = (i == 0 ? 2 : 1) + 2; // 4 = the bottom screen's size, 3 = the top's
++      else if (in_rect(rects[i], x, y))
++        citraDrag = i == 0 ? 2 : 1;
 +      if (citraDrag) {
 +        citraGrabX = x, citraGrabY = y;
-+        citraGrabRect = *r;
++        citraGrabRect = *rects[i];
 +      }
 +    }
 +    return true;
@@ -1226,14 +781,15 @@ index 65cd9db..52b585d 100644
 +  if (e->type == SDL_MOUSEMOTION) {
 +    mouseWindowX = e->motion.x, mouseWindowY = e->motion.y;
 +    if (citraDrag) {
-+      const int i = (citraDrag - 1) % 3; // which screen
++      const int which = (citraDrag - 1) % 2; // 0 top, 1 bottom
++      const int i = which ? 0 : 1;           // index into rects / boxes
 +      SDL_Rect r = citraGrabRect;
-+      if (citraDrag <= 3) {
++      if (citraDrag <= 2) {
 +        r.x += e->motion.x - citraGrabX;
 +        r.y += e->motion.y - citraGrabY;
 +      } else
 +        r.w += e->motion.x - citraGrabX;
-+      citra_box_set(citra_screen_box(i), r, citra_screen_shape(i));
++      citra_box_set(boxes[i], r, shapes[i]);
 +    }
 +    return true;
 +  }
@@ -1241,63 +797,25 @@ index 65cd9db..52b585d 100644
 +    int mx = 0, my = 0;
 +    SDL_GetMouseState(&mx, &my);
 +    const int steps = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
-+    for (int i = count - 1; i >= 0; i--) {
-+      SDL_Rect r = *citra_screen_rect(i);
-+      if (in_rect(&r, mx, my)) {
++    for (int i = 0; i < 2; i++)
++      if (in_rect(rects[i], mx, my)) {
++        SDL_Rect r = *rects[i];
 +        const int w = (int)(r.w * (1.0 + 0.06 * steps));
 +        r.x -= (w - r.w) / 2;
-+        r.y -= (w * 240 / citra_screen_shape(i) - r.h) / 2;
++        r.y -= (w * 240 / shapes[i] - r.h) / 2;
 +        r.w = w;
-+        citra_box_set(citra_screen_box(i), r, citra_screen_shape(i));
++        citra_box_set(boxes[i], r, shapes[i]);
 +        break;
 +      }
-+    }
 +    return true;
 +  }
 +  return e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP; // other buttons: nothing to the game while editing
-+}
-+/* Playing (not editing): a click on the companion screen picks a Pokemon, the wheel over it steps through the party. It
-+ * is never the game's touch. */
-+static bool n3ds_comp_mouse(const SDL_Event *e) {
-+  static bool pressed; // a press began on the companion screen: its release is the screen's too, wherever it ends
-+  if (!coreIsCitra || !n3dsCompOn || !citraLive || citraEdit || !citraCompShown || citraCompRect.w <= 0) {
-+    pressed = false;
-+    return false;
-+  }
-+  if (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEMOTION) {
-+    const int x = e->type == SDL_MOUSEMOTION ? e->motion.x : e->button.x, y = e->type == SDL_MOUSEMOTION ? e->motion.y : e->button.y;
-+    if (e->type == SDL_MOUSEBUTTONUP && e->button.button == SDL_BUTTON_LEFT && pressed) {
-+      pressed = false;
-+      return true;
-+    }
-+    if (!in_rect(&citraCompRect, x, y))
-+      return pressed && e->type == SDL_MOUSEMOTION; // dragging out of the screen with its press: still not the game's
-+    if (e->type == SDL_MOUSEBUTTONDOWN && e->button.button == SDL_BUTTON_LEFT) {
-+      pressed = true;
-+      n3ds_comp_click((x - citraCompRect.x) * N3DS_COMP_W / citraCompRect.w, (y - citraCompRect.y) * N3DS_COMP_H / citraCompRect.h);
-+    }
-+    return e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP;
-+  }
-+  if (e->type == SDL_MOUSEWHEEL) {
-+    int mx = 0, my = 0;
-+    SDL_GetMouseState(&mx, &my);
-+    if (!in_rect(&citraCompRect, mx, my))
-+      return false;
-+    const int steps = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
-+    n3ds_comp_step(steps > 0 ? -1 : 1);
-+    return true;
-+  }
-+  return false;
 +}
 +/* Your layout's touch: a click on the drawn bottom screen is the same spot on the core's own bottom screen (which sits at
 + * 40..360 of the frame's 400 across and 240..480 of its 480 down). Off that screen nothing is pressed. */
 +static bool citra_map_pointer(int x, int y, int *px, int *py) {
 +  if (!coreIsCitra || !citraLive || citraEdit || citraBotRect.w <= 0 || citraBotRect.h <= 0)
 +    return false;
-+  if (n3dsCompOn && citraCompShown && in_rect(&citraCompRect, x, y)) { // over the companion screen: no touch
-+    *px = *py = -0x7FFF;
-+    return true;
-+  }
 +  double u = (double)(x - citraBotRect.x) / citraBotRect.w, v = (double)(y - citraBotRect.y) / citraBotRect.h;
 +  const bool inside = u >= 0 && u <= 1 && v >= 0 && v <= 1;
 +  if (!inside && !pointerHeld) { // the frame's top-left corner is on no touch screen: the core ignores it
@@ -1310,29 +828,15 @@ index 65cd9db..52b585d 100644
 +  *py = (int)((240.0 + v * 240.0) / 480.0 * 0xFFFE) - 0x7FFF;
 +  return true;
 +}
-+/* The 3DS COMPANION master switch (F9, and the SETTINGS page's COMPANION row). */
-+static void citra_companion_toggle(void) {
-+  n3dsCompOn = !n3dsCompOn;
-+  if (!n3dsCompOn) {
-+    n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
-+    citraDrag = 0;
-+  } else if (!citraBoxInit)
-+    citraCompInit = false;
-+  notice(n3dsCompOn ? (citraLayout == CITRA_CUSTOM ? "3DS companion: ON" : "3DS companion: ON (F5 to your layout shows it)")
-+                    : "3DS companion: OFF");
-+}
 +static bool citra_layout_key(const SDL_KeyboardEvent *k) {
 +  const SDL_Keycode sym = k->keysym.sym;
-+  if (!coreIsCitra || (sym != SDLK_F5 && sym != SDLK_F6 && sym != SDLK_F7 && sym != SDLK_F8 && sym != SDLK_F9))
++  if (!coreIsCitra || (sym != SDLK_F5 && sym != SDLK_F6 && sym != SDLK_F7 && sym != SDLK_F8))
 +    return false;
 +  for (int i = 0; i < KB_COUNT; i++) // a key the KEYBOARD page gave to a game button stays that
 +    if (kbKeys[i] == (int)sym)
 +      return false;
 +  if (k->type == SDL_KEYDOWN && !k->repeat) {
-+    if (sym == SDLK_F9) { // the 3DS COMPANION master switch
-+      citra_companion_toggle();
-+      citra_layout_save();
-+    } else if (sym == SDLK_F5) {
++    if (sym == SDLK_F5) {
 +      citraLayout = (citraLayout + 1) % 5;
 +      citraEdit = false;
 +      citraDrag = 0;
@@ -1355,7 +859,7 @@ index 65cd9db..52b585d 100644
 +        citra_layout_save();
 +      }
 +    } else if (citraLayout == CITRA_CUSTOM) { // F8
-+      citraBoxInit = false; // the screens (and the companion's place) are made again from the window
++      citraBoxInit = false;
 +      notice("3DS layout reset");
 +    }
 +    optionsChanged = true; // the core reads the new layout on its next frame
@@ -1365,7 +869,7 @@ index 65cd9db..52b585d 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2448,7 +2910,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+@@ -2448,7 +2765,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
         PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
         PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
         PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
@@ -1379,7 +883,7 @@ index 65cd9db..52b585d 100644
  static SDL_Window *glWindow;
  static SDL_GLContext glContext;
  static struct retro_hw_render_callback hwRender;
-@@ -2469,6 +2936,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+@@ -2469,6 +2791,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
  static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
  static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
  static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
@@ -1397,7 +901,7 @@ index 65cd9db..52b585d 100644
  
  #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
  static bool gl_load(void) {
-@@ -2485,6 +2963,17 @@ static bool gl_load(void) {
+@@ -2485,6 +2818,17 @@ static bool gl_load(void) {
    LOADGL(pgReadPixels, "glReadPixels");
    LOADGL(pgPixelStorei, "glPixelStorei");
    LOADGL(pgReadBuffer, "glReadBuffer");
@@ -1415,7 +919,7 @@ index 65cd9db..52b585d 100644
    return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
           pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
           pgPixelStorei && pgReadBuffer;
-@@ -2552,7 +3041,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +2896,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -1424,7 +928,7 @@ index 65cd9db..52b585d 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +3052,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +2907,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -1433,7 +937,7 @@ index 65cd9db..52b585d 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2576,13 +3065,146 @@ static bool hw_render_request(void *data) {
+@@ -2576,13 +2920,146 @@ static bool hw_render_request(void *data) {
    // would run its graphics startup before Dolphin has picked a backend.
    return true;
  }
@@ -1581,7 +1085,7 @@ index 65cd9db..52b585d 100644
    const size_t need = (size_t)w * (size_t)h * 4;
    if (need > glPixelsSize) {
      unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
-@@ -2606,6 +3228,23 @@ static void hw_frame(int w, int h) {
+@@ -2606,6 +3083,23 @@ static void hw_frame(int w, int h) {
    SDL_Rect r = {0, 0, w, h};
    SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
  }
@@ -1605,7 +1109,7 @@ index 65cd9db..52b585d 100644
  static void hw_resize(int w, int h) {
    if (!hwOn || !glContext || w <= 0 || h <= 0)
      return;
-@@ -2623,12 +3262,16 @@ static void hw_close(void) {
+@@ -2623,12 +3117,16 @@ static void hw_close(void) {
      pgDeleteTextures(1, &glTex);
    if (glFbo)
      pgDeleteFramebuffers(1, &glFbo);
@@ -1622,7 +1126,7 @@ index 65cd9db..52b585d 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2685,6 +3328,10 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2685,6 +3183,10 @@ static bool environment(unsigned cmd, void *data) {
        v->value = panelValue;
      if (!strcmp(v->key, "pokedaisy_window"))
        v->value = windowValue;
@@ -1633,7 +1137,7 @@ index 65cd9db..52b585d 100644
      // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
      if (!strcmp(v->key, "pokedaisy_aspect"))
        v->value = "auto";
-@@ -2707,6 +3354,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +3209,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -1662,7 +1166,7 @@ index 65cd9db..52b585d 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3433,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3288,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -1671,7 +1175,7 @@ index 65cd9db..52b585d 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3453,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3308,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -1680,7 +1184,7 @@ index 65cd9db..52b585d 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3738,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3593,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -1690,7 +1194,7 @@ index 65cd9db..52b585d 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +4109,66 @@ static bool bar_visible(void) {
+@@ -3437,6 +3964,42 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -1708,8 +1212,6 @@ index 65cd9db..52b585d 100644
 +    return false;
 +  if (!citraBoxInit)
 +    citra_boxes_default();
-+  if (!citraCompInit)
-+    citra_comp_default();
 +  citraTopRect = citra_box_rect(&citraTopBox, 400);
 +  citraBotRect = citra_box_rect(&citraBotBox, 320);
 +  const SDL_Rect srcTop = {0, 0, 400 * n, 240 * n}, srcBot = {40 * n, 240 * n, 320 * n, 240 * n};
@@ -1717,32 +1219,10 @@ index 65cd9db..52b585d 100644
 +  const SDL_FRect dstBot = {(float)citraBotRect.x, (float)citraBotRect.y, (float)citraBotRect.w, (float)citraBotRect.h};
 +  SDL_RenderCopyF(renderer, frameTexture, &srcTop, &dstTop);
 +  SDL_RenderCopyF(renderer, frameTexture, &srcBot, &dstBot);
-+  citraCompShown = false;
-+  if (n3dsCompOn) { // the companion screen: its own canvas, drawn whole each frame, over the other two
-+    citraCompRect = citra_box_rect(&citraCompBox, 320);
-+    if (!compTexture) {
-+      compTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, N3DS_COMP_W, N3DS_COMP_H);
-+      if (compTexture) {
-+        SDL_SetTextureBlendMode(compTexture, SDL_BLENDMODE_NONE);
-+        texture_nearest(compTexture);
-+      }
-+    }
-+    if (compTexture) {
-+      pd_canvas_init(&compCanvas, N3DS_COMP_W, N3DS_COMP_H, compPx);
-+      n3ds_font_draw(&compCanvas);
-+      for (int i = 0; i < N3DS_COMP_W * N3DS_COMP_H; i++)
-+        compPx[i] |= 0xFF000000u;
-+      if (SDL_UpdateTexture(compTexture, NULL, compPx, N3DS_COMP_W * 4) == 0) {
-+        const SDL_FRect dstComp = {(float)citraCompRect.x, (float)citraCompRect.y, (float)citraCompRect.w, (float)citraCompRect.h};
-+        SDL_RenderCopyF(renderer, compTexture, NULL, &dstComp);
-+        citraCompShown = true;
-+      }
-+    }
-+  }
 +  if (citraEdit) { // outlines and a handle on each screen's bottom-right corner
 +    SDL_SetRenderDrawColor(renderer, 255, 140, 0, 255);
-+    const SDL_Rect *rs[3] = {&citraTopRect, &citraBotRect, &citraCompRect};
-+    for (int i = 0; i < (citraCompShown ? 3 : 2); i++) {
++    const SDL_Rect *rs[2] = {&citraTopRect, &citraBotRect};
++    for (int i = 0; i < 2; i++) {
 +      for (int k = 0; k < 3; k++) {
 +        const SDL_Rect o = {rs[i]->x + k, rs[i]->y + k, rs[i]->w - 2 * k, rs[i]->h - 2 * k};
 +        SDL_RenderDrawRect(renderer, &o);
@@ -1757,7 +1237,7 @@ index 65cd9db..52b585d 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +4222,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4053,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -1766,7 +1246,7 @@ index 65cd9db..52b585d 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +5107,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +4938,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -1781,41 +1261,7 @@ index 65cd9db..52b585d 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4498,6 +5238,7 @@ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN,
-        M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
-        M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
-        M_RESET, M_SHOT, M_FPS,
-+       M_COMPANION, M_NA_PLAY, M_NA_LOOK, // a 3DS game's SETTINGS page: the companion switch and two groups with nothing to set
-        M_COUNT };
- /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
-  * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4507,6 +5248,25 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
-                                 M_RETROACHIEVEMENTS, M_WEB, M_QUIT};
- static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
-                                  M_QUIT};
-+/* A 3DS game (the Azahar core has no companion page of its own): SETTINGS drawn as the other systems' is, group tabs on the
-+ * left, the host's rows by group on the right. The rows of one group sit together, in the tabs' order. */
-+static const int MENU_CITRA[] = {M_RESUME, M_SAVE, M_LOAD, M_QUIT, M_FFSPEED, M_REWIND, M_VOLUME, M_MUTE, M_NA_PLAY, M_LCD,
-+                                 M_FPS, M_FULLSCREEN, M_NA_LOOK, M_COMPANION, M_CONTROLLER, M_KEYBOARD, M_HOTKEYS, M_SWAP,
-+                                 M_RETROACHIEVEMENTS, M_WEB};
-+// The group tabs are the companion SETTINGS page's own nine (pd_menu_rail.c).
-+static const char *menu_group_of(int row) {
-+  switch (row) {
-+  case M_FFSPEED: case M_REWIND: return "FF / SPEED";
-+  case M_VOLUME: case M_MUTE: return "SOUND";
-+  case M_NA_PLAY: return "GAMEPLAY";
-+  case M_LCD: case M_FPS: case M_FULLSCREEN: return "SCREENS";
-+  case M_NA_LOOK: return "LOOK";
-+  case M_COMPANION: return "COMPANION";
-+  case M_CONTROLLER: case M_KEYBOARD: case M_HOTKEYS: case M_SWAP: return "CONTROLS";
-+  case M_RETROACHIEVEMENTS: case M_WEB: return "APP";
-+  default: return "GAME";
-+  }
-+}
- // The simple menu. SETTINGS leads to everything else.
- static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FPS, M_FFSPEED, M_QUIT};
- // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
-@@ -4603,9 +5363,19 @@ static void cover_grab(void) {
+@@ -4603,9 +5174,19 @@ static void cover_grab(void) {
      return;
    uint32_t *full = malloc((size_t)from.w * from.h * 4);
    if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
@@ -1837,20 +1283,17 @@ index 65cd9db..52b585d 100644
      coverHave = true;
    }
    free(full);
-@@ -4720,6 +5490,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5301,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
 +  coreIsCitra = strstr(coreName, "azahar_libretro") != NULL || strstr(coreName, "citra_libretro") != NULL;
-+  if (coreIsCitra) {
++  if (coreIsCitra)
 +    citra_layout_load();
-+    n3ds_font_cart(path); if (n3dsCompOn)
-+      n3ds_scan_start(path); // once per cart, in the background
-+  }
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4845,6 +5621,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5429,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      notice("Memory card backup failed; game not opened");
      return;
    }
@@ -1859,26 +1302,16 @@ index 65cd9db..52b585d 100644
  #ifdef POCKET_CLOUD
    // A newer save from another device comes down first (backed up before), or the player picks between two.
    cloudOverList = fromList;
-@@ -4905,7 +5683,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5491,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
 -    coreIsDolphin = false;
-+    coreIsDolphin = coreIsCitra = false, citraEdit = citraLive = citraCompShown = false, citraDrag = 0, n3ds_mem_reset();
++    coreIsDolphin = coreIsCitra = false, citraEdit = citraLive = false, citraDrag = 0;
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5016,7 +5794,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
-   bool menuOpen = false, leave = false;
-   struct pd_menu menu = {0}, hkMenu = {0};
-   static char rows[M_COUNT][40], hkRows[HK_ACTIONS + 1][40];
--  static const char *rowPtrs[M_COUNT], *hkPtrs[HK_ACTIONS + 1];
-+  static const char *rowPtrs[M_COUNT], *menuGroups[M_COUNT], *hkPtrs[HK_ACTIONS + 1];
-+  static char railRow[M_COUNT][48]; // a 3DS game's SETTINGS rows: the companion page's own wording (capitals, ">" for a page)
- #ifdef PD_RETROACHIEVEMENTS
-   bool raPage = false, raPrompt = false;
-   struct pd_menu raMenu, raPromptMenu;
-@@ -5070,6 +5849,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5656,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -1890,62 +1323,7 @@ index 65cd9db..52b585d 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5114,12 +5898,39 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
-     snprintf(rows[M_WEB], 40, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
-     snprintf(rows[M_QUIT], 40, "Exit");
-     snprintf(rows[M_SETTINGS], 40, "Settings");
-+    if (coreIsCitra) {
-+      snprintf(railRow[M_RESUME], 48, "RESUME");
-+      snprintf(railRow[M_SAVE], 48, "SAVE STATE");
-+      snprintf(railRow[M_LOAD], 48, "LOAD STATE");
-+      snprintf(railRow[M_QUIT], 48, "EXIT GAME");
-+      if (hostSet.ffSpeed)
-+        snprintf(railRow[M_FFSPEED], 48, "FF SPEED  %dx", hostSet.ffSpeed);
-+      else
-+        snprintf(railRow[M_FFSPEED], 48, "FF SPEED  MAX");
-+      snprintf(railRow[M_REWIND], 48, "REWIND  %s", hostSet.rewind ? "ON" : "OFF");
-+      snprintf(railRow[M_VOLUME], 48, "GAME VOLUME  %d%%", hostSet.volume);
-+      snprintf(railRow[M_MUTE], 48, "MUTE GAME  %s", hostSet.muted ? "ON" : "OFF");
-+      snprintf(railRow[M_NA_PLAY], 48, "WILD ENCOUNTERS  N/A");
-+      snprintf(railRow[M_LCD], 48, "LCD FILTER  %s", hostSet.lcd ? "ON" : "OFF");
-+      snprintf(railRow[M_FPS], 48, "FPS COUNTER  %s", hostSet.fps ? "ON" : "OFF");
-+      snprintf(railRow[M_FULLSCREEN], 48, "FULLSCREEN  %s", hostSet.fullscreen ? "ON" : "OFF");
-+      snprintf(railRow[M_NA_LOOK], 48, "FONT TYPE  N/A");
-+      snprintf(railRow[M_COMPANION], 48, "3DS COMPANION  %s", n3dsCompOn ? "ON" : "OFF");
-+      snprintf(railRow[M_CONTROLLER], 48, "CONTROLLER  >");
-+      snprintf(railRow[M_KEYBOARD], 48, "KEYBOARD  >");
-+      snprintf(railRow[M_HOTKEYS], 48, "HOTKEYS  >");
-+      snprintf(railRow[M_SWAP], 48, "A/B BUTTONS  %s", hostSet.swapAB ? "SWAPPED" : "NORMAL");
-+      snprintf(railRow[M_RETROACHIEVEMENTS], 48, "RETROACHIEVEMENTS  >");
-+      snprintf(railRow[M_WEB], 48, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
-+    }
-     // DOLPHIN CORE is a GameCube game's row and DS CORE the one both DS cores are there for; the others keep their
-     // order.
-     const bool dsChoice = dsGame && core_beside(DS_CORE_MELON);
-     menuCount = 0;
--    const int *menuBase = !advanced ? MENU_SIMPLE : frontRowsCore ? MENU_SHORT : MENU_FULL;
-+    const bool railMenu = advanced && coreIsCitra;
-+    const int *menuBase = !advanced ? MENU_SIMPLE : railMenu ? MENU_CITRA : frontRowsCore ? MENU_SHORT : MENU_FULL;
-     const int menuBaseN = !advanced ? (int)(sizeof MENU_SIMPLE / sizeof *MENU_SIMPLE)
-+                          : railMenu ? (int)(sizeof MENU_CITRA / sizeof *MENU_CITRA)
-                           : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
-                                           : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
-     for (int i = 0; i < menuBaseN; i++)
-@@ -5129,8 +5940,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
- #endif
-       )
-         menuMap[menuCount++] = menuBase[i];
--    for (int i = 0; i < menuCount; i++)
--      rowPtrs[i] = rows[menuMap[i]];
-+    for (int i = 0; i < menuCount; i++) {
-+      rowPtrs[i] = railMenu ? railRow[menuMap[i]] : rows[menuMap[i]];
-+      menuGroups[i] = menu_group_of(menuMap[i]);
-+    }
-+    menu.groups = railMenu ? menuGroups : NULL;
-     for (int i = 0; i < HK_ACTIONS; i++) {
-       snprintf(hkRows[i], 40, "%s  %s", pd_tr(hkNames[i]), capturing == i ? "..." : hotkey_label(hotkeys[i]));
-       hkPtrs[i] = hkRows[i];
-@@ -5283,12 +6097,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +5874,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -1964,42 +1342,7 @@ index 65cd9db..52b585d 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5600,15 +6419,19 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
-         case M_SETTINGS:
-           if (!advanced) { // every other option, one level down
-             advanced = true;
--            const int *full = frontRowsCore ? MENU_SHORT : MENU_FULL;
--            const int n = frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
--                                        : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
-+            const int *full = coreIsCitra ? MENU_CITRA : frontRowsCore ? MENU_SHORT : MENU_FULL;
-+            const int n = coreIsCitra ? (int)(sizeof MENU_CITRA / sizeof *MENU_CITRA)
-+                          : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
-+                                          : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
-             menuCount = 0;
-             for (int i = 0; i < n; i++)
-               if ((full[i] != M_DOLPHIN || coreIsDolphin) && (full[i] != M_DSCORE || dsChoice))
--                menuMap[menuCount] = full[i], rowPtrs[menuCount] = rows[full[i]], menuCount++;
-+                menuMap[menuCount] = full[i], rowPtrs[menuCount] = coreIsCitra ? railRow[full[i]] : rows[full[i]],
-+                menuGroups[menuCount] = menu_group_of(full[i]),
-+                menuCount++;
-             pd_menu_init(&menu, "SETTINGS", rowPtrs, menuCount);
-             menu.overlay = true;
-+            menu.groups = coreIsCitra ? menuGroups : NULL;
-           } else { // the companion opens on its SETTINGS, at the host's rows
-             frontOpenSettings = true;
-             menuOpen = false;
-@@ -5667,6 +6490,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
-           hostSet.fps = !hostSet.fps;
-           host_save();
-           break;
-+        case M_COMPANION:
-+          citra_companion_toggle();
-+          citra_layout_save(); // the switch is kept in 3ds_layout.ini, as F9's is
-+          break;
-         case M_FULLSCREEN:
-           fullscreen_toggle();
-           break;
-@@ -5898,7 +6725,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6494,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -2009,20 +1352,7 @@ index 65cd9db..52b585d 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -5914,6 +6743,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
-       }
-     }
-     emuMs = (double)(SDL_GetPerformanceCounter() - t) * 1000.0 / SDL_GetPerformanceFrequency() / (runs > 0 ? runs : 1);
-+    if (coreIsCitra && n3dsCompOn && !rewinding && n3ds_mem_tick(core.dl, frames)) { // every 120th frame: the party from game memory
-+      char said[128];
-+      snprintf(said, sizeof said, "3DS companion: %d Pokemon read (%s)%s", n3dsPartyCount, n3dsGame ? n3dsGame : "?",
-+               citraLayout == CITRA_CUSTOM ? "" : " - F5 to your layout shows the screen");
-+      notice(said);
-+    }
- #ifdef PD_RETROACHIEVEMENTS
-     {
-       const char *raPopup = pd_ra_popup();
-@@ -6043,17 +6878,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6641,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -2065,2237 +1395,10 @@ index 65cd9db..52b585d 100644
    if (resumeSaved)
      resume_stamp_write(resumeState, sav, pairFile ? path : NULL);
 -  coreIsDolphin = false;
-+  coreIsDolphin = coreIsCitra = false, citraEdit = citraLive = citraCompShown = false, citraDrag = 0, n3ds_mem_reset();
++  coreIsDolphin = coreIsCitra = false, citraEdit = citraLive = false, citraDrag = 0;
    coreIsDs = false;
    free(rom);
    if (audio)
-diff --git a/linux/n3ds_cart.h b/linux/n3ds_cart.h
-new file mode 100644
-index 0000000..bd9d4a1
---- /dev/null
-+++ b/linux/n3ds_cart.h
-@@ -0,0 +1,758 @@
-+/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
-+ * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
-+ * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
-+ *
-+ * First use: n3ds_cart_scan() writes a text report of everything in the cart (files, archives, what each archive entry
-+ * starts with) and flags anything that looks like a font (CFNT / FFNT). It finds where the games keep their font.
-+ *
-+ * Everything is static, header-only (include after <stdio.h> etc.). Little-endian host assumed (x86 Windows).
-+ */
-+#ifndef PD_N3DS_CART_H
-+#define PD_N3DS_CART_H
-+
-+#include <stdbool.h>
-+#include <stdint.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+
-+struct n3ds_fs {
-+  FILE *f;
-+  int64_t part0, level3, data; /* part0: where the first NCCH starts in the image */
-+  uint8_t *dirs, *files;
-+  uint32_t dirsLen, filesLen;
-+};
-+
-+static uint32_t n3c_u32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-+static int64_t n3c_u64(const uint8_t *p) { return (int64_t)n3c_u32(p) | ((int64_t)n3c_u32(p + 4) << 32); }
-+
-+static int64_t n3c_size(FILE *f) {
-+#ifdef _WIN32
-+  if (_fseeki64(f, 0, SEEK_END) != 0)
-+    return -1;
-+  return (int64_t)_ftelli64(f); /* ftell() is 32 bit on Windows: a cart over 2 GB gave -1 */
-+#else
-+  if (fseeko(f, 0, SEEK_END) != 0)
-+    return -1;
-+  return (int64_t)ftello(f);
-+#endif
-+}
-+static bool n3c_read(FILE *f, int64_t off, void *buf, size_t len) {
-+#ifdef _WIN32
-+  if (_fseeki64(f, off, SEEK_SET) != 0)
-+#else
-+  if (fseeko(f, (off_t)off, SEEK_SET) != 0)
-+#endif
-+    return false;
-+  return fread(buf, 1, len, f) == len;
-+}
-+
-+static void n3ds_fs_close(struct n3ds_fs *fs) {
-+  if (fs->f)
-+    fclose(fs->f);
-+  free(fs->dirs);
-+  free(fs->files);
-+  memset(fs, 0, sizeof *fs);
-+}
-+
-+/* A decrypted cart image (NCSD, or a bare NCCH) -> its first partition's RomFS. False when it isn't one (an encrypted dump). */
-+static bool n3ds_fs_open(struct n3ds_fs *fs, const char *path) {
-+  memset(fs, 0, sizeof *fs);
-+  fs->f = fopen(path, "rb");
-+  if (!fs->f)
-+    return false;
-+  uint8_t h[0x200];
-+  if (!n3c_read(fs->f, 0, h, sizeof h))
-+    goto fail;
-+  const bool bare = !memcmp(h + 0x100, "NCCH", 4);
-+  if (!bare && memcmp(h + 0x100, "NCSD", 4))
-+    goto fail;
-+  const int64_t part0 = bare ? 0 : (int64_t)n3c_u32(h + 0x120) * 0x200;
-+  uint8_t n[0x200];
-+  if (!n3c_read(fs->f, part0, n, sizeof n) || memcmp(n + 0x100, "NCCH", 4))
-+    goto fail;
-+  fs->part0 = part0;
-+  const int64_t romfs = part0 + (int64_t)n3c_u32(n + 0x1B0) * 0x200;
-+  uint8_t iv[0x60];
-+  if (!n3c_read(fs->f, romfs, iv, sizeof iv) || memcmp(iv, "IVFC", 4))
-+    goto fail;
-+  const int64_t master = (int32_t)n3c_u32(iv + 8);
-+  const uint32_t lg = n3c_u32(iv + 0x4C);
-+  if (lg > 24)
-+    goto fail;
-+  const int64_t block = (int64_t)1 << lg;
-+  fs->level3 = romfs + (0x60 + master + block - 1) / block * block;
-+  uint8_t l3[0x28];
-+  if (!n3c_read(fs->f, fs->level3, l3, sizeof l3))
-+    goto fail;
-+  fs->dirsLen = n3c_u32(l3 + 0x10);
-+  fs->filesLen = n3c_u32(l3 + 0x20);
-+  if (fs->dirsLen == 0 || fs->dirsLen > (64u << 20) || fs->filesLen == 0 || fs->filesLen > (64u << 20))
-+    goto fail;
-+  fs->dirs = (uint8_t *)malloc(fs->dirsLen);
-+  fs->files = (uint8_t *)malloc(fs->filesLen);
-+  if (!fs->dirs || !fs->files || !n3c_read(fs->f, fs->level3 + n3c_u32(l3 + 0x0C), fs->dirs, fs->dirsLen) ||
-+      !n3c_read(fs->f, fs->level3 + n3c_u32(l3 + 0x1C), fs->files, fs->filesLen))
-+    goto fail;
-+  fs->data = fs->level3 + n3c_u32(l3 + 0x24);
-+  return true;
-+fail:
-+  n3ds_fs_close(fs);
-+  return false;
-+}
-+
-+/* A RomFS entry's name (UTF-16LE, the length in bytes at [lenAt]) as ASCII ('?' for the rest). */
-+static void n3c_name(const uint8_t *meta, uint32_t metaLen, uint32_t o, uint32_t lenAt, char *out, size_t n) {
-+  out[0] = 0;
-+  if ((uint64_t)o + lenAt + 4 > metaLen)
-+    return;
-+  uint32_t len = n3c_u32(meta + o + lenAt);
-+  if ((uint64_t)o + lenAt + 4 + len > metaLen)
-+    return;
-+  size_t k = 0;
-+  for (uint32_t i = 0; i + 1 < len && k + 1 < n; i += 2) {
-+    const uint16_t c = (uint16_t)(meta[o + lenAt + 4 + i] | (meta[o + lenAt + 5 + i] << 8));
-+    out[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
-+  }
-+  out[k] = 0;
-+}
-+
-+typedef void (*n3ds_fs_visit)(const char *path, int64_t at, int64_t size, void *user);
-+
-+static void n3c_walk_dir(struct n3ds_fs *fs, uint32_t dir, const char *prefix, n3ds_fs_visit cb, void *user, int depth) {
-+  if (depth > 16 || (uint64_t)dir + 0x18 > fs->dirsLen)
-+    return;
-+  uint32_t file = n3c_u32(fs->dirs + dir + 0x0C);
-+  int guard = 0;
-+  while (file != 0xFFFFFFFFu && (uint64_t)file + 0x20 <= fs->filesLen && guard++ < 200000) {
-+    char nm[96], path[512];
-+    n3c_name(fs->files, fs->filesLen, file, 0x1C, nm, sizeof nm);
-+    snprintf(path, sizeof path, "%s%s", prefix, nm);
-+    cb(path, fs->data + n3c_u64(fs->files + file + 0x08), n3c_u64(fs->files + file + 0x10), user);
-+    file = n3c_u32(fs->files + file + 0x04);
-+  }
-+  uint32_t child = n3c_u32(fs->dirs + dir + 0x08);
-+  guard = 0;
-+  while (child != 0xFFFFFFFFu && (uint64_t)child + 0x18 <= fs->dirsLen && guard++ < 100000) {
-+    char nm[96], path[512];
-+    n3c_name(fs->dirs, fs->dirsLen, child, 0x14, nm, sizeof nm);
-+    snprintf(path, sizeof path, "%s%s/", prefix, nm);
-+    n3c_walk_dir(fs, child, path, cb, user, depth + 1);
-+    child = n3c_u32(fs->dirs + child + 0x04);
-+  }
-+}
-+/* Every file of the RomFS, its path ("a/0/7/4"), its place in the cart image and its size. */
-+static void n3ds_fs_walk(struct n3ds_fs *fs, n3ds_fs_visit cb, void *user) { n3c_walk_dir(fs, 0, "", cb, user, 0); }
-+
-+/* The first [want] bytes of an LZ11 stream ([in] [n] bytes, as the game stores them: 0x11, 3-byte size, then flag bytes);
-+ * how many came out (fewer when the input ran short or ends first). */
-+static size_t n3ds_lz11_head(const uint8_t *in, size_t n, uint8_t *out, size_t want) {
-+  if (n < 4 || in[0] != 0x11)
-+    return 0;
-+  size_t total = (size_t)in[1] | ((size_t)in[2] << 8) | ((size_t)in[3] << 16);
-+  size_t ip = 4, op = 0;
-+  if (total == 0 && n >= 8) { // a size too big for 24 bits is in the next 4 bytes
-+    total = n3c_u32(in + 4);
-+    ip = 8;
-+  }
-+  if (want > total)
-+    want = total;
-+  while (op < want && ip < n) {
-+    const unsigned flags = in[ip++];
-+    for (int bit = 7; bit >= 0 && op < want; bit--) {
-+      if (!((flags >> bit) & 1)) {
-+        if (ip >= n)
-+          return op;
-+        out[op++] = in[ip++];
-+        continue;
-+      }
-+      if (ip >= n)
-+        return op;
-+      const unsigned b0 = in[ip++];
-+      size_t len, disp;
-+      if ((b0 >> 4) == 0) { // 0: 8 bit length
-+        if (ip + 1 >= n)
-+          return op;
-+        len = (((size_t)b0 & 0xF) << 4 | (in[ip] >> 4)) + 0x11;
-+        disp = (((size_t)in[ip] & 0xF) << 8 | in[ip + 1]) + 1;
-+        ip += 2;
-+      } else if ((b0 >> 4) == 1) { // 1: 16 bit length
-+        if (ip + 2 >= n)
-+          return op;
-+        len = (((size_t)b0 & 0xF) << 12 | (size_t)in[ip] << 4 | (in[ip + 1] >> 4)) + 0x111;
-+        disp = (((size_t)in[ip + 1] & 0xF) << 8 | in[ip + 2]) + 1;
-+        ip += 3;
-+      } else { // else: the nibble is the length - 1
-+        if (ip >= n)
-+          return op;
-+        len = (b0 >> 4) + 1;
-+        disp = (((size_t)b0 & 0xF) << 8 | in[ip]) + 1;
-+        ip += 1;
-+      }
-+      if (disp > op)
-+        return op; /* a reference before the start: only possible in a broken stream */
-+      for (size_t k = 0; k < len && op < want; k++, op++)
-+        out[op] = out[op - disp];
-+    }
-+  }
-+  return op;
-+}
-+
-+/* The first [want] bytes of an LZ10 stream (0x10, 3-byte size, then flag bytes: a clear bit is a literal, a set bit a 2-byte
-+ * reference: length (b0 >> 4) + 3, distance ((b0 & 15) << 8 | b1) + 1). How many came out. */
-+static size_t n3ds_lz10_head(const uint8_t *in, size_t n, uint8_t *out, size_t want) {
-+  if (n < 4 || in[0] != 0x10)
-+    return 0;
-+  const size_t total = (size_t)in[1] | ((size_t)in[2] << 8) | ((size_t)in[3] << 16);
-+  size_t ip = 4, op = 0;
-+  if (want > total)
-+    want = total;
-+  while (op < want && ip < n) {
-+    const unsigned flags = in[ip++];
-+    for (int bit = 7; bit >= 0 && op < want; bit--) {
-+      if (!((flags >> bit) & 1)) {
-+        if (ip >= n)
-+          return op;
-+        out[op++] = in[ip++];
-+        continue;
-+      }
-+      if (ip + 1 >= n)
-+        return op;
-+      const size_t len = (size_t)(in[ip] >> 4) + 3, disp = ((size_t)(in[ip] & 0xF) << 8 | in[ip + 1]) + 1;
-+      ip += 2;
-+      if (disp > op)
-+        return op;
-+      for (size_t k = 0; k < len && op < want; k++, op++)
-+        out[op] = out[op - disp];
-+    }
-+  }
-+  return op;
-+}
-+
-+/* ---- the scan report ---------------------------------------------------------------------------------------------- */
-+
-+struct n3c_scan {
-+  FILE *out;
-+  struct n3ds_fs *fs;
-+  int files, garcs, badGarcs, fonts, rawFiles;
-+  const char *dumpPrefix; /* where a font found is also saved ("<prefix>_<n>.bcfnt"), or NULL */
-+  int dumped;
-+  int64_t rawBytes;
-+};
-+
-+/* Saves a font found, unpacked when it is LZ11 / LZ10 (at most 8 MB, at most 40 of them). */
-+static void n3c_dump_font(struct n3c_scan *sc, int64_t at, int64_t len) {
-+  if (!sc->dumpPrefix || sc->dumped >= 40 || len < 16 || len > (9 << 20))
-+    return;
-+  uint8_t *raw = (uint8_t *)malloc((size_t)len);
-+  if (!raw)
-+    return;
-+  uint8_t *data = raw;
-+  size_t n = (size_t)len;
-+  uint8_t *un = NULL;
-+  if (n3c_read(sc->fs->f, at, raw, n)) {
-+    if (raw[0] == 0x11 || raw[0] == 0x10) {
-+      const size_t total = (size_t)raw[1] | ((size_t)raw[2] << 8) | ((size_t)raw[3] << 16);
-+      if (total > 0 && total <= (8u << 20) && (un = (uint8_t *)malloc(total)) != NULL) {
-+        n = raw[0] == 0x11 ? n3ds_lz11_head(raw, n, un, total) : n3ds_lz10_head(raw, n, un, total);
-+        data = un;
-+      } else
-+        n = 0;
-+    }
-+    if (n >= 16) {
-+      char name[1200];
-+      snprintf(name, sizeof name, "%s_%d.bcfnt", sc->dumpPrefix, sc->dumped + 1);
-+      FILE *o = fopen(name, "wb");
-+      if (o) {
-+        fwrite(data, 1, n, o);
-+        fclose(o);
-+        sc->dumped++;
-+        fprintf(sc->out, "  saved %s (%zu bytes)\n", name, n);
-+      }
-+    }
-+  }
-+  free(un);
-+  free(raw);
-+}
-+
-+static void n3c_head_text(const uint8_t *h, size_t n, char *out) { /* the first 4 bytes: letters as they are, else hex */
-+  bool text = n >= 2;
-+  for (size_t i = 0; i < n && i < 4; i++)
-+    if (!((h[i] >= 'A' && h[i] <= 'Z') || (h[i] >= 'a' && h[i] <= 'z') || (h[i] >= '0' && h[i] <= '9')))
-+      text = false;
-+  if (text) {
-+    snprintf(out, 16, "%.4s", (const char *)h);
-+    return;
-+  }
-+  snprintf(out, 16, "%02X%02X%02X%02X", n > 0 ? h[0] : 0, n > 1 ? h[1] : 0, n > 2 ? h[2] : 0, n > 3 ? h[3] : 0);
-+}
-+
-+static bool n3c_is_font_magic(const uint8_t *h, size_t n) {
-+  return n >= 4 && (!memcmp(h, "CFNT", 4) || !memcmp(h, "FFNT", 4) || !memcmp(h, "CFNU", 4) || !memcmp(h, "FFNU", 4));
-+}
-+
-+/* A plausible font header (magic, byte order mark, file size 64 bytes .. 8 MB): the file size, or 0 when it is not one.
-+ * Used where a magic was found in the middle of other data, so a chance match is not counted as a font. */
-+static size_t n3c_font_len(const uint8_t *h, size_t n) {
-+  if (n < 0x14 || !n3c_is_font_magic(h, n))
-+    return 0;
-+  const bool le = h[4] == 0xFF && h[5] == 0xFE, be = h[4] == 0xFE && h[5] == 0xFF;
-+  if (!le && !be)
-+    return 0;
-+  const uint32_t size = le ? n3c_u32(h + 0x0C) : ((uint32_t)h[0x0C] << 24 | (uint32_t)h[0x0D] << 16 | (uint32_t)h[0x0E] << 8 | h[0x0F]);
-+  const unsigned hdr = le ? (unsigned)(h[6] | (h[7] << 8)) : (unsigned)(h[7] | (h[6] << 8));
-+  const unsigned blocks = le ? (unsigned)(h[0x10] | (h[0x11] << 8)) : (unsigned)(h[0x11] | (h[0x10] << 8));
-+  /* header size 0x10 .. 0x40 and 1 .. 16 blocks: the bytes of an LZ stream that spell the tag don't line up like that */
-+  if (hdr < 0x10 || hdr > 0x40 || blocks < 1 || blocks > 16)
-+    return 0;
-+  return size >= 0x40 && size <= (8u << 20) ? size : 0;
-+}
-+
-+/* ---- a GARC read tolerantly: every sub-file of every entry, and a reason when it fails ------------------------------- */
-+
-+struct n3c_sub {
-+  uint32_t entry, bit, start, end; /* [bit]: which of the entry's 32 possible sub-files */
-+};
-+struct n3c_garc {
-+  uint32_t count, dataOff, nsub, hs, ver;
-+  struct n3c_sub *sub;
-+};
-+
-+static void n3c_garc_free(struct n3c_garc *g) {
-+  free(g->sub);
-+  memset(g, 0, sizeof *g);
-+}
-+
-+static bool n3c_find_tag(const uint8_t *t, size_t len, size_t from, const char *tag, size_t *at) {
-+  for (size_t p = (from + 3) & ~(size_t)3; p + 8 <= len; p += 4)
-+    if (!memcmp(t + p, tag, 4)) {
-+      *at = p;
-+      return true;
-+    }
-+  return false;
-+}
-+
-+/* The entries of the BTAF chunk at [b] in the tables [t]: for each of [n] entries a bit vector, then start / end / length for
-+ * every set bit. [*endP]: where the last entry ends. */
-+static bool n3c_btaf_read(const uint8_t *t, size_t tabLen, size_t b, uint32_t n, struct n3c_garc *g, size_t *endP, char *why, size_t whyN) {
-+  memset(g, 0, sizeof *g);
-+  if (n == 0 || n > 2000000u || (uint64_t)b + 12 + 4ull * n > tabLen) {
-+    snprintf(why, whyN, "%u entries do not fit in the %zu bytes read", n, tabLen);
-+    return false;
-+  }
-+  size_t cap = (size_t)n + 16, p = b + 12;
-+  g->sub = (struct n3c_sub *)malloc(cap * sizeof *g->sub);
-+  if (!g->sub) {
-+    snprintf(why, whyN, "out of memory");
-+    return false;
-+  }
-+  for (uint32_t i = 0; i < n; i++) {
-+    if (p + 4 > tabLen) {
-+      snprintf(why, whyN, "entry %u starts past the tables (offset 0x%zX of %zu)", i, p, tabLen);
-+      return false;
-+    }
-+    const uint32_t bits = n3c_u32(t + p);
-+    p += 4;
-+    for (uint32_t bit = 0; bit < 32; bit++) {
-+      if (!((bits >> bit) & 1))
-+        continue;
-+      if (p + 12 > tabLen) {
-+        snprintf(why, whyN, "entry %u runs past the tables (offset 0x%zX of %zu)", i, p, tabLen);
-+        return false;
-+      }
-+      if (g->nsub == cap) {
-+        cap *= 2;
-+        struct n3c_sub *ns = (struct n3c_sub *)realloc(g->sub, cap * sizeof *ns);
-+        if (!ns) {
-+          snprintf(why, whyN, "out of memory");
-+          return false;
-+        }
-+        g->sub = ns;
-+      }
-+      g->sub[g->nsub].entry = i;
-+      g->sub[g->nsub].bit = bit;
-+      g->sub[g->nsub].start = n3c_u32(t + p);
-+      g->sub[g->nsub].end = n3c_u32(t + p + 4);
-+      g->nsub++;
-+      p += 12;
-+    }
-+  }
-+  *endP = p;
-+  return true;
-+}
-+
-+#define N3C_TABLE_MAX (16 << 20)
-+
-+/* Reads the entry tables of the GARC at [at] ([size] bytes) in the cart. Unlike n3ds_garc_entries it keeps every sub-file
-+ * of an entry (an entry's bit vector can have several bits), accepts header sizes 0x1C (version 4) and 0x24 (version 6),
-+ * finds the OTAF / BTAF chunks by their tag when the sizes in the header don't lead to them, reads up to 16 MB of tables and
-+ * says why when it gives up. */
-+static bool n3c_garc_all(FILE *f, int64_t at, int64_t size, struct n3c_garc *g, char *why, size_t whyN) {
-+  memset(g, 0, sizeof *g);
-+  why[0] = 0;
-+  uint8_t head[0x40] = {0};
-+  if (size < 0x1C || !n3c_read(f, at, head, size < 0x40 ? (size_t)size : 0x40)) {
-+    snprintf(why, whyN, "file too short or not readable");
-+    return false;
-+  }
-+  if (memcmp(head, "CRAG", 4)) {
-+    snprintf(why, whyN, "no CRAG magic");
-+    return false;
-+  }
-+  g->hs = n3c_u32(head + 4);
-+  g->ver = (uint32_t)head[0x0A] | ((uint32_t)head[0x0B] << 8);
-+  const uint32_t d = n3c_u32(head + 0x10);
-+  const size_t tabLen = (size_t)(size < N3C_TABLE_MAX ? size : N3C_TABLE_MAX);
-+  uint8_t *t = (uint8_t *)malloc(tabLen);
-+  if (!t) {
-+    snprintf(why, whyN, "out of memory");
-+    return false;
-+  }
-+  bool ok = false;
-+  do {
-+    if (!n3c_read(f, at, t, tabLen)) {
-+      snprintf(why, whyN, "can't read the first %zu bytes", tabLen);
-+      break;
-+    }
-+    size_t o = 0, b = 0;
-+    if (g->hs >= 0x1C && g->hs <= 0x100 && (size_t)g->hs + 8 <= tabLen && !memcmp(t + g->hs, "OTAF", 4))
-+      o = g->hs;
-+    else if (!n3c_find_tag(t, tabLen, 0x1C, "OTAF", &o)) {
-+      snprintf(why, whyN, "no OTAF chunk in the first %zu bytes", tabLen);
-+      break;
-+    }
-+    const uint32_t osz = n3c_u32(t + o + 4);
-+    if ((uint64_t)o + osz + 12 <= tabLen && !memcmp(t + o + osz, "BTAF", 4))
-+      b = o + osz;
-+    else if (!n3c_find_tag(t, tabLen, o + 8, "BTAF", &b)) {
-+      snprintf(why, whyN, "no BTAF chunk after the OTAF at 0x%zX (OTAF size 0x%X)", o, osz);
-+      break;
-+    }
-+    /* How many entries? The OTAF chunk says (a u16 after its size). The number in the BTAF chunk is the number of SUB-FILES
-+     * in all, which is the same only when every entry has exactly one: archives with a few multi-part entries (the fonts,
-+     * models) were "unreadable" when it was used as the entry count. Try the OTAF count first and take the reading that ends
-+     * exactly where the BTAF chunk ends; the BTAF number is the second try. */
-+    const uint32_t nCand[2] = {(uint32_t)(t[o + 8] | (t[o + 9] << 8)), n3c_u32(t + b + 8)};
-+    const uint32_t bsz = n3c_u32(t + b + 4);
-+    const size_t bEnd = (uint64_t)b + bsz <= tabLen ? (size_t)b + bsz : 0;
-+    uint32_t n = 0;
-+    size_t p = 0;
-+    bool have = false;
-+    char first[200] = "";
-+    for (int c = 0; c < 2 && !(have && p == bEnd); c++) {
-+      if (c == 1 && nCand[1] == nCand[0])
-+        break;
-+      struct n3c_garc tryG;
-+      size_t endP = 0;
-+      char w[200] = "";
-+      if (n3c_btaf_read(t, tabLen, b, nCand[c], &tryG, &endP, w, sizeof w) && (!have || endP == bEnd)) {
-+        n3c_garc_free(g);
-+        *g = tryG;
-+        n = nCand[c];
-+        p = endP;
-+        have = true;
-+      } else {
-+        n3c_garc_free(&tryG);
-+        if (!first[0])
-+          snprintf(first, sizeof first, "%s", w);
-+      }
-+    }
-+    if (!have) {
-+      snprintf(why, whyN, "BTAF at 0x%zX: %s (OTAF says %u entries, BTAF says %u)", b, first[0] ? first : "unreadable", nCand[0], nCand[1]);
-+      break;
-+    }
-+    g->hs = n3c_u32(head + 4);
-+    g->ver = (uint32_t)head[0x0A] | ((uint32_t)head[0x0B] << 8);
-+    uint32_t dataOff = 0;
-+    if (d >= p && (int64_t)d <= size && d <= (64u << 20))
-+      dataOff = d;
-+    else {
-+      size_t m = 0;
-+      if (n3c_find_tag(t, tabLen, p, "BMIF", &m))
-+        dataOff = (uint32_t)m + 12; /* the data comes right after the BMIF chunk's 12 byte header */
-+      else {
-+        snprintf(why, whyN, "no usable data offset (header says 0x%X, tables end at 0x%zX, no BMIF chunk)", d, p);
-+        break;
-+      }
-+    }
-+    g->count = n;
-+    g->dataOff = dataOff;
-+    ok = true;
-+  } while (0);
-+  free(t);
-+  if (!ok)
-+    n3c_garc_free(g);
-+  return ok;
-+}
-+
-+/* What a GARC that can't be read looks like, so the next report says why: its first 48 bytes and where the chunk tags are. */
-+static void n3c_garc_diag(struct n3c_scan *sc, FILE *f, int64_t at, int64_t size) {
-+  uint8_t h[0x30] = {0};
-+  const size_t n = size < (int64_t)sizeof h ? (size_t)size : sizeof h;
-+  if (!n3c_read(f, at, h, n))
-+    return;
-+  fprintf(sc->out, "    first bytes:");
-+  for (size_t i = 0; i < n; i++)
-+    fprintf(sc->out, "%s%02X", i % 16 ? " " : "\n      ", h[i]);
-+  fprintf(sc->out, "\n");
-+  if (n >= 0x18)
-+    fprintf(sc->out, "    header size 0x%X, version 0x%X, chunks %u, data offset 0x%X, length 0x%X (file is 0x%llX)\n", n3c_u32(h + 4),
-+            (unsigned)(h[0x0A] | (h[0x0B] << 8)), n3c_u32(h + 0x0C), n3c_u32(h + 0x10), n3c_u32(h + 0x14), (unsigned long long)size);
-+  const size_t lim = (size_t)(size < (1 << 20) ? size : (1 << 20));
-+  uint8_t *t = (uint8_t *)malloc(lim ? lim : 1);
-+  if (!t || !n3c_read(f, at, t, lim)) {
-+    free(t);
-+    return;
-+  }
-+  static const char *const tags[] = {"OTAF", "BTAF", "BMIF", "GRAC"};
-+  fprintf(sc->out, "    tags in the first %zu bytes:", lim);
-+  int shown = 0;
-+  for (size_t p = 0; p + 8 <= lim && shown < 12; p += 4)
-+    for (int k = 0; k < 4; k++)
-+      if (!memcmp(t + p, tags[k], 4)) {
-+        fprintf(sc->out, " %s@0x%zX(size 0x%X)", tags[k], p, n3c_u32(t + p + 4));
-+        shown++;
-+      }
-+  if (!shown)
-+    fprintf(sc->out, " none");
-+  fprintf(sc->out, "\n");
-+  free(t);
-+}
-+
-+/* ---- a plain search through a file's bytes, for when the structure can't be followed --------------------------------- */
-+
-+#define N3C_BLK (1 << 20)
-+#define N3C_RAW_MAX (64 << 20)
-+
-+/* Looks through [size] bytes at [at] in the cart for a font header at any offset (a plain CFNT / FFNT / CFNU / FFNU with a
-+ * believable header), and, when [probeLz], for an LZ11 / LZ10 stream at a 4-aligned offset that unpacks to one. [skip0]: a
-+ * hit at offset 0 is not reported (the caller has seen it). */
-+static void n3c_raw_search(struct n3c_scan *sc, const char *label, int64_t at, int64_t size, bool probeLz, bool skip0) {
-+  if (size < 0x14)
-+    return;
-+  if (size > N3C_RAW_MAX) {
-+    fprintf(sc->out, "  %s: byte search skipped (%lld bytes, over 64 MB)\n", label, (long long)size);
-+    return;
-+  }
-+  uint8_t *buf = (uint8_t *)malloc((size_t)N3C_BLK + 64);
-+  if (!buf)
-+    return;
-+  sc->rawFiles++;
-+  sc->rawBytes += size;
-+  int rejected = 0;
-+  for (int64_t pos = 0; pos < size; pos += N3C_BLK) {
-+    const int64_t left = size - pos;
-+    const int64_t want = left < N3C_BLK + 64 ? left : N3C_BLK + 64; /* this block and a little of the next */
-+    const int64_t own = left < N3C_BLK ? left : N3C_BLK;            /* the offsets this block is responsible for */
-+    if (!n3c_read(sc->fs->f, at + pos, buf, (size_t)want))
-+      break;
-+    for (int64_t i = 0; i < own; i++) {
-+      const uint8_t c = buf[i];
-+      if ((c == 'C' || c == 'F') && want - i >= 4 && n3c_is_font_magic(buf + i, (size_t)(want - i))) {
-+        if (pos + i == 0 && skip0)
-+          continue;
-+        const size_t len = n3c_font_len(buf + i, (size_t)(want - i));
-+        if (len && pos + i + (int64_t)len <= size) {
-+          sc->fonts++;
-+          fprintf(sc->out, "  FONT %s at offset 0x%llX (found in the bytes, %zu bytes long) <== FONT\n", label, (unsigned long long)(pos + i), len);
-+          n3c_dump_font(sc, at + pos + i, (int64_t)len);
-+        } else if (rejected++ < 20)
-+          fprintf(sc->out, "  %s: a font tag at offset 0x%llX but no believable header (ignored)\n", label, (unsigned long long)(pos + i));
-+        continue;
-+      }
-+      if (probeLz && (i & 3) == 0 && (c == 0x11 || c == 0x10) && want - i >= 16) {
-+        const size_t total = (size_t)buf[i + 1] | ((size_t)buf[i + 2] << 8) | ((size_t)buf[i + 3] << 16);
-+        if (total < 0x40 || total > (4u << 20))
-+          continue;
-+        uint8_t un[0x14];
-+        const size_t win = (size_t)(want - i < 64 ? want - i : 64);
-+        const size_t k = c == 0x11 ? n3ds_lz11_head(buf + i, win, un, sizeof un) : n3ds_lz10_head(buf + i, win, un, sizeof un);
-+        const size_t len = k >= sizeof un ? n3c_font_len(un, k) : 0;
-+        if (len && len <= total) {
-+          const int64_t room = size - (pos + i);
-+          const int64_t take = (int64_t)(total + total / 8 + 64) < room ? (int64_t)(total + total / 8 + 64) : room;
-+          sc->fonts++;
-+          fprintf(sc->out, "  FONT %s at offset 0x%llX (%s stream, unpacks to %zu bytes) <== FONT\n", label, (unsigned long long)(pos + i),
-+                  c == 0x11 ? "LZ11" : "LZ10", total);
-+          n3c_dump_font(sc, at + pos + i, take);
-+        }
-+      }
-+    }
-+  }
-+  free(buf);
-+}
-+
-+/* ---- GARC archives ------------------------------------------------------------------------------------------------ */
-+
-+static void n3c_scan_garc(struct n3c_scan *sc, const char *path, int64_t at, int64_t size) {
-+  struct n3c_garc g;
-+  char why[200];
-+  if (!n3c_garc_all(sc->fs->f, at, size, &g, why, sizeof why)) {
-+    sc->badGarcs++;
-+    fprintf(sc->out, "  GARC %s: tables not readable: %s\n", path, why);
-+    n3c_garc_diag(sc, sc->fs->f, at, size);
-+    n3c_raw_search(sc, path, at, size, true, false); /* look through the bytes instead */
-+    return;
-+  }
-+  sc->garcs++;
-+  /* which things the sub-files start with: up to 12 different 4-byte heads with their counts, and every font */
-+  char kinds[12][16];
-+  int kindN[12] = {0}, kinds_used = 0, others = 0, compressed = 0;
-+  uint32_t validSubs = 0, validEntries = 0, lastValid = 0xFFFFFFFFu;
-+  for (uint32_t s = 0; s < g.nsub; s++) {
-+    const struct n3c_sub *sb = &g.sub[s];
-+    const int64_t len = (int64_t)sb->end - (int64_t)sb->start;
-+    if (len <= 0 || (int64_t)g.dataOff + sb->end > size)
-+      continue;
-+    validSubs++;
-+    if (sb->entry != lastValid) { /* the sub-files of an entry follow each other */
-+      validEntries++;
-+      lastValid = sb->entry;
-+    }
-+    uint8_t raw[64], head[16];
-+    const size_t take = len < (int64_t)sizeof raw ? (size_t)len : sizeof raw;
-+    if (!n3c_read(sc->fs->f, at + g.dataOff + sb->start, raw, take))
-+      continue;
-+    size_t got = take < 16 ? take : 16;
-+    memcpy(head, raw, got);
-+    const char *packed = "";
-+    if (raw[0] == 0x11) { /* LZ11: look at what it unpacks to */
-+      uint8_t un[16] = {0};
-+      const size_t k = n3ds_lz11_head(raw, take, un, 16);
-+      if (k >= 4) {
-+        memcpy(head, un, 16);
-+        got = k;
-+        compressed++;
-+        packed = " (LZ11)";
-+      }
-+    } else if (raw[0] == 0x10) { /* LZ10: only to see whether it is a font */
-+      uint8_t un[16] = {0};
-+      const size_t k = n3ds_lz10_head(raw, take, un, 16);
-+      if (k >= 4 && n3c_is_font_magic(un, k)) {
-+        memcpy(head, un, 16);
-+        got = k;
-+        packed = " (LZ10)";
-+      }
-+    }
-+    char tag[16];
-+    n3c_head_text(head, got, tag);
-+    if (n3c_is_font_magic(head, got)) {
-+      sc->fonts++;
-+      char subName[24] = "";
-+      if (sb->bit)
-+        snprintf(subName, sizeof subName, " sub-file %u", sb->bit);
-+      fprintf(sc->out, "  FONT %s entry %u%s size %lld%s <== FONT\n", path, sb->entry, subName, (long long)len, packed);
-+      n3c_dump_font(sc, at + g.dataOff + sb->start, len);
-+    }
-+    int k = 0;
-+    while (k < kinds_used && strcmp(kinds[k], tag))
-+      k++;
-+    if (k < kinds_used)
-+      kindN[k]++;
-+    else if (kinds_used < 12) {
-+      snprintf(kinds[kinds_used], sizeof kinds[0], "%s", tag);
-+      kindN[kinds_used++] = 1;
-+    } else
-+      others++;
-+  }
-+  fprintf(sc->out, "  GARC %s: %u entries (%u empty, %d LZ11); starts with:", path, g.count, g.count - validEntries, compressed);
-+  for (int k = 0; k < kinds_used; k++)
-+    fprintf(sc->out, " %s x%d", kinds[k], kindN[k]);
-+  if (others)
-+    fprintf(sc->out, " (+%d other)", others);
-+  if (validSubs != validEntries)
-+    fprintf(sc->out, " [%u sub-files in %u entries]", validSubs, validEntries);
-+  fprintf(sc->out, "\n");
-+  n3c_garc_free(&g);
-+}
-+
-+static void n3c_scan_file(const char *path, int64_t at, int64_t size, void *user) {
-+  struct n3c_scan *sc = (struct n3c_scan *)user;
-+  uint8_t h[16] = {0};
-+  const size_t want = size < 16 ? (size_t)size : 16;
-+  if (!n3c_read(sc->fs->f, at, h, want))
-+    return;
-+  char tag[16];
-+  n3c_head_text(h, want, tag);
-+  sc->files++;
-+  fprintf(sc->out, "FILE %s size %lld head %s%s\n", path, (long long)size, tag, n3c_is_font_magic(h, want) ? "  <== FONT" : "");
-+  if (n3c_is_font_magic(h, want)) {
-+    sc->fonts++;
-+    n3c_dump_font(sc, at, size);
-+  }
-+  if (want >= 4 && !memcmp(h, "CRAG", 4)) {
-+    n3c_scan_garc(sc, path, at, size);
-+    return;
-+  }
-+  if (!strncmp(path, "sound", 5) || !strncmp(path, "m/", 2)) /* music and video: no fonts there */
-+    return;
-+  n3c_raw_search(sc, path, at, size, true, true);
-+}
-+
-+/* The ExeFS (the game's code): its file list, and a byte search through each file. A compressed .code is searched as it is. */
-+static void n3c_scan_exefs(struct n3c_scan *sc) {
-+  uint8_t n[0x200];
-+  if (!n3c_read(sc->fs->f, sc->fs->part0, n, sizeof n) || memcmp(n + 0x100, "NCCH", 4))
-+    return;
-+  const int64_t exOff = sc->fs->part0 + (int64_t)n3c_u32(n + 0x1A0) * 0x200;
-+  const int64_t exLen = (int64_t)n3c_u32(n + 0x1A4) * 0x200;
-+  if (exLen < 0x200) {
-+    fprintf(sc->out, "\nEXEFS: none\n");
-+    return;
-+  }
-+  uint8_t hdr[0x200];
-+  if (!n3c_read(sc->fs->f, exOff, hdr, sizeof hdr)) {
-+    fprintf(sc->out, "\nEXEFS: can't read its header\n");
-+    return;
-+  }
-+  bool codePacked = false;
-+  uint8_t ex[0x10];
-+  if (n3c_u32(n + 0x180) >= 0x400 && n3c_read(sc->fs->f, sc->fs->part0 + 0x200, ex, sizeof ex))
-+    codePacked = (ex[0x0D] & 1) != 0;
-+  fprintf(sc->out, "\nEXEFS at %lld, %lld bytes%s\n", (long long)exOff, (long long)exLen, codePacked ? " (the .code is compressed: only its plain bytes are searched)" : "");
-+  for (int i = 0; i < 10; i++) {
-+    const uint8_t *e = hdr + i * 16;
-+    if (!e[0])
-+      continue;
-+    char nm[9];
-+    memcpy(nm, e, 8);
-+    nm[8] = 0;
-+    const int64_t off = (int64_t)n3c_u32(e + 8), len = (int64_t)n3c_u32(e + 12);
-+    fprintf(sc->out, "EXEFS %s size %lld\n", nm, (long long)len);
-+    if (off + len + 0x200 > exLen)
-+      continue;
-+    char label[40];
-+    snprintf(label, sizeof label, "exefs/%s", nm);
-+    n3c_raw_search(sc, label, exOff + 0x200 + off, len, true, false);
-+  }
-+}
-+
-+/* Writes the report of the cart at [cartPath] to [outPath], and saves every font found as "<dumpPrefix>_<n>.bcfnt" (NULL: no
-+ * files). Returns the number of font-looking things found, or -1 when the cart can't be read (an encrypted dump, or not a 3DS
-+ * image).
-+ * v27: GARC tables are read tolerantly (every sub-file; why it failed when it does; first bytes and chunk tags of the ones that
-+ * can't be read), those and every other RomFS file are also searched byte by byte for a font header (also LZ11 / LZ10 streams
-+ * at 4-aligned offsets), and so are the ExeFS files. */
-+static int n3ds_cart_scan(const char *cartPath, const char *outPath, const char *dumpPrefix) {
-+  struct n3ds_fs fs;
-+  if (!n3ds_fs_open(&fs, cartPath))
-+    return -1;
-+  FILE *out = fopen(outPath, "w");
-+  if (!out) {
-+    n3ds_fs_close(&fs);
-+    return -1;
-+  }
-+  fprintf(out, "PokeJohn cart scan v27\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
-+  struct n3c_scan sc = {out, &fs, 0, 0, 0, 0, 0, dumpPrefix, 0, 0};
-+  n3ds_fs_walk(&fs, n3c_scan_file, &sc);
-+  n3c_scan_exefs(&sc);
-+  fprintf(out, "\nsummary: %d files, %d archives read, %d archives not readable, %d font-looking; searched %d files (%lld MB) byte by byte\n", sc.files,
-+          sc.garcs, sc.badGarcs, sc.fonts, sc.rawFiles, (long long)(sc.rawBytes >> 20));
-+  fclose(out);
-+  n3ds_fs_close(&fs);
-+  return sc.fonts;
-+}
-+
-+#include "n3ds_font.h" /* the games' own font for the companion screen (reads through the functions above) */
-+
-+#endif
-diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
-new file mode 100644
-index 0000000..bddd908
---- /dev/null
-+++ b/linux/n3ds_comp.h
-@@ -0,0 +1,245 @@
-+/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
-+ * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
-+ * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
-+ *
-+ * Include after n3ds_mem.h and n3ds_names.h, with pd_canvas.h. Everything is static.
-+ */
-+#ifndef PD_N3DS_COMP_H
-+#define PD_N3DS_COMP_H
-+
-+#include "n3ds_names.h"
-+
-+#include "n3ds_names2.h"
-+#define N3DS_COMP_W 320
-+#define N3DS_COMP_H 240
-+
-+static bool n3dsCompOn = true; /* THE master switch (F9, 3ds_layout.ini "companion="): off = nothing of the companion runs */
-+static int n3dsCompPage;       /* 0 = IVs / EVs / moves, 1 = the info page (item, stats, friendship, ball, where it was met) */
-+static int n3dsCompSel;        /* the party slot shown on the right */
-+
-+#define NC_BG 0x262626u
-+#define NC_PANEL 0x383838u
-+#define NC_PANEL_SEL 0x4A4A4Au
-+#define NC_ORANGE 0xFF9D00u
-+#define NC_TEXT 0xF2F2F2u
-+#define NC_DIM 0xA0A0A0u
-+#define NC_BAR_BG 0x161616u
-+#define NC_GREEN 0x4CC764u
-+#define NC_YELLOW 0xE8C13Cu
-+#define NC_RED 0xE0483Cu
-+
-+/* Layout of the screen, in canvas pixels (also used to find what a click hit). */
-+#define NC_LIST_X 6
-+#define NC_LIST_Y 24
-+#define NC_LIST_W 138
-+#define NC_ROW_H 35
-+
-+static const char *n3ds_species_name(int id, char *buf, size_t n) {
-+  if (id >= 1 && id <= N3DS_SPECIES_MAX && n3dsSpeciesNames[id][0])
-+    return n3dsSpeciesNames[id];
-+  snprintf(buf, n, "#%d", id);
-+  return buf;
-+}
-+static const char *n3ds_move_name(int id, char *buf, size_t n) {
-+  if (id >= 1 && id <= N3DS_MOVES_MAX && n3dsMoveNames[id][0])
-+    return n3dsMoveNames[id];
-+  if (id >= N3DS_MOVE7_FIRST && id <= N3DS_MOVE7_LAST && n3dsMove7Names[id - N3DS_MOVE7_FIRST][0])
-+    return n3dsMove7Names[id - N3DS_MOVE7_FIRST];
-+  snprintf(buf, n, "MOVE %d", id);
-+  return buf;
-+}
-+static const char *n3ds_ability_name(int id, char *buf, size_t n) {
-+  if (id >= 1 && id <= N3DS_ABILITIES_MAX && n3dsAbilityNames[id][0])
-+    return n3dsAbilityNames[id];
-+  snprintf(buf, n, "ABILITY %d", id);
-+  return buf;
-+}
-+static bool n3ds_str_ieq(const char *a, const char *b) {
-+  for (; *a && *b; a++, b++)
-+    if ((*a | 32) != (*b | 32))
-+      return false;
-+  return !*a && !*b;
-+}
-+
-+static void nc_bar(struct pd_canvas *c, int x, int y, int w, int h, int hp, int max) {
-+  pd_fill(c, x, y, w, h, NC_BAR_BG);
-+  if (max <= 0)
-+    return;
-+  int fill = (int)((long long)(w - 2) * (hp < 0 ? 0 : hp > max ? max : hp) / max);
-+  if (hp > 0 && fill < 1)
-+    fill = 1;
-+  const uint32_t col = hp * 5 <= max ? NC_RED : hp * 2 <= max ? NC_YELLOW : NC_GREEN;
-+  pd_fill(c, x + 1, y + 1, fill, h - 2, col);
-+}
-+
-+/* The party slot a canvas pixel is over (the list on the left), or -1. */
-+static int n3ds_comp_row_at(int cx, int cy) {
-+  if (cx < NC_LIST_X || cx >= NC_LIST_X + NC_LIST_W || cy < NC_LIST_Y)
-+    return -1;
-+  const int row = (cy - NC_LIST_Y) / NC_ROW_H;
-+  return row >= 0 && row < n3dsPartyCount ? row : -1;
-+}
-+/* Mouse click / wheel on the screen: pick a slot. */
-+static void n3ds_comp_click(int cx, int cy) {
-+  const int row = n3ds_comp_row_at(cx, cy);
-+  if (row >= 0)
-+    n3dsCompSel = row;
-+  else if (cx >= NC_LIST_X + NC_LIST_W + 4 && n3dsPartyCount > 0)
-+    n3dsCompPage ^= 1; /* a click on the right-hand panel flips its page */
-+}
-+static void n3ds_comp_step(int dir) {
-+  if (n3dsPartyCount > 0)
-+    n3dsCompSel = (n3dsCompSel + dir % n3dsPartyCount + n3dsPartyCount) % n3dsPartyCount;
-+}
-+
-+static void nc_message(struct pd_canvas *c, const char *l1, const char *l2) {
-+  const int y = N3DS_COMP_H / 2 - 18;
-+  pd_text(c, (N3DS_COMP_W - pd_text_width(l1)) / 2, y, l1, NC_TEXT, PD_NO_SHADOW);
-+  if (l2)
-+    pd_text(c, (N3DS_COMP_W - pd_text_width(l2)) / 2, y + 20, l2, NC_DIM, PD_NO_SHADOW);
-+}
-+
-+/* The info page: what the party block holds besides the IVs / EVs and moves. Stats use the real values, the nature's raised stat
-+ * green with a + and its lowered one red with a -. */
-+static void n3ds_comp_info(struct pd_canvas *c, const struct n3ds_mon *m, int rx, int rw, int y) {
-+  static const char *const lab[6] = {"HP", "ATK", "DEF", "SPE", "SPA", "SPD"}; /* the game's order */
-+  const int up = m->nature >= 0 && m->nature < 25 ? 1 + m->nature / 5 : -1, dn = up > 0 ? 1 + m->nature % 5 : -1;
-+  const bool plain = up == dn;
-+  char t[80], nb[48];
-+  snprintf(t, sizeof t, "Lv%d  %s", m->level, m->nature >= 0 && m->nature < 25 ? n3dsNatureNames[m->nature] : "?");
-+  pd_text(c, rx + 2, y, t, NC_TEXT, PD_NO_SHADOW);
-+  int x = rx + 2 + pd_text_width(t) + 8;
-+  if (!plain && up > 0) {
-+    snprintf(t, sizeof t, "+%s", lab[up]);
-+    x += pd_text(c, x, y, t, NC_GREEN, PD_NO_SHADOW) + 6;
-+    snprintf(t, sizeof t, "-%s", lab[dn]);
-+    pd_text(c, x, y, t, NC_RED, PD_NO_SHADOW);
-+  }
-+  y += 17;
-+  const char *item = m->heldItem > 0 && m->heldItem < N3DS_ITEMS_MAX && n3dsItemNames[m->heldItem][0] ? n3dsItemNames[m->heldItem] : "none";
-+  snprintf(t, sizeof t, "Item  %s", item);
-+  pd_text_fit(c, rx + 2, y, rw - 4, t, m->heldItem > 0 ? NC_TEXT : NC_DIM, PD_NO_SHADOW);
-+  y += 14;
-+  snprintf(t, sizeof t, "Ball  %s", m->ball >= 1 && m->ball <= 26 ? n3dsBallNames[m->ball] : "?");
-+  pd_text_fit(c, rx + 2, y, rw - 4, t, NC_TEXT, PD_NO_SHADOW);
-+  y += 14;
-+  snprintf(t, sizeof t, "Friendship  %d", m->friendship);
-+  pd_text(c, rx + 2, y, t, m->friendship >= 255 ? NC_GREEN : NC_TEXT, PD_NO_SHADOW);
-+  y += 14;
-+  const bool sm = n3dsGame && n3ds_str_ieq(n3dsGame, "Sun / Moon");
-+  const char *loc = m->metLoc >= 0 && m->metLoc < (sm ? N3DS_LOC_SM_MAX : N3DS_LOC_XY_MAX) ? (sm ? n3dsLocSM : n3dsLocXY)[m->metLoc] : "";
-+  if (!*loc)
-+    snprintf(nb, sizeof nb, m->metLoc ? "place %d" : "traded / event", m->metLoc);
-+  else
-+    snprintf(nb, sizeof nb, "%s", loc);
-+  snprintf(t, sizeof t, "Met  %s%s", nb, m->metLevel ? "" : "");
-+  pd_text_fit(c, rx + 2, y, rw - 4, t, NC_TEXT, PD_NO_SHADOW);
-+  y += 14;
-+  if (m->metLevel) {
-+    snprintf(t, sizeof t, "at Lv%d", m->metLevel);
-+    pd_text(c, rx + 2, y, t, NC_DIM, PD_NO_SHADOW);
-+  }
-+  y += 18;
-+  pd_fill(c, rx + 2, y - 4, rw - 4, 1, NC_ORANGE);
-+  static const int src[6] = {0, 1, 2, 4, 5, 3}; /* shown as HP ATK DEF | SPA SPD SPE */
-+  for (int i = 0; i < 6; i++) {
-+    const int s = src[i], xx = rx + 2 + (i / 3) * 80, yy = y + (i % 3) * 16;
-+    pd_text(c, xx, yy, lab[s], NC_TEXT, PD_NO_SHADOW);
-+    const bool hi = !plain && s == up, lo = !plain && s == dn;
-+    snprintf(t, sizeof t, "%d%s", m->stats[s], hi ? "+" : lo ? "-" : "");
-+    pd_text(c, xx + 32, yy, t, hi ? NC_GREEN : lo ? NC_RED : NC_TEXT, PD_NO_SHADOW);
-+  }
-+}
-+
-+static void n3ds_comp_draw(struct pd_canvas *c) {
-+  pd_fill(c, 0, 0, c->w, c->h, NC_BG);
-+  pd_fill(c, 0, 0, c->w, 20, NC_PANEL);
-+  pd_fill(c, 0, 20, c->w, 2, NC_ORANGE);
-+  pd_text(c, 6, 4, "PARTY", NC_ORANGE, PD_NO_SHADOW);
-+  if (n3dsGame && n3dsPartyCount > 0)
-+    pd_text_right(c, c->w - 6, 4, n3dsGame, NC_DIM, PD_NO_SHADOW);
-+  if (n3dsReadState < 0) {
-+    nc_message(c, "NEEDS THE POKEJOHN CORE", "azahar_libretro.dll is the stock one");
-+    return;
-+  }
-+  if (n3dsPartyCount <= 0) {
-+    nc_message(c, n3dsReadState == 0 ? "STARTING..." : "WAITING FOR A SAVE", "no party found yet");
-+    return;
-+  }
-+  if (n3dsCompSel >= n3dsPartyCount)
-+    n3dsCompSel = n3dsPartyCount - 1;
-+  char nb[32];
-+  for (int i = 0; i < n3dsPartyCount; i++) {
-+    const struct n3ds_mon *m = &n3dsParty[i];
-+    const int y = NC_LIST_Y + i * NC_ROW_H;
-+    const bool sel = i == n3dsCompSel;
-+    pd_fill(c, NC_LIST_X, y, NC_LIST_W, NC_ROW_H - 3, sel ? NC_ORANGE : NC_PANEL);
-+    pd_fill(c, NC_LIST_X + (sel ? 2 : 0), y + (sel ? 2 : 0), NC_LIST_W - (sel ? 4 : 0), NC_ROW_H - 3 - (sel ? 4 : 0),
-+            sel ? NC_PANEL_SEL : NC_PANEL);
-+    const char *sp = n3ds_species_name(m->species, nb, sizeof nb);
-+    const char *show = m->nick[0] && !n3ds_str_ieq(m->nick, sp) ? m->nick : sp;
-+    char lv[16];
-+    snprintf(lv, sizeof lv, "Lv%d", m->level);
-+    pd_text(c, NC_LIST_X + 4, y + 2, m->egg ? "EGG" : "", NC_DIM, PD_NO_SHADOW);
-+    pd_text_fit(c, NC_LIST_X + 5 + (m->egg ? 28 : 0), y + 2, NC_LIST_W - 52 - (m->egg ? 28 : 0), show, NC_TEXT, PD_NO_SHADOW);
-+    pd_text_right(c, NC_LIST_X + NC_LIST_W - 4, y + 2, lv, NC_DIM, PD_NO_SHADOW);
-+    nc_bar(c, NC_LIST_X + 5, y + 20, 70, 6, m->hp, m->maxHp);
-+    char hp[24];
-+    snprintf(hp, sizeof hp, "%d/%d", m->hp, m->maxHp);
-+    pd_text_right(c, NC_LIST_X + NC_LIST_W - 4, y + 15, hp, NC_DIM, PD_NO_SHADOW);
-+  }
-+  /* The selected Pokemon. */
-+  const struct n3ds_mon *m = &n3dsParty[n3dsCompSel];
-+  const int rx = NC_LIST_X + NC_LIST_W + 8, rw = c->w - rx - 6;
-+  pd_fill(c, rx - 2, NC_LIST_Y, rw + 4, c->h - NC_LIST_Y - 6, NC_PANEL);
-+  int y = NC_LIST_Y + 4;
-+  const char *sp = n3ds_species_name(m->species, nb, sizeof nb);
-+  pd_text_fit(c, rx + 2, y, rw - 4, sp, NC_ORANGE, PD_NO_SHADOW);
-+  if (m->shiny)
-+    pd_text_right(c, rx + rw - 2, y, "SHINY", NC_YELLOW, PD_NO_SHADOW);
-+  y += 18;
-+  if (n3dsCompPage == 1) {
-+    n3ds_comp_info(c, m, rx, rw, y);
-+    pd_text_right(c, rx + rw - 2, c->h - 20, "< MOVES", NC_DIM, PD_NO_SHADOW);
-+    return;
-+  }
-+  pd_text_right(c, rx + rw - 2, c->h - 20, "INFO >", NC_DIM, PD_NO_SHADOW);
-+  char line[64];
-+  snprintf(line, sizeof line, "Lv%d  %s", m->level, m->nature >= 0 && m->nature < 25 ? n3dsNatureNames[m->nature] : "?");
-+  pd_text(c, rx + 2, y, line, NC_TEXT, PD_NO_SHADOW);
-+  y += 16;
-+  char ab[32];
-+  pd_text_fit(c, rx + 2, y, rw - 4, n3ds_ability_name(m->ability, ab, sizeof ab), NC_DIM, PD_NO_SHADOW);
-+  y += 20;
-+  /* IVs and EVs: the game's order is HP, ATK, DEF, SPE, SPA, SPD; shown as HP ATK DEF | SPA SPD SPE in two columns. */
-+  static const char *const lab[6] = {"HP", "ATK", "DEF", "SPA", "SPD", "SPE"};
-+  static const int src[6] = {0, 1, 2, 4, 5, 3};
-+  for (int col = 0; col < 2; col++) {
-+    const int x = rx + 2 + col * 80;
-+    pd_text(c, x + 26, y - 2, "IV", NC_DIM, PD_NO_SHADOW);
-+    pd_text(c, x + 50, y - 2, "EV", NC_DIM, PD_NO_SHADOW);
-+  }
-+  y += 12;
-+  for (int i = 0; i < 6; i++) {
-+    char t[16];
-+    const int x = rx + 2 + (i / 3) * 80, yy = y + (i % 3) * 12;
-+    pd_text(c, x, yy, lab[i], NC_TEXT, PD_NO_SHADOW);
-+    snprintf(t, sizeof t, "%d", m->ivs[src[i]]);
-+    pd_text(c, x + 26, yy, t, m->ivs[src[i]] >= 31 ? NC_GREEN : m->ivs[src[i]] == 0 ? NC_RED : NC_TEXT, PD_NO_SHADOW);
-+    snprintf(t, sizeof t, "%d", m->evs[src[i]]);
-+    pd_text(c, x + 50, yy, t, m->evs[src[i]] ? NC_TEXT : NC_DIM, PD_NO_SHADOW);
-+  }
-+  y += 44;
-+  pd_fill(c, rx + 2, y - 4, rw - 4, 1, NC_ORANGE);
-+  for (int i = 0; i < 4; i++)
-+    if (m->moves[i] > 0) {
-+      char mb[32], pp[16];
-+      snprintf(pp, sizeof pp, "PP %d", m->pp[i]);
-+      pd_text_right(c, rx + rw - 2, y, pp, NC_DIM, PD_NO_SHADOW);
-+      pd_text_fit(c, rx + 2, y, rw - 4 - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT,
-+                  PD_NO_SHADOW);
-+      y += 17;
-+    }
-+}
-+
-+#endif
-diff --git a/linux/n3ds_font.h b/linux/n3ds_font.h
-new file mode 100644
-index 0000000..4b4b3ee
---- /dev/null
-+++ b/linux/n3ds_font.h
-@@ -0,0 +1,436 @@
-+/* 3DS companion: the games' OWN FONT on the companion screen.
-+ *
-+ * Nintendo's font cannot be bundled, so it is read from the player's own cart when the companion screen is first drawn
-+ * (once per game, 20-50 ms): a CFNT font (the 3DS system font format, "BCFNT") out of a RomFS GARC archive (n3ds_cart.h),
-+ * turned into the host's glyph set (struct pd_glyph with coverage, as a Game Boy game's own font is) and installed with
-+ * pd_font_set ONLY while the companion canvas is drawn, then the host's font is put back (the font is process-wide).
-+ * Read only. Nothing is written, nothing is kept outside the process, no font file is ever in the repo.
-+ *
-+ * Switch: F9 (the companion master switch) off = nothing is drawn and nothing is loaded; PD_3DS_FONT=0 in the environment
-+ * keeps the host's font on the companion screen.
-+ * Where the fonts are: Omega Ruby / Alpha Sapphire (USA Rev 2, checked on a real cart): RomFS a/1/6/7, entry 2 (13 x 15 cells,
-+ * 2834 glyphs, LA4). That archive has 11 fonts in 5 entries: 0 = 24 x 30 (3312 glyphs), 1 = 24 x 30 (2863), 2 = 13 x 15 (2834),
-+ * 3 = seven 31-glyph symbol fonts, 4 = 37 x 23 (230). The set is entry 2 (Latin, kana, Hangul) plus entry 1 shrunk to half
-+ * (kanji, Greek, math / arrows, 2001 + glyphs) for whatever entry 2 lacks, and the clear gender signs. Other games: add a row to N3F_LOCS (their scan report names the fonts);
-+ * a cart without a known font keeps the host's.
-+ *
-+ * CFNT layout (all little endian): header 0x14 'CFNT', BOM FF FE, header size, version, file size, block count; blocks in
-+ * order, each 'XXXX' + size: FINF (type, line feed, default width {left s8, glyph width, char width}, ...), TGLP (cell width,
-+ * cell height, baseline, max char width, sheet size, sheet count, format, columns, rows, sheet width / height, data offset),
-+ * CWDH (first / last glyph, then 3 bytes each: left s8, glyph width, char width), CMAP (first / last code, type 0 direct
-+ * {u16 first glyph} / 1 table {u16 per code} / 2 scan {u16 count, {code, glyph}...}, 0xFFFF = none). A sheet is 8 x 8 tiles
-+ * (row by row) of Morton ordered pixels; a glyph's cell sits at (col * (cell width + 1) + 1, row * (cell height + 1) + 1): a
-+ * border of one pixel round every cell. Formats: 8 = A8, 11 = A4 (low nibble first), 9 = LA4 (a byte: high nibble the ink,
-+ * low nibble a wider mask behind it: the ink is the coverage), 7 = L8, 10 = L4.
-+ *
-+ * Include after n3ds_cart.h (n3ds_cart.h includes it at its end) and after n3ds_comp.h. Everything is static. */
-+#ifndef N3DS_FONT_H
-+#define N3DS_FONT_H
-+
-+#include <stdint.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <time.h>
-+
-+#include "pd_font.h"
-+
-+#define N3F_MAX_BLOCKS 64
-+#define N3F_PD_BASELINE 12 /* the row under the capitals of Pixel Operator (its capitals fill rows 4-12) */
-+
-+struct n3f {
-+  const uint8_t *d;
-+  size_t n;
-+  int cw, ch, base, fmt, cols, rows, sw, sh, nsheets, lineFeed, defLeft, defGlyphW, defChar;
-+  uint32_t sheetSize, sheetOff;
-+  size_t cwdh[N3F_MAX_BLOCKS], cmap[N3F_MAX_BLOCKS];
-+  int ncwdh, ncmap;
-+};
-+
-+static uint32_t n3f_u16(const struct n3f *f, size_t o) { return o + 2 <= f->n ? (uint32_t)f->d[o] | ((uint32_t)f->d[o + 1] << 8) : 0; }
-+static uint32_t n3f_u32(const struct n3f *f, size_t o) { return o + 4 <= f->n ? n3c_u32(f->d + o) : 0; }
-+
-+/* Reads and checks a CFNT in [d, d + n): every offset the later reading uses is inside the file. */
-+static bool n3f_parse(struct n3f *f, const uint8_t *d, size_t n) {
-+  memset(f, 0, sizeof *f);
-+  f->d = d;
-+  f->n = n;
-+  if (n < 0x40 || memcmp(d, "CFNT", 4) || d[4] != 0xFF || d[5] != 0xFE)
-+    return false;
-+  size_t p = n3f_u16(f, 6);
-+  const uint32_t nb = n3f_u32(f, 0x10);
-+  if (p < 0x10 || p > 0x40 || nb < 1 || nb > 4 * N3F_MAX_BLOCKS)
-+    return false;
-+  size_t finf = 0, tglp = 0;
-+  for (uint32_t i = 0; i < nb; i++) {
-+    if (p + 8 > n)
-+      return false;
-+    const uint32_t sz = n3f_u32(f, p + 4);
-+    if (sz < 8 || (uint64_t)p + sz > n)
-+      return false;
-+    if (!memcmp(d + p, "FINF", 4))
-+      finf = p;
-+    else if (!memcmp(d + p, "TGLP", 4))
-+      tglp = p;
-+    else if (!memcmp(d + p, "CWDH", 4) && f->ncwdh < N3F_MAX_BLOCKS)
-+      f->cwdh[f->ncwdh++] = p;
-+    else if (!memcmp(d + p, "CMAP", 4) && f->ncmap < N3F_MAX_BLOCKS)
-+      f->cmap[f->ncmap++] = p;
-+    p += sz;
-+  }
-+  if (!finf || !tglp || finf + 0x20 > n || tglp + 0x20 > n)
-+    return false;
-+  f->lineFeed = d[finf + 9];
-+  f->defLeft = (int8_t)d[finf + 12];
-+  f->defGlyphW = d[finf + 13];
-+  f->defChar = d[finf + 14];
-+  f->cw = d[tglp + 8];
-+  f->ch = d[tglp + 9];
-+  f->base = d[tglp + 10];
-+  f->sheetSize = n3f_u32(f, tglp + 12);
-+  f->nsheets = (int)n3f_u16(f, tglp + 16);
-+  f->fmt = (int)n3f_u16(f, tglp + 18);
-+  f->cols = (int)n3f_u16(f, tglp + 20);
-+  f->rows = (int)n3f_u16(f, tglp + 22);
-+  f->sw = (int)n3f_u16(f, tglp + 24);
-+  f->sh = (int)n3f_u16(f, tglp + 26);
-+  f->sheetOff = n3f_u32(f, tglp + 28);
-+  if (f->cw < 1 || f->cw > 64 || f->ch < 1 || f->ch > 64 || f->cols < 1 || f->rows < 1 || f->nsheets < 1 || f->nsheets > 8192)
-+    return false;
-+  if (f->sw < 8 || f->sh < 8 || f->sw > 4096 || f->sh > 4096 || (f->sw & 7) || (f->sh & 7))
-+    return false;
-+  if (f->fmt != 7 && f->fmt != 8 && f->fmt != 9 && f->fmt != 10 && f->fmt != 11)
-+    return false;
-+  const uint64_t bytes = (uint64_t)f->sw * f->sh * (f->fmt == 10 || f->fmt == 11 ? 4 : 8) / 8;
-+  if (f->sheetSize < bytes || (uint64_t)f->sheetOff + (uint64_t)f->nsheets * f->sheetSize > n)
-+    return false;
-+  if (f->cols * (f->cw + 1) > f->sw || f->rows * (f->ch + 1) > f->sh)
-+    return false;
-+  return f->ncmap > 0 && f->ncwdh > 0;
-+}
-+
-+/* A glyph's left bearing, glyph width and the pen advance (the font's defaults when no CWDH block has it). */
-+static void n3f_metrics(const struct n3f *f, int g, int *left, int *gw, int *adv) {
-+  *left = f->defLeft;
-+  *gw = f->defGlyphW;
-+  *adv = f->defChar;
-+  for (int i = 0; i < f->ncwdh; i++) {
-+    const size_t c = f->cwdh[i], end = c + n3f_u32(f, c + 4);
-+    const int a = (int)n3f_u16(f, c + 8), b = (int)n3f_u16(f, c + 10);
-+    if (g < a || g > b)
-+      continue;
-+    const size_t o = c + 16 + (size_t)(g - a) * 3;
-+    if (o + 3 <= end) {
-+      *left = (int8_t)f->d[o];
-+      *gw = f->d[o + 1];
-+      *adv = f->d[o + 2];
-+      return;
-+    }
-+  }
-+}
-+
-+static unsigned n3f_mort(unsigned x, unsigned y) { /* the position of pixel (x, y) in an 8 x 8 tile: x bits at 0, 2, 4, y bits at 1, 3, 5 */
-+  unsigned r = 0;
-+  for (unsigned i = 0; i < 3; i++)
-+    r |= ((x >> i) & 1u) << (2 * i) | ((y >> i) & 1u) << (2 * i + 1);
-+  return r;
-+}
-+
-+/* A pixel's coverage 0-255 (x < sheet width, y < sheet height: checked by the caller's cell geometry). */
-+static int n3f_px(const struct n3f *f, int sheet, int x, int y) {
-+  const size_t idx = ((size_t)(y >> 3) * (size_t)(f->sw >> 3) + (size_t)(x >> 3)) * 64 + n3f_mort((unsigned)(x & 7), (unsigned)(y & 7));
-+  const uint8_t *s = f->d + f->sheetOff + (size_t)sheet * f->sheetSize;
-+  switch (f->fmt) {
-+  case 7:
-+  case 8:
-+    return s[idx];
-+  case 9:
-+    return (s[idx] >> 4) * 17; /* LA4: the ink in the high nibble */
-+  default: { /* 10, 11: 4 bits, the low nibble first */
-+    const int v = (idx & 1) ? s[idx >> 1] >> 4 : s[idx >> 1] & 15;
-+    return v * 17;
-+  }
-+  }
-+}
-+
-+/* ---- the host's glyph set built from the fonts ---------------------------------------------------------------------------- */
-+
-+#define N3F_MAX_GLYPHS 8192
-+
-+struct n3f_set {
-+  struct pd_glyph *g;
-+  uint8_t *alpha;  /* 16 x 16 per glyph */
-+  uint16_t *cover; /* 16 rows per glyph */
-+  uint8_t *seen;   /* one byte per code point: already in the set */
-+  int n;
-+};
-+
-+static void n3f_set_free(struct n3f_set *s) {
-+  free(s->g);
-+  free(s->alpha);
-+  free(s->cover);
-+  free(s->seen);
-+  memset(s, 0, sizeof *s);
-+}
-+
-+/* Every code point a font has, with its glyph number (0xFFFF = none): the first CMAP block that has a code wins. */
-+static void n3f_enum(const struct n3f *f, uint16_t *gmap) {
-+  for (int i = 0; i < 0x10000; i++)
-+    gmap[i] = 0xFFFF;
-+  const uint32_t total = (uint32_t)f->nsheets * (uint32_t)f->cols * (uint32_t)f->rows;
-+  for (int i = 0; i < f->ncmap; i++) {
-+    const size_t c = f->cmap[i], end = c + n3f_u32(f, c + 4);
-+    const uint32_t b = n3f_u16(f, c + 8), e = n3f_u16(f, c + 10), ty = n3f_u16(f, c + 12);
-+    if (ty == 0) {
-+      const uint32_t first = n3f_u16(f, c + 20);
-+      for (uint32_t cp = b; cp <= e; cp++)
-+        if (gmap[cp] == 0xFFFF && first + (cp - b) < total)
-+          gmap[cp] = (uint16_t)(first + (cp - b));
-+    } else if (ty == 1) {
-+      for (uint32_t cp = b; cp <= e; cp++) {
-+        const size_t o = c + 20 + (size_t)(cp - b) * 2;
-+        if (o + 2 > end)
-+          break;
-+        const uint32_t g = n3f_u16(f, o);
-+        if (gmap[cp] == 0xFFFF && g < total)
-+          gmap[cp] = (uint16_t)g;
-+      }
-+    } else if (ty == 2) {
-+      const uint32_t count = n3f_u16(f, c + 20);
-+      for (uint32_t k = 0; k < count && c + 22 + (size_t)k * 4 + 4 <= end; k++) {
-+        const uint32_t cp = n3f_u16(f, c + 22 + (size_t)k * 4), g = n3f_u16(f, c + 24 + (size_t)k * 4);
-+        if (gmap[cp] == 0xFFFF && g < total)
-+          gmap[cp] = (uint16_t)g;
-+      }
-+    }
-+  }
-+}
-+
-+/* One glyph of font [f] into the set, shrunk by [div] (1 = as it is, 2 = a 24 x 30 font to 12 x 15: the average of each 2 x 2
-+ * block), on Pixel Operator's baseline. Returns false when the set is full. */
-+static bool n3f_put(struct n3f_set *s, const struct n3f *f, uint32_t cp, int g, int div) {
-+  if (s->n >= N3F_MAX_GLYPHS)
-+    return false;
-+  int left, gw, adv;
-+  n3f_metrics(f, g, &left, &gw, &adv);
-+  uint8_t *a = s->alpha + (size_t)s->n * 256;
-+  uint16_t *cv = s->cover + (size_t)s->n * 16;
-+  struct pd_glyph *o = &s->g[s->n];
-+  const int per = f->cols * f->rows, sheet = g / per, cell = g % per;
-+  const int cx = (cell % f->cols) * (f->cw + 1) + 1, cy = (cell / f->cols) * (f->ch + 1) + 1;
-+  const int oy = N3F_PD_BASELINE - f->base / div; /* the game's baseline on Pixel Operator's */
-+  const int ox = (left >= 0 ? left + div / 2 : left - div / 2) / div;
-+  for (int y = 0; y < (f->ch + div - 1) / div; y++) {
-+    const int py = y + oy;
-+    if (py < 0 || py >= PD_FONT_HEIGHT)
-+      continue;
-+    for (int x = 0; x < (f->cw + div - 1) / div; x++) {
-+      const int px = ox + x;
-+      if (px < 0 || px >= 16)
-+        continue;
-+      int sum = 0;
-+      for (int dy = 0; dy < div; dy++)
-+        for (int dx = 0; dx < div; dx++)
-+          if (x * div + dx < f->cw && y * div + dy < f->ch)
-+            sum += n3f_px(f, sheet, cx + x * div + dx, cy + y * div + dy);
-+      const int v = sum / (div * div);
-+      a[py * 16 + px] = (uint8_t)v;
-+      if (v > 0)
-+        cv[py] |= (uint16_t)(1u << px);
-+      if (v >= 128)
-+        o->rows[py] |= (uint16_t)(1u << px);
-+    }
-+  }
-+  o->codepoint = (uint16_t)cp;
-+  o->advance = (uint8_t)((adv + div - 1) / div < 1 ? 1 : (adv + div - 1) / div > 255 ? 255 : (adv + div - 1) / div);
-+  o->alpha = a;
-+  o->cover = cv;
-+  s->seen[cp] = 1;
-+  s->n++;
-+  return true;
-+}
-+
-+/* Adds what font [f] has and the set does not: ASCII first (the host looks glyphs up in order), then every other code point
-+ * (Latin, Greek, kana, Hangul, kanji, symbols, the game's own private-use icons). [only] (or NULL) limits it to those codes. */
-+static void n3f_add(struct n3f_set *s, const struct n3f *f, int div, const uint16_t *gmap, const uint16_t *only, int nOnly) {
-+  if (only) {
-+    for (int k = 0; k < nOnly; k++)
-+      if (!s->seen[only[k]] && gmap[only[k]] != 0xFFFF)
-+        n3f_put(s, f, only[k], gmap[only[k]], div);
-+    return;
-+  }
-+  for (uint32_t cp = 0x20; cp < 0x10000; cp++) {
-+    if (cp == 0x7F || (cp >= 0x80 && cp < 0xA0) || (cp >= 0xD800 && cp < 0xE000) || s->seen[cp] || gmap[cp] == 0xFFFF)
-+      continue;
-+    if (!n3f_put(s, f, cp, gmap[cp], div))
-+      return;
-+  }
-+}
-+
-+/* The gender signs: the primary 13 x 15 font draws them very small, the 24 x 30 one has them clearly, so those come from it. */
-+static const uint16_t N3F_PREFER_FALLBACK[] = {0x2640, 0x2642};
-+
-+/* [fb] (or NULL) is the fallback font, [fbDiv] its shrink factor. Fails (and frees the set) when [prim] is not a text font. */
-+static bool n3f_set_build(struct n3f_set *s, const struct n3f *prim, const struct n3f *fb, int fbDiv) {
-+  memset(s, 0, sizeof *s);
-+  s->g = (struct pd_glyph *)calloc(N3F_MAX_GLYPHS, sizeof *s->g);
-+  s->alpha = (uint8_t *)calloc(N3F_MAX_GLYPHS, 256);
-+  s->cover = (uint16_t *)calloc(N3F_MAX_GLYPHS, 16 * sizeof(uint16_t));
-+  s->seen = (uint8_t *)calloc(0x10000, 1);
-+  uint16_t *gp = (uint16_t *)malloc(0x10000 * sizeof(uint16_t));
-+  uint16_t *gf = fb ? (uint16_t *)malloc(0x10000 * sizeof(uint16_t)) : NULL;
-+  bool ok = s->g && s->alpha && s->cover && s->seen && gp && (gf || !fb);
-+  if (ok) {
-+    n3f_enum(prim, gp);
-+    if (fb) {
-+      n3f_enum(fb, gf);
-+      n3f_add(s, fb, fbDiv, gf, N3F_PREFER_FALLBACK, (int)(sizeof N3F_PREFER_FALLBACK / sizeof N3F_PREFER_FALLBACK[0]));
-+    }
-+    n3f_add(s, prim, 1, gp, NULL, 0);
-+    int ascii = 0;
-+    for (int cp = 0x20; cp < 0x7F; cp++)
-+      ascii += gp[cp] != 0xFFFF;
-+    if (ascii < 80) /* not a text font */
-+      ok = false;
-+    else if (fb)
-+      n3f_add(s, fb, fbDiv, gf, NULL, 0);
-+  }
-+  free(gp);
-+  free(gf);
-+  if (!ok)
-+    n3f_set_free(s);
-+  return ok;
-+}
-+
-+/* ---- finding the fonts in a cart ----------------------------------------------------------------------------------------- */
-+
-+/* The game's private-use icons (code points the font file carries; UTF-8 strings for pd_text): the four faces, the rising
-+ * and falling arrows, "zZ" for sleep. Seen on a render of the real fonts; they are the same in both. */
-+#define N3F_ICON_FACE_NEUTRAL "\xEE\x82\x81"
-+#define N3F_ICON_FACE_HAPPY "\xEE\x82\x82"
-+#define N3F_ICON_FACE_SAD "\xEE\x82\x83"
-+#define N3F_ICON_FACE_ANGRY "\xEE\x82\x84"
-+#define N3F_ICON_ARROW_UP "\xEE\x82\x85"
-+#define N3F_ICON_ARROW_DOWN "\xEE\x82\x86"
-+#define N3F_ICON_ZZ "\xEE\x82\x87"
-+
-+struct n3f_loc {
-+  const char *path; /* the RomFS file (a GARC) */
-+  int entry, bit;   /* the entry and sub-file inside it */
-+  int div;          /* shrink factor (1 = as it is); the first row is the primary font, the others fallbacks */
-+};
-+static const struct n3f_loc N3F_LOCS[] = {
-+    {"a/1/6/7", 2, 0, 1}, /* Omega Ruby / Alpha Sapphire (USA Rev 2): the 13 x 15 font: Latin, kana, Hangul */
-+    {"a/1/6/7", 1, 0, 2}, /* ... and the 24 x 30 font shrunk to half: kanji, Greek, symbols, the clear gender signs */
-+};
-+#define N3F_NLOCS ((int)(sizeof N3F_LOCS / sizeof N3F_LOCS[0]))
-+
-+struct n3f_find {
-+  const char *path;
-+  int64_t at, size;
-+};
-+
-+static void n3f_find_cb(const char *path, int64_t at, int64_t size, void *user) {
-+  struct n3f_find *f = (struct n3f_find *)user;
-+  if (!strcmp(path, f->path)) {
-+    f->at = at;
-+    f->size = size;
-+  }
-+}
-+
-+/* One font of a cart: its bytes (to free) and its parsed form. */
-+static bool n3f_read_font(struct n3ds_fs *fs, const struct n3f_loc *l, uint8_t **buf, struct n3f *f) {
-+  struct n3f_find fd = {l->path, -1, 0};
-+  n3ds_fs_walk(fs, n3f_find_cb, &fd);
-+  if (fd.at < 0)
-+    return false;
-+  struct n3c_garc g;
-+  char why[200];
-+  if (!n3c_garc_all(fs->f, fd.at, fd.size, &g, why, sizeof why))
-+    return false;
-+  bool ok = false;
-+  for (uint32_t s = 0; s < g.nsub && !ok; s++) {
-+    const struct n3c_sub *sb = &g.sub[s];
-+    if ((int)sb->entry != l->entry || (int)sb->bit != l->bit)
-+      continue;
-+    const int64_t len = (int64_t)sb->end - (int64_t)sb->start;
-+    if (len < 0x40 || len > (8 << 20) || (int64_t)g.dataOff + sb->end > fd.size)
-+      continue;
-+    uint8_t *b = (uint8_t *)malloc((size_t)len);
-+    if (!b)
-+      continue;
-+    if (n3c_read(fs->f, fd.at + g.dataOff + sb->start, b, (size_t)len) && n3f_parse(f, b, (size_t)len)) {
-+      *buf = b;
-+      ok = true;
-+    } else
-+      free(b);
-+  }
-+  n3c_garc_free(&g);
-+  return ok;
-+}
-+
-+/* The fonts at the cart's known places, as one glyph set; [what] says which ones. */
-+static bool n3f_load_cart(const char *cartPath, struct n3f_set *set, char *what, size_t whatN) {
-+  struct n3ds_fs fs;
-+  if (!n3ds_fs_open(&fs, cartPath))
-+    return false;
-+  uint8_t *buf[N3F_NLOCS] = {0};
-+  struct n3f f[N3F_NLOCS];
-+  bool have[N3F_NLOCS] = {false};
-+  bool ok = false;
-+  for (int i = 0; i < N3F_NLOCS; i++)
-+    have[i] = n3f_read_font(&fs, &N3F_LOCS[i], &buf[i], &f[i]);
-+  n3ds_fs_close(&fs);
-+  if (have[0]) {
-+    const int fbAt = have[1] ? 1 : -1;
-+    ok = n3f_set_build(set, &f[0], fbAt >= 0 ? &f[fbAt] : NULL, fbAt >= 0 ? N3F_LOCS[fbAt].div : 1);
-+    if (ok)
-+      snprintf(what, whatN, "%s entry %d (%dx%d cells)%s, %d glyphs", N3F_LOCS[0].path, N3F_LOCS[0].entry, f[0].cw, f[0].ch,
-+               fbAt >= 0 ? " + entry 1 shrunk (kanji, symbols)" : "", set->n);
-+  }
-+  for (int i = 0; i < N3F_NLOCS; i++)
-+    free(buf[i]);
-+  return ok;
-+}
-+
-+/* ---- the host's hooks ---------------------------------------------------------------------------------------------------- */
-+
-+static char n3fCart[1024];
-+static int n3fState; /* 0 = not tried for this game, 1 = loaded, 2 = no font (or switched off) */
-+static struct n3f_set n3fSet;
-+
-+/* A 3DS game starts: remember its cart (the font is read when the companion screen is first drawn). */
-+static void n3ds_font_cart(const char *path) {
-+  n3f_set_free(&n3fSet);
-+  n3fState = 0;
-+  snprintf(n3fCart, sizeof n3fCart, "%s", path ? path : "");
-+}
-+
-+/* Draws the companion canvas with the game's font installed, then puts the host's back. Loads the font the first time. */
-+static void n3ds_font_draw(struct pd_canvas *c) {
-+  if (n3fState == 0) {
-+    n3fState = 2;
-+    const char *off = getenv("PD_3DS_FONT");
-+    if (n3fCart[0] && !(off && off[0] == '0')) {
-+      char what[160] = "";
-+      const clock_t t0 = clock();
-+      if (n3f_load_cart(n3fCart, &n3fSet, what, sizeof what)) {
-+        n3fState = 1;
-+        fprintf(stderr, "3DS game font: %s, %ld ms\n", what, (long)((clock() - t0) * 1000 / CLOCKS_PER_SEC));
-+      } else
-+        fprintf(stderr, "3DS game font: none known for this cart (the host font is used)\n");
-+    }
-+  }
-+  if (n3fState != 1) {
-+    n3ds_comp_draw(c);
-+    return;
-+  }
-+  const struct pd_glyph *prev = NULL;
-+  int prevN = 0;
-+  pd_font_get(&prev, &prevN);
-+  pd_font_set(n3fSet.g, n3fSet.n);
-+  n3ds_comp_draw(c);
-+  pd_font_set(prev, prevN);
-+}
-+
-+#endif
-diff --git a/linux/n3ds_mem.h b/linux/n3ds_mem.h
-new file mode 100644
-index 0000000..223052d
---- /dev/null
-+++ b/linux/n3ds_mem.h
-@@ -0,0 +1,344 @@
-+/* PokeJohn: the 3DS Pokemon companion, step 1 (memory bridge + party).
-+ *
-+ * The stock azahar_libretro.dll cannot show a game's memory to the host: its libretro memory map is made once at load,
-+ * before the game has allocated its heap. The PokeJohn build of the core (core/azahar-read-memory.patch) exports
-+ *     unsigned pokejohn_read_memory(unsigned addr, void *out, unsigned len)
-+ * which reads the game's virtual memory (what the Android app's N3dsNative.readMemory does), to be called between
-+ * two retro_run() calls. This file finds that function, reads the party of X / Y, Omega Ruby / Alpha Sapphire and
-+ * Sun / Moon (USA addresses from the Android app's Gen6Reader), decodes the Pokemon (PK6 / PK7: LCRNG cipher, four
-+ * shuffled 56-byte blocks, checksum) and keeps them in n3dsParty[] for the companion to draw. For now it only logs.
-+ *
-+ * Include it after <dlfcn.h> (or the host's dlsym shim). Everything is static: no new source file to build.
-+ *
-+ * Environment:
-+ *   PD_3DS_MEM="08CE1CE8:64"   once every 2 s, print that many bytes (max 256) at that 3DS address (hex), to find
-+ *                               addresses of another region or game version.
-+ */
-+#ifndef PD_N3DS_MEM_H
-+#define PD_N3DS_MEM_H
-+
-+#include <stdbool.h>
-+#include <stdint.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+
-+#define N3DS_STORED 0xE8u /* a Pokemon's stored record */
-+#define N3DS_PARTY 0x104u /* + the party stats (level, HP, stats) */
-+
-+struct n3ds_mon {
-+  int species, form, level, hp, maxHp, nature, ability, heldItem, exp;
-+  int moves[4], pp[4], ivs[6], evs[6];
-+  int stats[6];                          /* HP max, ATK, DEF, SPE, SPA, SPD (the game's order) */
-+  int friendship, ball, metLoc, metLevel;
-+  bool egg, shiny, female;
-+  char nick[25]; /* ASCII; anything else shown as '?' */
-+};
-+
-+struct n3ds_cfg {
-+  const char *name;
-+  uint32_t party, stride, statsAt;
-+  /* In-battle reading (Gen6Reader.kt): the static module's header (a "CRO0": its chain lists the loaded modules, "DllBattle"
-+   * is there during a battle) and the battle controller, one of each for X and for Y. 0 = not mapped (Sun / Moon yet). */
-+  uint32_t modules[2], battleUi[2];
-+};
-+
-+/* USA copies, from the Android app (Gen6Reader.kt POKEMON_X_USA / POKEMON_ORAS_USA / POKEMON_SM_USA). */
-+static const struct n3ds_cfg n3dsCfgs[] = {
-+    {"X / Y", 0x08CE1CE8u, 0x1E4u, 0x158u, {0x012B6000u, 0x012BA000u}, {0x08515980u, 0x08515B00u}},
-+    {"Omega Ruby / Alpha Sapphire", 0x08CF727Cu, 0x1E4u, 0x158u, {0x01307000u, 0}, {0x0852FCF0u, 0}},
-+    {"Sun / Moon", 0x34195E10u, 0x1E4u, 0x158u, {0, 0}, {0, 0}},
-+};
-+
-+static unsigned (*n3dsRead)(unsigned, void *, unsigned);
-+static int n3dsReadState; /* 0 not looked for, 1 found, -1 the core has no such function */
-+static struct n3ds_mon n3dsParty[6];
-+static int n3dsPartyCount;
-+static const char *n3dsGame; /* name of the config the party was found with, or NULL */
-+static uint32_t n3dsLastHash, n3dsLastShape; /* the party's look (with HP) and its make-up (species, levels: the notice) */
-+static const struct n3ds_cfg *n3dsCfg; /* the config the party was found with */
-+static bool n3dsInBattle;              /* the battle module is loaded: the live HP / PP come from the battler's record */
-+
-+static const char n3dsOrders[24][5] = {
-+    "ABCD", "ABDC", "ACBD", "ACDB", "ADBC", "ADCB", "BACD", "BADC", "BCAD", "BCDA", "BDAC", "BDCA",
-+    "CABD", "CADB", "CBAD", "CBDA", "CDAB", "CDBA", "DABC", "DACB", "DBAC", "DBCA", "DCAB", "DCBA",
-+};
-+
-+static uint16_t n3ds_u16(const uint8_t *p, unsigned at) { return (uint16_t)(p[at] | (p[at + 1] << 8)); }
-+static uint32_t n3ds_u32(const uint8_t *p, unsigned at) {
-+  return (uint32_t)p[at] | ((uint32_t)p[at + 1] << 8) | ((uint32_t)p[at + 2] << 16) | ((uint32_t)p[at + 3] << 24);
-+}
-+
-+/* A PK6 / PK7 (0x104 bytes: the record and its party stats) decrypted and unshuffled into [plain]; false when its
-+ * checksum is off (empty slot, or not a Pokemon). */
-+static bool n3ds_pk_decrypt(const uint8_t *raw, uint8_t *plain) {
-+  const uint32_t ec = n3ds_u32(raw, 0);
-+  uint8_t out[N3DS_PARTY];
-+  memcpy(out, raw, N3DS_PARTY);
-+  uint32_t seed = ec;
-+  for (unsigned i = 8; i < N3DS_PARTY; i += 2) {
-+    if (i == N3DS_STORED)
-+      seed = ec; /* the party stats: the cipher starts again */
-+    seed = seed * 0x41C64E6Du + 0x6073u;
-+    const uint16_t v = (uint16_t)(n3ds_u16(raw, i) ^ (uint16_t)(seed >> 16));
-+    out[i] = (uint8_t)(v & 0xFF);
-+    out[i + 1] = (uint8_t)(v >> 8);
-+  }
-+  const char *order = n3dsOrders[((ec >> 13) & 31) % 24];
-+  memcpy(plain, out, N3DS_PARTY);
-+  for (unsigned k = 0; k < 4; k++) {
-+    const unsigned dest = (unsigned)(order[k] - 'A');
-+    memcpy(plain + 8 + 56 * dest, out + 8 + 56 * k, 56);
-+  }
-+  uint16_t sum = 0;
-+  for (unsigned j = 8; j < N3DS_STORED; j += 2)
-+    sum = (uint16_t)(sum + n3ds_u16(plain, j));
-+  return sum == n3ds_u16(plain, 6);
-+}
-+
-+/* One party slot (0x104 raw bytes) decoded; false for an empty or invalid slot. */
-+static bool n3ds_pk_decode(const uint8_t *raw, struct n3ds_mon *m) {
-+  uint8_t p[N3DS_PARTY];
-+  if (!n3ds_pk_decrypt(raw, p))
-+    return false;
-+  memset(m, 0, sizeof *m);
-+  m->species = n3ds_u16(p, 0x08);
-+  m->level = p[0xEC];
-+  m->maxHp = n3ds_u16(p, 0xF2);
-+  if (m->species == 0 || m->species > 1000 || m->level < 1 || m->level > 100 || m->maxHp == 0)
-+    return false; /* a decrypted slot that is not a believable Pokemon */
-+  const uint32_t pid = n3ds_u32(p, 0x18);
-+  const uint16_t tid = n3ds_u16(p, 0x0C), sid = n3ds_u16(p, 0x0E);
-+  m->form = p[0x1D] >> 3;
-+  m->female = (p[0x1D] & 2) != 0;
-+  m->heldItem = n3ds_u16(p, 0x0A);
-+  m->ability = p[0x14];
-+  m->nature = p[0x1C];
-+  m->exp = (int)n3ds_u32(p, 0x10);
-+  m->friendship = p[0xE3] ? p[0xA2] : p[0xCA]; /* the current handler (0 = the OT, 1 = the last trainer) keeps it */
-+  m->ball = p[0xDC];
-+  m->metLoc = n3ds_u16(p, 0xDA);
-+  m->metLevel = p[0xDD] & 0x7F;
-+  for (int i = 0; i < 6; i++)
-+    m->stats[i] = n3ds_u16(p, 0xF2 + i * 2);
-+  m->hp = n3ds_u16(p, 0xF0);
-+  m->shiny = ((tid ^ sid ^ (pid >> 16) ^ (pid & 0xFFFF)) & 0xFFFF) < 16;
-+  const uint32_t ivw = n3ds_u32(p, 0x74);
-+  m->egg = ((ivw >> 30) & 1) != 0;
-+  for (int i = 0; i < 6; i++) {
-+    m->ivs[i] = (int)((ivw >> (5 * i)) & 0x1F);
-+    m->evs[i] = p[0x1E + i];
-+  }
-+  for (int i = 0; i < 4; i++) {
-+    m->moves[i] = n3ds_u16(p, 0x5A + i * 2);
-+    m->pp[i] = p[0x62 + i];
-+  }
-+  for (int i = 0; i < 12; i++) { /* the nickname, UTF-16 at +0x40 */
-+    const uint16_t c = n3ds_u16(p, 0x40 + i * 2);
-+    if (c == 0)
-+      break;
-+    m->nick[i] = (c >= 0x20 && c < 0x7F) ? (char)c : '?';
-+  }
-+  return true;
-+}
-+
-+/* The party of [c] from game memory through [read]; how many Pokemon decoded (slots in order, empty ones skipped). */
-+static int n3ds_read_party(const struct n3ds_cfg *c, unsigned (*read)(unsigned, void *, unsigned),
-+                           struct n3ds_mon *out) {
-+  static uint8_t buf[6 * 0x1E4];
-+  if (c->stride > 0x1E4u || read(c->party, buf, 6 * c->stride) == 0)
-+    return 0;
-+  int n = 0;
-+  for (unsigned slot = 0; slot < 6; slot++) {
-+    const uint8_t *at = buf + slot * c->stride;
-+    uint8_t raw[N3DS_PARTY];
-+    memcpy(raw, at, N3DS_STORED);
-+    memcpy(raw + N3DS_STORED, at + c->statsAt, N3DS_PARTY - N3DS_STORED);
-+    if (n3ds_pk_decode(raw, &out[n]))
-+      n++;
-+  }
-+  return n;
-+}
-+
-+/* ---- In battle: the party block only gets a Pokemon's HP and PP back when the battle ends, so during one they are read
-+ * from the battler's record (+0xC species, +0xE max HP, +0x10 HP, +0x18 level, +0x116 four 14-byte moves: id, PP, max PP).
-+ * Where it is: the battle controller's first word is the command panel, whose +0xDC is the player's battler record. ---- */
-+static bool n3ds_rd(uint32_t addr, void *out, unsigned n) { return n3dsRead && n3dsRead(addr, out, n) != 0; }
-+static bool n3ds_in_heap(uint32_t a) { return (a >= 0x08000000u && a < 0x10000000u) || (a >= 0x30000000u && a < 0x40000000u); }
-+
-+/* Whether [want] is among the modules loaded after the static module at [root] (each CRO header holds its name's address at
-+ * +0x84 and the next module's at +0x88; at most 32). */
-+static bool n3ds_module_loaded(uint32_t root, const char *want) {
-+  uint32_t magic = 0, a = 0;
-+  if (!root || !n3ds_rd(root + 0x80, &magic, 4) || magic != 0x304F5243u /* "CRO0" */ || !n3ds_rd(root + 0x88, &a, 4))
-+    return false;
-+  for (int n = 0; n < 32 && a; n++) {
-+    uint32_t name = 0;
-+    char s[49] = {0};
-+    if (!n3ds_rd(a + 0x84, &name, 4))
-+      break;
-+    if (name && n3ds_rd(name, s, 48)) {
-+      for (int i = 0; i < 48; i++)
-+        if (s[i] < 0x20 || s[i] > 0x7E) {
-+          s[i] = 0;
-+          break;
-+        }
-+      if (!strcmp(s, want))
-+        return true;
-+    }
-+    if (!n3ds_rd(a + 0x88, &a, 4))
-+      break;
-+  }
-+  return false;
-+}
-+
-+/* Called every few frames while the party is known: sets n3dsInBattle and, in a battle, copies the player's battler HP /
-+ * max HP / level / move PP onto its party slot. True when something shown changed. */
-+static bool n3ds_battle_poll(void) {
-+  const struct n3ds_cfg *c = n3dsCfg;
-+  bool changed = false;
-+  if (!c || n3dsPartyCount <= 0) {
-+    n3dsInBattle = false;
-+    return false;
-+  }
-+  int which = -1;
-+  for (int k = 0; k < 2 && which < 0; k++)
-+    if (c->battleUi[k] && n3ds_module_loaded(c->modules[k], "DllBattle"))
-+      which = k;
-+  if (which < 0) {
-+    n3dsInBattle = false;
-+    return false;
-+  }
-+  n3dsInBattle = true;
-+  uint32_t panel = 0, prec = 0, source = 0, core = 0;
-+  uint8_t rec[0x214 + 4];
-+  if (!n3ds_rd(c->battleUi[which], &panel, 4) || !n3ds_in_heap(panel) || !n3ds_rd(panel + 0xDC, &prec, 4) ||
-+      !n3ds_in_heap(prec) || !n3ds_rd(prec, rec, sizeof rec))
-+    return false;
-+  const int species = n3ds_u16(rec, 0xC), maxHp = n3ds_u16(rec, 0xE), hp = n3ds_u16(rec, 0x10), level = rec[0x18];
-+  if (species < 1 || species > 809 || maxHp < 1 || hp > maxHp || level < 1 || level > 100)
-+    return false;
-+  /* Its party slot: the record's first word is the game's Pokemon object, whose +4 is the party record's address. */
-+  int slot = -1;
-+  source = n3ds_u32(rec, 0);
-+  if (n3ds_in_heap(source) && n3ds_rd(source + 4, &core, 4) && core >= c->party && core < c->party + 6 * c->stride &&
-+      (core - c->party) % c->stride == 0)
-+    slot = (int)((core - c->party) / c->stride);
-+  if (slot < 0 || slot >= n3dsPartyCount || n3dsParty[slot].species != species) {
-+    slot = -1;
-+    for (int i = 0; i < n3dsPartyCount && slot < 0; i++)
-+      if (n3dsParty[i].species == species && n3dsParty[i].level == level)
-+        slot = i;
-+  }
-+  if (slot < 0)
-+    return false;
-+  struct n3ds_mon *m = &n3dsParty[slot];
-+  if (m->hp != hp || m->maxHp != maxHp || m->level != level)
-+    changed = true;
-+  m->hp = hp, m->maxHp = maxHp, m->level = level;
-+  for (int k = 0; k < 4; k++) {
-+    const int id = n3ds_u16(rec, 0x116 + k * 14), pp = rec[0x116 + k * 14 + 2];
-+    if (id < 1 || id > 1000)
-+      continue;
-+    if (m->moves[k] != id || m->pp[k] != pp)
-+      changed = true;
-+    m->moves[k] = id, m->pp[k] = pp;
-+  }
-+  return changed;
-+}
-+
-+static void n3ds_mem_hexdump(unsigned addr, unsigned len) {
-+  uint8_t b[256];
-+  if (len > sizeof b)
-+    len = sizeof b;
-+  if (!n3dsRead || n3dsRead(addr, b, len) == 0) {
-+    fprintf(stderr, "3DS memory: nothing read at %08X\n", addr);
-+    return;
-+  }
-+  fprintf(stderr, "3DS memory %08X:", addr);
-+  for (unsigned i = 0; i < len; i++)
-+    fprintf(stderr, "%s%02X", (i % 16 == 0) ? "\n  " : " ", b[i]);
-+  fputc('\n', stderr);
-+}
-+
-+/* A game ended (its core library is unloaded: the read function must not be kept) or the companion was switched off. */
-+static void n3ds_mem_reset(void) {
-+  n3dsRead = NULL;
-+  n3dsReadState = 0;
-+  n3dsPartyCount = 0;
-+  n3dsGame = NULL;
-+  n3dsLastHash = n3dsLastShape = 0;
-+  n3dsCfg = NULL;
-+  n3dsInBattle = false;
-+}
-+
-+/* Call after each displayed frame while a 3DS game runs ([dl] the core's library handle). Does its work every 120th
-+ * frame: finds the core's read function, then looks for a party at each known address. True when a party was found or
-+ * changed on this call. */
-+static bool n3ds_mem_tick(void *dl, int frames) {
-+  bool changed = false;
-+  /* A battle's HP / PP, about five times a second during one (every half second to see one start): the party block below is
-+   * only updated by the game when the battle ends. */
-+  if (n3dsReadState == 1 && n3dsGame && frames % (n3dsInBattle ? 12 : 30) == 3)
-+    n3ds_battle_poll();
-+  if (frames % 120 != 7)
-+    return false;
-+  if (n3dsReadState == 0) {
-+    *(void **)&n3dsRead = dl ? dlsym(dl, "pokejohn_read_memory") : NULL;
-+    n3dsReadState = n3dsRead ? 1 : -1;
-+    fprintf(stderr, n3dsRead ? "3DS memory: the core can read game memory\n"
-+                             : "3DS memory: this azahar_libretro.dll is the stock one (no pokejohn_read_memory)\n");
-+  }
-+  if (n3dsReadState != 1)
-+    return false;
-+  const char *dump = getenv("PD_3DS_MEM");
-+  if (dump && *dump) {
-+    unsigned a = 0, n = 64;
-+    if (sscanf(dump, "%x:%u", &a, &n) >= 1)
-+      n3ds_mem_hexdump(a, n);
-+  }
-+  if (n3dsInBattle && n3dsPartyCount > 0)
-+    return false; /* the party block is stale until the battle ends; the battler's record is the live one */
-+  const struct n3ds_cfg *found = NULL;
-+  struct n3ds_mon mons[6];
-+  int count = 0;
-+  for (size_t i = 0; i < sizeof n3dsCfgs / sizeof n3dsCfgs[0] && !found; i++) {
-+    count = n3ds_read_party(&n3dsCfgs[i], n3dsRead, mons);
-+    if (count > 0)
-+      found = &n3dsCfgs[i];
-+  }
-+  uint32_t hash = 2166136261u, shape = 2166136261u;
-+  for (int i = 0; i < count; i++) {
-+    hash = (hash ^ (uint32_t)(mons[i].species * 131 + mons[i].level * 7 + mons[i].hp)) * 16777619u;
-+    shape = (shape ^ (uint32_t)(mons[i].species * 131 + mons[i].level * 7)) * 16777619u;
-+  }
-+  if (found) {
-+    memcpy(n3dsParty, mons, sizeof mons);
-+    n3dsPartyCount = count;
-+    n3dsGame = found->name;
-+    n3dsCfg = found;
-+    if (hash != n3dsLastHash) {
-+      changed = shape != n3dsLastShape; /* the host shows a notice when the party's make-up changed, not for HP */
-+      n3dsLastHash = hash;
-+      n3dsLastShape = shape;
-+      fprintf(stderr, "3DS party (%s):\n", found->name);
-+      for (int i = 0; i < count; i++)
-+        fprintf(stderr, "  %d: species %d Lv%d HP %d/%d nature %d ability %d IVs %d/%d/%d/%d/%d/%d moves %d,%d,%d,%d%s%s \"%s\"\n",
-+                i + 1, mons[i].species, mons[i].level, mons[i].hp, mons[i].maxHp, mons[i].nature, mons[i].ability,
-+                mons[i].ivs[0], mons[i].ivs[1], mons[i].ivs[2], mons[i].ivs[3], mons[i].ivs[4], mons[i].ivs[5],
-+                mons[i].moves[0], mons[i].moves[1], mons[i].moves[2], mons[i].moves[3], mons[i].shiny ? " SHINY" : "",
-+                mons[i].egg ? " EGG" : "", mons[i].nick);
-+    }
-+  } else {
-+    static int miss;
-+    n3dsPartyCount = 0;
-+    n3dsGame = NULL;
-+    n3dsLastHash = n3dsLastShape = 0;
-+    if (miss++ % 15 == 0) /* the first time, then every half minute */
-+      fprintf(stderr, "3DS party: not found (no save loaded yet, or another region's addresses)\n");
-+  }
-+  fflush(stderr);
-+  return changed;
-+}
-+
-+#endif
-diff --git a/linux/n3ds_names.h b/linux/n3ds_names.h
-new file mode 100644
-index 0000000..939fe0c
---- /dev/null
-+++ b/linux/n3ds_names.h
-@@ -0,0 +1,201 @@
-+/* Generated by gen_n3ds_names.py - do not edit. Names for the 3DS companion screen (index = the game's own number,
-+ * 0 = none). Species 1-807, moves 1-621, abilities 1-233, natures 0-24. */
-+#ifndef PD_N3DS_NAMES_H
-+#define PD_N3DS_NAMES_H
-+#define N3DS_SPECIES_MAX 807
-+#define N3DS_MOVES_MAX 621
-+#define N3DS_ABILITIES_MAX 233
-+static const char *const n3dsSpeciesNames[808] = {
-+  "", "Bulbasaur", "Ivysaur", "Venusaur", "Charmander", "Charmeleon", "Charizard", "Squirtle", "Wartortle",
-+  "Blastoise", "Caterpie", "Metapod", "Butterfree", "Weedle", "Kakuna", "Beedrill", "Pidgey", "Pidgeotto", "Pidgeot",
-+  "Rattata", "Raticate", "Spearow", "Fearow", "Ekans", "Arbok", "Pikachu", "Raichu", "Sandshrew", "Sandslash",
-+  "Nidoran♀", "Nidorina", "Nidoqueen", "Nidoran♂", "Nidorino", "Nidoking", "Clefairy", "Clefable", "Vulpix",
-+  "Ninetales", "Jigglypuff", "Wigglytuff", "Zubat", "Golbat", "Oddish", "Gloom", "Vileplume", "Paras", "Parasect",
-+  "Venonat", "Venomoth", "Diglett", "Dugtrio", "Meowth", "Persian", "Psyduck", "Golduck", "Mankey", "Primeape",
-+  "Growlithe", "Arcanine", "Poliwag", "Poliwhirl", "Poliwrath", "Abra", "Kadabra", "Alakazam", "Machop", "Machoke",
-+  "Machamp", "Bellsprout", "Weepinbell", "Victreebel", "Tentacool", "Tentacruel", "Geodude", "Graveler", "Golem",
-+  "Ponyta", "Rapidash", "Slowpoke", "Slowbro", "Magnemite", "Magneton", "Farfetch'd", "Doduo", "Dodrio", "Seel",
-+  "Dewgong", "Grimer", "Muk", "Shellder", "Cloyster", "Gastly", "Haunter", "Gengar", "Onix", "Drowzee", "Hypno",
-+  "Krabby", "Kingler", "Voltorb", "Electrode", "Exeggcute", "Exeggutor", "Cubone", "Marowak", "Hitmonlee",
-+  "Hitmonchan", "Lickitung", "Koffing", "Weezing", "Rhyhorn", "Rhydon", "Chansey", "Tangela", "Kangaskhan", "Horsea",
-+  "Seadra", "Goldeen", "Seaking", "Staryu", "Starmie", "Mr. Mime", "Scyther", "Jynx", "Electabuzz", "Magmar", "Pinsir",
-+  "Tauros", "Magikarp", "Gyarados", "Lapras", "Ditto", "Eevee", "Vaporeon", "Jolteon", "Flareon", "Porygon", "Omanyte",
-+  "Omastar", "Kabuto", "Kabutops", "Aerodactyl", "Snorlax", "Articuno", "Zapdos", "Moltres", "Dratini", "Dragonair",
-+  "Dragonite", "Mewtwo", "Mew", "Chikorita", "Bayleef", "Meganium", "Cyndaquil", "Quilava", "Typhlosion", "Totodile",
-+  "Croconaw", "Feraligatr", "Sentret", "Furret", "Hoothoot", "Noctowl", "Ledyba", "Ledian", "Spinarak", "Ariados",
-+  "Crobat", "Chinchou", "Lanturn", "Pichu", "Cleffa", "Igglybuff", "Togepi", "Togetic", "Natu", "Xatu", "Mareep",
-+  "Flaaffy", "Ampharos", "Bellossom", "Marill", "Azumarill", "Sudowoodo", "Politoed", "Hoppip", "Skiploom", "Jumpluff",
-+  "Aipom", "Sunkern", "Sunflora", "Yanma", "Wooper", "Quagsire", "Espeon", "Umbreon", "Murkrow", "Slowking",
-+  "Misdreavus", "Unown", "Wobbuffet", "Girafarig", "Pineco", "Forretress", "Dunsparce", "Gligar", "Steelix",
-+  "Snubbull", "Granbull", "Qwilfish", "Scizor", "Shuckle", "Heracross", "Sneasel", "Teddiursa", "Ursaring", "Slugma",
-+  "Magcargo", "Swinub", "Piloswine", "Corsola", "Remoraid", "Octillery", "Delibird", "Mantine", "Skarmory", "Houndour",
-+  "Houndoom", "Kingdra", "Phanpy", "Donphan", "Porygon2", "Stantler", "Smeargle", "Tyrogue", "Hitmontop", "Smoochum",
-+  "Elekid", "Magby", "Miltank", "Blissey", "Raikou", "Entei", "Suicune", "Larvitar", "Pupitar", "Tyranitar", "Lugia",
-+  "Ho-Oh", "Celebi", "Treecko", "Grovyle", "Sceptile", "Torchic", "Combusken", "Blaziken", "Mudkip", "Marshtomp",
-+  "Swampert", "Poochyena", "Mightyena", "Zigzagoon", "Linoone", "Wurmple", "Silcoon", "Beautifly", "Cascoon", "Dustox",
-+  "Lotad", "Lombre", "Ludicolo", "Seedot", "Nuzleaf", "Shiftry", "Taillow", "Swellow", "Wingull", "Pelipper", "Ralts",
-+  "Kirlia", "Gardevoir", "Surskit", "Masquerain", "Shroomish", "Breloom", "Slakoth", "Vigoroth", "Slaking", "Nincada",
-+  "Ninjask", "Shedinja", "Whismur", "Loudred", "Exploud", "Makuhita", "Hariyama", "Azurill", "Nosepass", "Skitty",
-+  "Delcatty", "Sableye", "Mawile", "Aron", "Lairon", "Aggron", "Meditite", "Medicham", "Electrike", "Manectric",
-+  "Plusle", "Minun", "Volbeat", "Illumise", "Roselia", "Gulpin", "Swalot", "Carvanha", "Sharpedo", "Wailmer",
-+  "Wailord", "Numel", "Camerupt", "Torkoal", "Spoink", "Grumpig", "Spinda", "Trapinch", "Vibrava", "Flygon", "Cacnea",
-+  "Cacturne", "Swablu", "Altaria", "Zangoose", "Seviper", "Lunatone", "Solrock", "Barboach", "Whiscash", "Corphish",
-+  "Crawdaunt", "Baltoy", "Claydol", "Lileep", "Cradily", "Anorith", "Armaldo", "Feebas", "Milotic", "Castform",
-+  "Kecleon", "Shuppet", "Banette", "Duskull", "Dusclops", "Tropius", "Chimecho", "Absol", "Wynaut", "Snorunt",
-+  "Glalie", "Spheal", "Sealeo", "Walrein", "Clamperl", "Huntail", "Gorebyss", "Relicanth", "Luvdisc", "Bagon",
-+  "Shelgon", "Salamence", "Beldum", "Metang", "Metagross", "Regirock", "Regice", "Registeel", "Latias", "Latios",
-+  "Kyogre", "Groudon", "Rayquaza", "Jirachi", "Deoxys", "Turtwig", "Grotle", "Torterra", "Chimchar", "Monferno",
-+  "Infernape", "Piplup", "Prinplup", "Empoleon", "Starly", "Staravia", "Staraptor", "Bidoof", "Bibarel", "Kricketot",
-+  "Kricketune", "Shinx", "Luxio", "Luxray", "Budew", "Roserade", "Cranidos", "Rampardos", "Shieldon", "Bastiodon",
-+  "Burmy", "Wormadam", "Mothim", "Combee", "Vespiquen", "Pachirisu", "Buizel", "Floatzel", "Cherubi", "Cherrim",
-+  "Shellos", "Gastrodon", "Ambipom", "Drifloon", "Drifblim", "Buneary", "Lopunny", "Mismagius", "Honchkrow", "Glameow",
-+  "Purugly", "Chingling", "Stunky", "Skuntank", "Bronzor", "Bronzong", "Bonsly", "Mime Jr.", "Happiny", "Chatot",
-+  "Spiritomb", "Gible", "Gabite", "Garchomp", "Munchlax", "Riolu", "Lucario", "Hippopotas", "Hippowdon", "Skorupi",
-+  "Drapion", "Croagunk", "Toxicroak", "Carnivine", "Finneon", "Lumineon", "Mantyke", "Snover", "Abomasnow", "Weavile",
-+  "Magnezone", "Lickilicky", "Rhyperior", "Tangrowth", "Electivire", "Magmortar", "Togekiss", "Yanmega", "Leafeon",
-+  "Glaceon", "Gliscor", "Mamoswine", "Porygon-Z", "Gallade", "Probopass", "Dusknoir", "Froslass", "Rotom", "Uxie",
-+  "Mesprit", "Azelf", "Dialga", "Palkia", "Heatran", "Regigigas", "Giratina", "Cresselia", "Phione", "Manaphy",
-+  "Darkrai", "Shaymin", "Arceus", "Victini", "Snivy", "Servine", "Serperior", "Tepig", "Pignite", "Emboar", "Oshawott",
-+  "Dewott", "Samurott", "Patrat", "Watchog", "Lillipup", "Herdier", "Stoutland", "Purrloin", "Liepard", "Pansage",
-+  "Simisage", "Pansear", "Simisear", "Panpour", "Simipour", "Munna", "Musharna", "Pidove", "Tranquill", "Unfezant",
-+  "Blitzle", "Zebstrika", "Roggenrola", "Boldore", "Gigalith", "Woobat", "Swoobat", "Drilbur", "Excadrill", "Audino",
-+  "Timburr", "Gurdurr", "Conkeldurr", "Tympole", "Palpitoad", "Seismitoad", "Throh", "Sawk", "Sewaddle", "Swadloon",
-+  "Leavanny", "Venipede", "Whirlipede", "Scolipede", "Cottonee", "Whimsicott", "Petilil", "Lilligant", "Basculin",
-+  "Sandile", "Krokorok", "Krookodile", "Darumaka", "Darmanitan", "Maractus", "Dwebble", "Crustle", "Scraggy",
-+  "Scrafty", "Sigilyph", "Yamask", "Cofagrigus", "Tirtouga", "Carracosta", "Archen", "Archeops", "Trubbish",
-+  "Garbodor", "Zorua", "Zoroark", "Minccino", "Cinccino", "Gothita", "Gothorita", "Gothitelle", "Solosis", "Duosion",
-+  "Reuniclus", "Ducklett", "Swanna", "Vanillite", "Vanillish", "Vanilluxe", "Deerling", "Sawsbuck", "Emolga",
-+  "Karrablast", "Escavalier", "Foongus", "Amoonguss", "Frillish", "Jellicent", "Alomomola", "Joltik", "Galvantula",
-+  "Ferroseed", "Ferrothorn", "Klink", "Klang", "Klinklang", "Tynamo", "Eelektrik", "Eelektross", "Elgyem", "Beheeyem",
-+  "Litwick", "Lampent", "Chandelure", "Axew", "Fraxure", "Haxorus", "Cubchoo", "Beartic", "Cryogonal", "Shelmet",
-+  "Accelgor", "Stunfisk", "Mienfoo", "Mienshao", "Druddigon", "Golett", "Golurk", "Pawniard", "Bisharp", "Bouffalant",
-+  "Rufflet", "Braviary", "Vullaby", "Mandibuzz", "Heatmor", "Durant", "Deino", "Zweilous", "Hydreigon", "Larvesta",
-+  "Volcarona", "Cobalion", "Terrakion", "Virizion", "Tornadus", "Thundurus", "Reshiram", "Zekrom", "Landorus",
-+  "Kyurem", "Keldeo", "Meloetta", "Genesect", "Chespin", "Quilladin", "Chesnaught", "Fennekin", "Braixen", "Delphox",
-+  "Froakie", "Frogadier", "Greninja", "Bunnelby", "Diggersby", "Fletchling", "Fletchinder", "Talonflame", "Scatterbug",
-+  "Spewpa", "Vivillon", "Litleo", "Pyroar", "Flabebe", "Floette", "Florges", "Skiddo", "Gogoat", "Pancham", "Pangoro",
-+  "Furfrou", "Espurr", "Meowstic", "Honedge", "Doublade", "Aegislash", "Spritzee", "Aromatisse", "Swirlix", "Slurpuff",
-+  "Inkay", "Malamar", "Binacle", "Barbaracle", "Skrelp", "Dragalge", "Clauncher", "Clawitzer", "Helioptile",
-+  "Heliolisk", "Tyrunt", "Tyrantrum", "Amaura", "Aurorus", "Sylveon", "Hawlucha", "Dedenne", "Carbink", "Goomy",
-+  "Sliggoo", "Goodra", "Klefki", "Phantump", "Trevenant", "Pumpkaboo", "Gourgeist", "Bergmite", "Avalugg", "Noibat",
-+  "Noivern", "Xerneas", "Yveltal", "Zygarde", "Diancie", "Hoopa", "Volcanion", "Rowlet", "Dartrix", "Decidueye",
-+  "Litten", "Torracat", "Incineroar", "Popplio", "Brionne", "Primarina", "Pikipek", "Trumbeak", "Toucannon", "Yungoos",
-+  "Gumshoos", "Grubbin", "Charjabug", "Vikavolt", "Crabrawler", "Crabominable", "Oricorio", "Cutiefly", "Ribombee",
-+  "Rockruff", "Lycanroc", "Wishiwashi", "Mareanie", "Toxapex", "Mudbray", "Mudsdale", "Dewpider", "Araquanid",
-+  "Fomantis", "Lurantis", "Morelull", "Shiinotic", "Salandit", "Salazzle", "Stufful", "Bewear", "Bounsweet", "Steenee",
-+  "Tsareena", "Comfey", "Oranguru", "Passimian", "Wimpod", "Golisopod", "Sandygast", "Palossand", "Pyukumuku",
-+  "Type: Null", "Silvally", "Minior", "Komala", "Turtonator", "Togedemaru", "Mimikyu", "Bruxish", "Drampa", "Dhelmise",
-+  "Jangmo-o", "Hakamo-o", "Kommo-o", "Tapu Koko", "Tapu Lele", "Tapu Bulu", "Tapu Fini", "Cosmog", "Cosmoem",
-+  "Solgaleo", "Lunala", "Nihilego", "Buzzwole", "Pheromosa", "Xurkitree", "Celesteela", "Kartana", "Guzzlord",
-+  "Necrozma", "Magearna", "Marshadow", "Poipole", "Naganadel", "Stakataka", "Blacephalon", "Zeraora",
-+};
-+static const char *const n3dsMoveNames[622] = {
-+  "", "Pound", "Karate Chop", "DoubleSlap", "Comet Punch", "Mega Punch", "Pay Day", "Fire Punch", "Ice Punch",
-+  "ThunderPunch", "Scratch", "ViceGrip", "Guillotine", "Razor Wind", "Swords Dance", "Cut", "Gust", "Wing Attack",
-+  "Whirlwind", "Fly", "Bind", "Slam", "Vine Whip", "Stomp", "Double Kick", "Mega Kick", "Jump Kick", "Rolling Kick",
-+  "Sand-Attack", "Headbutt", "Horn Attack", "Fury Attack", "Horn Drill", "Tackle", "Body Slam", "Wrap", "Take Down",
-+  "Thrash", "Double-Edge", "Tail Whip", "Poison Sting", "Twineedle", "Pin Missile", "Leer", "Bite", "Growl", "Roar",
-+  "Sing", "Supersonic", "SonicBoom", "Disable", "Acid", "Ember", "Flamethrower", "Mist", "Water Gun", "Hydro Pump",
-+  "Surf", "Ice Beam", "Blizzard", "Psybeam", "BubbleBeam", "Aurora Beam", "Hyper Beam", "Peck", "Drill Peck",
-+  "Submission", "Low Kick", "Counter", "Seismic Toss", "Strength", "Absorb", "Mega Drain", "Leech Seed", "Growth",
-+  "Razor Leaf", "SolarBeam", "PoisonPowder", "Stun Spore", "Sleep Powder", "Petal Dance", "String Shot", "Dragon Rage",
-+  "Fire Spin", "ThunderShock", "Thunderbolt", "Thunder Wave", "Thunder", "Rock Throw", "Earthquake", "Fissure", "Dig",
-+  "Toxic", "Confusion", "Psychic", "Hypnosis", "Meditate", "Agility", "Quick Attack", "Rage", "Teleport",
-+  "Night Shade", "Mimic", "Screech", "Double Team", "Recover", "Harden", "Minimize", "SmokeScreen", "Confuse Ray",
-+  "Withdraw", "Defense Curl", "Barrier", "Light Screen", "Haze", "Reflect", "Focus Energy", "Bide", "Metronome",
-+  "Mirror Move", "Selfdestruct", "Egg Bomb", "Lick", "Smog", "Sludge", "Bone Club", "Fire Blast", "Waterfall", "Clamp",
-+  "Swift", "Skull Bash", "Spike Cannon", "Constrict", "Amnesia", "Kinesis", "Softboiled", "Hi Jump Kick", "Glare",
-+  "Dream Eater", "Poison Gas", "Barrage", "Leech Life", "Lovely Kiss", "Sky Attack", "Transform", "Bubble",
-+  "Dizzy Punch", "Spore", "Flash", "Psywave", "Splash", "Acid Armor", "Crabhammer", "Explosion", "Fury Swipes",
-+  "Bonemerang", "Rest", "Rock Slide", "Hyper Fang", "Sharpen", "Conversion", "Tri Attack", "Super Fang", "Slash",
-+  "Substitute", "Struggle", "Sketch", "Triple Kick", "Thief", "Spider Web", "Mind Reader", "Nightmare", "Flame Wheel",
-+  "Snore", "Curse", "Flail", "Conversion 2", "Aeroblast", "Cotton Spore", "Reversal", "Spite", "Powder Snow",
-+  "Protect", "Mach Punch", "Scary Face", "Faint Attack", "Sweet Kiss", "Belly Drum", "Sludge Bomb", "Mud-Slap",
-+  "Octazooka", "Spikes", "Zap Cannon", "Foresight", "Destiny Bond", "Perish Song", "Icy Wind", "Detect", "Bone Rush",
-+  "Lock-On", "Outrage", "Sandstorm", "Giga Drain", "Endure", "Charm", "Rollout", "False Swipe", "Swagger",
-+  "Milk Drink", "Spark", "Fury Cutter", "Steel Wing", "Mean Look", "Attract", "Sleep Talk", "Heal Bell", "Return",
-+  "Present", "Frustration", "Safeguard", "Pain Split", "Sacred Fire", "Magnitude", "DynamicPunch", "Megahorn",
-+  "DragonBreath", "Baton Pass", "Encore", "Pursuit", "Rapid Spin", "Sweet Scent", "Iron Tail", "Metal Claw",
-+  "Vital Throw", "Morning Sun", "Synthesis", "Moonlight", "Hidden Power", "Cross Chop", "Twister", "Rain Dance",
-+  "Sunny Day", "Crunch", "Mirror Coat", "Psych Up", "ExtremeSpeed", "AncientPower", "Shadow Ball", "Future Sight",
-+  "Rock Smash", "Whirlpool", "Beat Up", "Fake Out", "Uproar", "Stockpile", "Spit Up", "Swallow", "Heat Wave", "Hail",
-+  "Torment", "Flatter", "Will-O-Wisp", "Memento", "Facade", "Focus Punch", "SmellingSalt", "Follow Me", "Nature Power",
-+  "Charge", "Taunt", "Helping Hand", "Trick", "Role Play", "Wish", "Assist", "Ingrain", "Superpower", "Magic Coat",
-+  "Recycle", "Revenge", "Brick Break", "Yawn", "Knock Off", "Endeavor", "Eruption", "Skill Swap", "Imprison",
-+  "Refresh", "Grudge", "Snatch", "Secret Power", "Dive", "Arm Thrust", "Camouflage", "Tail Glow", "Luster Purge",
-+  "Mist Ball", "FeatherDance", "Teeter Dance", "Blaze Kick", "Mud Sport", "Ice Ball", "Needle Arm", "Slack Off",
-+  "Hyper Voice", "Poison Fang", "Crush Claw", "Blast Burn", "Hydro Cannon", "Meteor Mash", "Astonish", "Weather Ball",
-+  "Aromatherapy", "Fake Tears", "Air Cutter", "Overheat", "Odor Sleuth", "Rock Tomb", "Silver Wind", "Metal Sound",
-+  "GrassWhistle", "Tickle", "Cosmic Power", "Water Spout", "Signal Beam", "Shadow Punch", "Extrasensory",
-+  "Sky Uppercut", "Sand Tomb", "Sheer Cold", "Muddy Water", "Bullet Seed", "Aerial Ace", "Icicle Spear",
-+  "Iron Defense", "Block", "Howl", "Dragon Claw", "Frenzy Plant", "Bulk Up", "Bounce", "Mud Shot", "Poison Tail",
-+  "Covet", "Volt Tackle", "Magical Leaf", "Water Sport", "Calm Mind", "Leaf Blade", "Dragon Dance", "Rock Blast",
-+  "Shock Wave", "Water Pulse", "Doom Desire", "Psycho Boost", "Roost", "Gravity", "Miracle Eye", "Wake-Up Slap",
-+  "Hammer Arm", "Gyro Ball", "Healing Wish", "Brine", "Natural Gift", "Feint", "Pluck", "Tailwind", "Acupressure",
-+  "Metal Burst", "U-turn", "Close Combat", "Payback", "Assurance", "Embargo", "Fling", "Psycho Shift", "Trump Card",
-+  "Heal Block", "Wring Out", "Power Trick", "Gastro Acid", "Lucky Chant", "Me First", "Copycat", "Power Swap",
-+  "Guard Swap", "Punishment", "Last Resort", "Worry Seed", "Sucker Punch", "Toxic Spikes", "Heart Swap", "Aqua Ring",
-+  "Magnet Rise", "Flare Blitz", "Force Palm", "Aura Sphere", "Rock Polish", "Poison Jab", "Dark Pulse", "Night Slash",
-+  "Aqua Tail", "Seed Bomb", "Air Slash", "X-Scissor", "Bug Buzz", "Dragon Pulse", "Dragon Rush", "Power Gem",
-+  "Drain Punch", "Vacuum Wave", "Focus Blast", "Energy Ball", "Brave Bird", "Earth Power", "Switcheroo", "Giga Impact",
-+  "Nasty Plot", "Bullet Punch", "Avalanche", "Ice Shard", "Shadow Claw", "Thunder Fang", "Ice Fang", "Fire Fang",
-+  "Shadow Sneak", "Mud Bomb", "Psycho Cut", "Zen Headbutt", "Mirror Shot", "Flash Cannon", "Rock Climb", "Defog",
-+  "Trick Room", "Draco Meteor", "Discharge", "Lava Plume", "Leaf Storm", "Power Whip", "Rock Wrecker", "Cross Poison",
-+  "Gunk Shot", "Iron Head", "Magnet Bomb", "Stone Edge", "Captivate", "Stealth Rock", "Grass Knot", "Chatter",
-+  "Judgment", "Bug Bite", "Charge Beam", "Wood Hammer", "Aqua Jet", "Attack Order", "Defend Order", "Heal Order",
-+  "Head Smash", "Double Hit", "Roar of Time", "Spacial Rend", "Lunar Dance", "Crush Grip", "Magma Storm", "Dark Void",
-+  "Seed Flare", "Ominous Wind", "Shadow Force", "Hone Claws", "Wide Guard", "Guard Split", "Power Split",
-+  "Wonder Room", "Psyshock", "Venoshock", "Autotomize", "Rage Powder", "Telekinesis", "Magic Room", "Smack Down",
-+  "Storm Throw", "Flame Burst", "Sludge Wave", "Quiver Dance", "Heavy Slam", "Synchronoise", "Electro Ball", "Soak",
-+  "Flame Charge", "Coil", "Low Sweep", "Acid Spray", "Foul Play", "Simple Beam", "Entrainment", "After You", "Round",
-+  "Echoed Voice", "Chip Away", "Clear Smog", "Stored Power", "Quick Guard", "Ally Switch", "Scald", "Shell Smash",
-+  "Heal Pulse", "Hex", "Sky Drop", "Shift Gear", "Circle Throw", "Incinerate", "Quash", "Acrobatics", "Reflect Type",
-+  "Retaliate", "Final Gambit", "Bestow", "Inferno", "Water Pledge", "Fire Pledge", "Grass Pledge", "Volt Switch",
-+  "Struggle Bug", "Bulldoze", "Frost Breath", "Dragon Tail", "Work Up", "Electroweb", "Wild Charge", "Drill Run",
-+  "Dual Chop", "Heart Stamp", "Horn Leech", "Sacred Sword", "Razor Shell", "Heat Crash", "Leaf Tornado", "Steamroller",
-+  "Cotton Guard", "Night Daze", "Psystrike", "Tail Slap", "Hurricane", "Head Charge", "Gear Grind", "Searing Shot",
-+  "Techno Blast", "Relic Song", "Secret Sword", "Glaciate", "Bolt Strike", "Blue Flare", "Fiery Dance", "Freeze Shock",
-+  "Ice Burn", "Snarl", "Icicle Crash", "V-create", "Fusion Flare", "Fusion Bolt", "Flying Press", "Mat Block", "Belch",
-+  "Rototiller", "Sticky Web", "Fell Stinger", "Phantom Force", "Trick-or-Treat", "Noble Roar", "Ion Deluge",
-+  "Parabolic Charge", "Forest's Curse", "Petal Blizzard", "Freeze-Dry", "Disarming Voice", "Parting Shot",
-+  "Topsy-Turvy", "Draining Kiss", "Crafty Shield", "Flower Shield", "Grassy Terrain", "Misty Terrain", "Electrify",
-+  "Play Rough", "Fairy Wind", "Moonblast", "Boomburst", "Fairy Lock", "King's Shield", "Play Nice", "Confide",
-+  "Diamond Storm", "Steam Eruption", "Hyperspace Hole", "Water Shuriken", "Mystical Fire", "Spiky Shield",
-+  "Aromatic Mist", "Eerie Impulse", "Venom Drench", "Powder", "Geomancy", "Magnetic Flux", "Happy Hour",
-+  "Electric Terrain", "Dazzling Gleam", "Celebrate", "Hold Hands", "Baby-Doll Eyes", "Nuzzle", "Hold Back",
-+  "Infestation", "Power-Up Punch", "Oblivion Wing", "Thousand Arrows", "Thousand Waves", "Land's Wrath",
-+  "Light of Ruin", "Origin Pulse", "Precipice Blades", "Dragon Ascent", "Hyperspace Fury",
-+};
-+static const char *const n3dsAbilityNames[234] = {
-+  "", "Stench", "Drizzle", "Speed Boost", "Battle Armor", "Sturdy", "Damp", "Limber", "Sand Veil", "Static",
-+  "Volt Absorb", "Water Absorb", "Oblivious", "Cloud Nine", "Compound Eyes", "Insomnia", "Color Change", "Immunity",
-+  "Flash Fire", "Shield Dust", "Own Tempo", "Suction Cups", "Intimidate", "Shadow Tag", "Rough Skin", "Wonder Guard",
-+  "Levitate", "Effect Spore", "Synchronize", "Clear Body", "Natural Cure", "Lightning Rod", "Serene Grace",
-+  "Swift Swim", "Chlorophyll", "Illuminate", "Trace", "Huge Power", "Poison Point", "Inner Focus", "Magma Armor",
-+  "Water Veil", "Magnet Pull", "Soundproof", "Rain Dish", "Sand Stream", "Pressure", "Thick Fat", "Early Bird",
-+  "Flame Body", "Run Away", "Keen Eye", "Hyper Cutter", "Pickup", "Truant", "Hustle", "Cute Charm", "Plus", "Minus",
-+  "Forecast", "Sticky Hold", "Shed Skin", "Guts", "Marvel Scale", "Liquid Ooze", "Overgrow", "Blaze", "Torrent",
-+  "Swarm", "Rock Head", "Drought", "Arena Trap", "Vital Spirit", "White Smoke", "Pure Power", "Shell Armor",
-+  "Air Lock", "Tangled Feet", "Motor Drive", "Rivalry", "Steadfast", "Snow Cloak", "Gluttony", "Anger Point",
-+  "Unburden", "Heatproof", "Simple", "Dry Skin", "Download", "Iron Fist", "Poison Heal", "Adaptability", "Skill Link",
-+  "Hydration", "Solar Power", "Quick Feet", "Normalize", "Sniper", "Magic Guard", "No Guard", "Stall", "Technician",
-+  "Leaf Guard", "Klutz", "Mold Breaker", "Super Luck", "Aftermath", "Anticipation", "Forewarn", "Unaware",
-+  "Tinted Lens", "Filter", "Slow Start", "Scrappy", "Storm Drain", "Ice Body", "Solid Rock", "Snow Warning",
-+  "Honey Gather", "Frisk", "Reckless", "Multitype", "Flower Gift", "Bad Dreams", "Pickpocket", "Sheer Force",
-+  "Contrary", "Unnerve", "Defiant", "Defeatist", "Cursed Body", "Healer", "Friend Guard", "Weak Armor", "Heavy Metal",
-+  "Light Metal", "Multiscale", "Toxic Boost", "Flare Boost", "Harvest", "Telepathy", "Moody", "Overcoat",
-+  "Poison Touch", "Regenerator", "Big Pecks", "Sand Rush", "Wonder Skin", "Analytic", "Illusion", "Imposter",
-+  "Infiltrator", "Mummy", "Moxie", "Justified", "Rattled", "Magic Bounce", "Sap Sipper", "Prankster", "Sand Force",
-+  "Iron Barbs", "Zen Mode", "Victory Star", "Turboblaze", "Teravolt", "Aroma Veil", "Flower Veil", "Cheek Pouch",
-+  "Protean", "Fur Coat", "Magician", "Bulletproof", "Competitive", "Strong Jaw", "Refrigerate", "Sweet Veil",
-+  "Stance Change", "Gale Wings", "Mega Launcher", "Grass Pelt", "Symbiosis", "Tough Claws", "Pixilate", "Gooey",
-+  "Aerilate", "Parental Bond", "Dark Aura", "Fairy Aura", "Aura Break", "Primordial Sea", "Desolate Land",
-+  "Delta Stream", "Stamina", "Wimp Out", "Emergency Exit", "Water Compaction", "Merciless", "Shields Down", "Stakeout",
-+  "Water Bubble", "Steelworker", "Berserk", "Slush Rush", "Long Reach", "Liquid Voice", "Triage", "Galvanize",
-+  "Surge Surfer", "Schooling", "Disguise", "Battle Bond", "Power Construct", "Corrosion", "Comatose",
-+  "Queenly Majesty", "Innards Out", "Dancer", "Battery", "Fluffy", "Dazzling", "Soul-Heart", "Tangling Hair",
-+  "Receiver", "Power of Alchemy", "Beast Boost", "RKS System", "Electric Surge", "Psychic Surge", "Misty Surge",
-+  "Grassy Surge", "Full Metal Body", "Shadow Shield", "Prism Armor", "Neuroforce",
-+};
-+static const char *const n3dsNatureNames[25] = {"Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish", "Lax", "Timid", "Hasty", "Serious", "Jolly", "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm", "Gentle", "Sassy", "Careful", "Quirky"};
-+#endif
-diff --git a/linux/n3ds_names2.h b/linux/n3ds_names2.h
-new file mode 100644
-index 0000000..6127ac4
---- /dev/null
-+++ b/linux/n3ds_names2.h
-@@ -0,0 +1,207 @@
-+/* Name lists the party screen's info page uses: held items (ids 0-959), the Gen 7 moves that n3ds_names.h lacks (622-742), met
-+ * locations (X / Y + Omega Ruby / Alpha Sapphire, then Sun / Moon) and the ball names. From PKHeX's English text resources
-+ * (kwsch/PKHeX, GPL-3.0), reduced to ASCII. */
-+#ifndef PD_N3DS_NAMES2_H
-+#define PD_N3DS_NAMES2_H
-+#define N3DS_ITEMS_MAX 960
-+#define N3DS_MOVE7_FIRST 622
-+#define N3DS_MOVE7_LAST 742
-+#define N3DS_LOC_XY_MAX 355
-+#define N3DS_LOC_SM_MAX 234
-+static const char *const n3dsItemNames[960] = {
-+  "None", "Master Ball", "Ultra Ball", "Great Ball", "Poke Ball", "Safari Ball", "Net Ball", "Dive Ball", "Nest Ball",
-+  "Repeat Ball", "Timer Ball", "Luxury Ball", "Premier Ball", "Dusk Ball", "Heal Ball", "Quick Ball", "Cherish Ball",
-+  "Potion", "Antidote", "Burn Heal", "Ice Heal", "Awakening", "Paralyze Heal", "Full Restore", "Max Potion", "Hyper Potion",
-+  "Super Potion", "Full Heal", "Revive", "Max Revive", "Fresh Water", "Soda Pop", "Lemonade", "Moomoo Milk", "Energy Powder",
-+  "Energy Root", "Heal Powder", "Revival Herb", "Ether", "Max Ether", "Elixir", "Max Elixir", "Lava Cookie", "Berry Juice",
-+  "Sacred Ash", "HP Up", "Protein", "Iron", "Carbos", "Calcium", "Rare Candy", "PP Up", "Zinc", "PP Max", "Old Gateau",
-+  "Guard Spec.", "Dire Hit", "X Attack", "X Defense", "X Speed", "X Accuracy", "X Sp. Atk", "X Sp. Def", "Poke Doll",
-+  "Fluffy Tail", "Blue Flute", "Yellow Flute", "Red Flute", "Black Flute", "White Flute", "Shoal Salt", "Shoal Shell",
-+  "Red Shard", "Blue Shard", "Yellow Shard", "Green Shard", "Super Repel", "Max Repel", "Escape Rope", "Repel", "Sun Stone",
-+  "Moon Stone", "Fire Stone", "Thunder Stone", "Water Stone", "Leaf Stone", "Tiny Mushroom", "Big Mushroom", "Pearl",
-+  "Big Pearl", "Stardust", "Star Piece", "Nugget", "Heart Scale", "Honey", "Growth Mulch", "Damp Mulch", "Stable Mulch",
-+  "Gooey Mulch", "Root Fossil", "Claw Fossil", "Helix Fossil", "Dome Fossil", "Old Amber", "Armor Fossil", "Skull Fossil",
-+  "Rare Bone", "Shiny Stone", "Dusk Stone", "Dawn Stone", "Oval Stone", "Odd Keystone", "Griseous Orb", "Tea", "???",
-+  "Autograph", "Douse Drive", "Shock Drive", "Burn Drive", "Chill Drive", "???", "Pokemon Box Link", "Medicine Pocket",
-+  "TM Case", "Candy Jar", "Power-Up Pocket", "Clothing Trunk", "Catching Pocket", "Battle Pocket", "???", "???", "???",
-+  "???", "???", "Sweet Heart", "Adamant Orb", "Lustrous Orb", "Greet Mail", "Favored Mail", "RSVP Mail", "Thanks Mail",
-+  "Inquiry Mail", "Like Mail", "Reply Mail", "Bridge Mail S", "Bridge Mail D", "Bridge Mail T", "Bridge Mail V", "Bridge Mail M",
-+  "Cheri Berry", "Chesto Berry", "Pecha Berry", "Rawst Berry", "Aspear Berry", "Leppa Berry", "Oran Berry", "Persim Berry",
-+  "Lum Berry", "Sitrus Berry", "Figy Berry", "Wiki Berry", "Mago Berry", "Aguav Berry", "Iapapa Berry", "Razz Berry",
-+  "Bluk Berry", "Nanab Berry", "Wepear Berry", "Pinap Berry", "Pomeg Berry", "Kelpsy Berry", "Qualot Berry", "Hondew Berry",
-+  "Grepa Berry", "Tamato Berry", "Cornn Berry", "Magost Berry", "Rabuta Berry", "Nomel Berry", "Spelon Berry", "Pamtre Berry",
-+  "Watmel Berry", "Durin Berry", "Belue Berry", "Occa Berry", "Passho Berry", "Wacan Berry", "Rindo Berry", "Yache Berry",
-+  "Chople Berry", "Kebia Berry", "Shuca Berry", "Coba Berry", "Payapa Berry", "Tanga Berry", "Charti Berry", "Kasib Berry",
-+  "Haban Berry", "Colbur Berry", "Babiri Berry", "Chilan Berry", "Liechi Berry", "Ganlon Berry", "Salac Berry", "Petaya Berry",
-+  "Apicot Berry", "Lansat Berry", "Starf Berry", "Enigma Berry", "Micle Berry", "Custap Berry", "Jaboca Berry", "Rowap Berry",
-+  "Bright Powder", "White Herb", "Macho Brace", "Exp. Share", "Quick Claw", "Soothe Bell", "Mental Herb", "Choice Band",
-+  "King's Rock", "Silver Powder", "Amulet Coin", "Cleanse Tag", "Soul Dew", "Deep Sea Tooth", "Deep Sea Scale", "Smoke Ball",
-+  "Everstone", "Focus Band", "Lucky Egg", "Scope Lens", "Metal Coat", "Leftovers", "Dragon Scale", "Light Ball", "Soft Sand",
-+  "Hard Stone", "Miracle Seed", "Black Glasses", "Black Belt", "Magnet", "Mystic Water", "Sharp Beak", "Poison Barb",
-+  "Never-Melt Ice", "Spell Tag", "Twisted Spoon", "Charcoal", "Dragon Fang", "Silk Scarf", "Upgrade", "Shell Bell",
-+  "Sea Incense", "Lax Incense", "Lucky Punch", "Metal Powder", "Thick Club", "Leek", "Red Scarf", "Blue Scarf", "Pink Scarf",
-+  "Green Scarf", "Yellow Scarf", "Wide Lens", "Muscle Band", "Wise Glasses", "Expert Belt", "Light Clay", "Life Orb",
-+  "Power Herb", "Toxic Orb", "Flame Orb", "Quick Powder", "Focus Sash", "Zoom Lens", "Metronome", "Iron Ball", "Lagging Tail",
-+  "Destiny Knot", "Black Sludge", "Icy Rock", "Smooth Rock", "Heat Rock", "Damp Rock", "Grip Claw", "Choice Scarf",
-+  "Sticky Barb", "Power Bracer", "Power Belt", "Power Lens", "Power Band", "Power Anklet", "Power Weight", "Shed Shell",
-+  "Big Root", "Choice Specs", "Flame Plate", "Splash Plate", "Zap Plate", "Meadow Plate", "Icicle Plate", "Fist Plate",
-+  "Toxic Plate", "Earth Plate", "Sky Plate", "Mind Plate", "Insect Plate", "Stone Plate", "Spooky Plate", "Draco Plate",
-+  "Dread Plate", "Iron Plate", "Odd Incense", "Rock Incense", "Full Incense", "Wave Incense", "Rose Incense", "Luck Incense",
-+  "Pure Incense", "Protector", "Electirizer", "Magmarizer", "Dubious Disc", "Reaper Cloth", "Razor Claw", "Razor Fang",
-+  "TM01", "TM02", "TM03", "TM04", "TM05", "TM06", "TM07", "TM08", "TM09", "TM10", "TM11", "TM12", "TM13", "TM14", "TM15",
-+  "TM16", "TM17", "TM18", "TM19", "TM20", "TM21", "TM22", "TM23", "TM24", "TM25", "TM26", "TM27", "TM28", "TM29", "TM30",
-+  "TM31", "TM32", "TM33", "TM34", "TM35", "TM36", "TM37", "TM38", "TM39", "TM40", "TM41", "TM42", "TM43", "TM44", "TM45",
-+  "TM46", "TM47", "TM48", "TM49", "TM50", "TM51", "TM52", "TM53", "TM54", "TM55", "TM56", "TM57", "TM58", "TM59", "TM60",
-+  "TM61", "TM62", "TM63", "TM64", "TM65", "TM66", "TM67", "TM68", "TM69", "TM70", "TM71", "TM72", "TM73", "TM74", "TM75",
-+  "TM76", "TM77", "TM78", "TM79", "TM80", "TM81", "TM82", "TM83", "TM84", "TM85", "TM86", "TM87", "TM88", "TM89", "TM90",
-+  "TM91", "TM92", "HM01", "HM02", "HM03", "HM04", "HM05", "HM06", "???", "???", "Explorer Kit", "Loot Sack", "Rule Book",
-+  "Poke Radar", "Point Card", "Guidebook", "Sticker Case", "Fashion Case", "Sticker Bag", "Pal Pad", "Works Key", "Old Charm",
-+  "Galactic Key", "Red Chain", "Town Map", "Vs. Seeker", "Coin Case", "Old Rod", "Good Rod", "Super Rod", "Sprayduck",
-+  "Poffin Case", "Bike", "Suite Key", "Oak's Letter", "Lunar Feather", "Member Card", "Azure Flute", "S.S. Ticket",
-+  "Contest Pass", "Magma Stone", "Parcel", "Coupon 1", "Coupon 2", "Coupon 3", "Storage Key", "Secret Medicine", "Vs. Recorder",
-+  "Gracidea", "Secret Key", "Apricorn Box", "Unown Report", "Berry Pots", "Dowsing Machine", "Blue Card", "Slowpoke Tail",
-+  "Clear Bell", "Card Key", "Basement Key", "Squirt Bottle", "Red Scale", "Lost Item", "Pass", "Machine Part", "Silver Feather",
-+  "Rainbow Feather", "Mystery Egg", "Red Apricorn", "Blue Apricorn", "Yellow Apricorn", "Green Apricorn", "Pink Apricorn",
-+  "White Apricorn", "Black Apricorn", "Fast Ball", "Level Ball", "Lure Ball", "Heavy Ball", "Love Ball", "Friend Ball",
-+  "Moon Ball", "Sport Ball", "Park Ball", "Photo Album", "GB Sounds", "Tidal Bell", "Rage Candy Bar", "Data Card 01",
-+  "Data Card 02", "Data Card 03", "Data Card 04", "Data Card 05", "Data Card 06", "Data Card 07", "Data Card 08", "Data Card 09",
-+  "Data Card 10", "Data Card 11", "Data Card 12", "Data Card 13", "Data Card 14", "Data Card 15", "Data Card 16", "Data Card 17",
-+  "Data Card 18", "Data Card 19", "Data Card 20", "Data Card 21", "Data Card 22", "Data Card 23", "Data Card 24", "Data Card 25",
-+  "Data Card 26", "Data Card 27", "Jade Orb", "Lock Capsule", "Red Orb", "Blue Orb", "Enigma Stone", "Prism Scale",
-+  "Eviolite", "Float Stone", "Rocky Helmet", "Air Balloon", "Red Card", "Ring Target", "Binding Band", "Absorb Bulb",
-+  "Cell Battery", "Eject Button", "Fire Gem", "Water Gem", "Electric Gem", "Grass Gem", "Ice Gem", "Fighting Gem",
-+  "Poison Gem", "Ground Gem", "Flying Gem", "Psychic Gem", "Bug Gem", "Rock Gem", "Ghost Gem", "Dragon Gem", "Dark Gem",
-+  "Steel Gem", "Normal Gem", "Health Feather", "Muscle Feather", "Resist Feather", "Genius Feather", "Clever Feather",
-+  "Swift Feather", "Pretty Feather", "Cover Fossil", "Plume Fossil", "Liberty Pass", "Pass Orb", "Dream Ball", "Poke Toy",
-+  "Prop Case", "Dragon Skull", "Balm Mushroom", "Big Nugget", "Pearl String", "Comet Shard", "Relic Copper", "Relic Silver",
-+  "Relic Gold", "Relic Vase", "Relic Band", "Relic Statue", "Relic Crown", "Casteliacone", "Dire Hit 2", "X Speed 2",
-+  "X Sp. Atk 2", "X Sp. Def 2", "X Defense 2", "X Attack 2", "X Accuracy 2", "X Speed 3", "X Sp. Atk 3", "X Sp. Def 3",
-+  "X Defense 3", "X Attack 3", "X Accuracy 3", "X Speed 6", "X Sp. Atk 6", "X Sp. Def 6", "X Defense 6", "X Attack 6",
-+  "X Accuracy 6", "Ability Urge", "Item Drop", "Item Urge", "Reset Urge", "Dire Hit 3", "Light Stone", "Dark Stone",
-+  "TM93", "TM94", "TM95", "Xtransceiver", "???", "Gram 1", "Gram 2", "Gram 3", "Xtransceiver", "Medal Box", "DNA Splicers",
-+  "DNA Splicers", "Permit", "Oval Charm", "Shiny Charm", "Plasma Card", "Grubby Hanky", "Colress Machine", "Dropped Item",
-+  "Dropped Item", "Reveal Glass", "Weakness Policy", "Assault Vest", "Holo Caster", "Prof's Letter", "Roller Skates",
-+  "Pixie Plate", "Ability Capsule", "Whipped Dream", "Sachet", "Luminous Moss", "Snowball", "Safety Goggles", "Poke Flute",
-+  "Rich Mulch", "Surprise Mulch", "Boost Mulch", "Amaze Mulch", "Gengarite", "Gardevoirite", "Ampharosite", "Venusaurite",
-+  "Charizardite X", "Blastoisinite", "Mewtwonite X", "Mewtwonite Y", "Blazikenite", "Medichamite", "Houndoominite",
-+  "Aggronite", "Banettite", "Tyranitarite", "Scizorite", "Pinsirite", "Aerodactylite", "Lucarionite", "Abomasite",
-+  "Kangaskhanite", "Gyaradosite", "Absolite", "Charizardite Y", "Alakazite", "Heracronite", "Mawilite", "Manectite",
-+  "Garchompite", "Latiasite", "Latiosite", "Roseli Berry", "Kee Berry", "Maranga Berry", "Sprinklotad", "TM96", "TM97",
-+  "TM98", "TM99", "TM100", "Power Plant Pass", "Mega Ring", "Intriguing Stone", "Common Stone", "Discount Coupon",
-+  "Elevator Key", "TMV Pass", "Honor of Kalos", "Adventure Guide", "Strange Souvenir", "Lens Case", "Makeup Bag", "Travel Trunk",
-+  "Lumiose Galette", "Shalour Sable", "Jaw Fossil", "Sail Fossil", "Looker Ticket", "Bike", "Holo Caster", "Fairy Gem",
-+  "Mega Charm", "Mega Glove", "Mach Bike", "Acro Bike", "Wailmer Pail", "Devon Parts", "Soot Sack", "Basement Key",
-+  "Pokeblock Kit", "Letter", "Eon Ticket", "Scanner", "Go-Goggles", "Meteorite", "Key to Room 1", "Key to Room 2",
-+  "Key to Room 4", "Key to Room 6", "Storage Key", "Devon Scope", "S.S. Ticket", "HM07", "Devon Scuba Gear", "Contest Costume",
-+  "Contest Costume", "Magma Suit", "Aqua Suit", "Pair of Tickets", "Mega Bracelet", "Mega Pendant", "Mega Glasses",
-+  "Mega Anchor", "Mega Stickpin", "Mega Tiara", "Mega Anklet", "Meteorite", "Swampertite", "Sceptilite", "Sablenite",
-+  "Altarianite", "Galladite", "Audinite", "Metagrossite", "Sharpedonite", "Slowbronite", "Steelixite", "Pidgeotite",
-+  "Glalitite", "Diancite", "Prison Bottle", "Mega Cuff", "Cameruptite", "Lopunnite", "Salamencite", "Beedrillite",
-+  "Meteorite", "Meteorite", "Key Stone", "Meteorite Shard", "Eon Flute", "Normalium Z", "Firium Z", "Waterium Z", "Electrium Z",
-+  "Grassium Z", "Icium Z", "Fightinium Z", "Poisonium Z", "Groundium Z", "Flyinium Z", "Psychium Z", "Buginium Z",
-+  "Rockium Z", "Ghostium Z", "Dragonium Z", "Darkinium Z", "Steelium Z", "Fairium Z", "Pikanium Z", "Bottle Cap", "Gold Bottle Cap",
-+  "Z-Ring", "Decidium Z", "Incinium Z", "Primarium Z", "Tapunium Z", "Marshadium Z", "Aloraichium Z", "Snorlium Z",
-+  "Eevium Z", "Mewnium Z", "Normalium Z", "Firium Z", "Waterium Z", "Electrium Z", "Grassium Z", "Icium Z", "Fightinium Z",
-+  "Poisonium Z", "Groundium Z", "Flyinium Z", "Psychium Z", "Buginium Z", "Rockium Z", "Ghostium Z", "Dragonium Z",
-+  "Darkinium Z", "Steelium Z", "Fairium Z", "Pikanium Z", "Decidium Z", "Incinium Z", "Primarium Z", "Tapunium Z",
-+  "Marshadium Z", "Aloraichium Z", "Snorlium Z", "Eevium Z", "Mewnium Z", "Pikashunium Z", "Pikashunium Z", "???",
-+  "???", "???", "???", "Forage Bag", "Fishing Rod", "Professor's Mask", "Festival Ticket", "Sparkling Stone", "Adrenaline Orb",
-+  "Zygarde Cube", "???", "Ice Stone", "Ride Pager", "Beast Ball", "Big Malasada", "Red Nectar", "Yellow Nectar", "Pink Nectar",
-+  "Purple Nectar", "Sun Flute", "Moon Flute", "???", "Enigmatic Card", "Silver Razz Berry", "Golden Razz Berry", "Silver Nanab Berry",
-+  "Golden Nanab Berry", "Silver Pinap Berry", "Golden Pinap Berry", "???", "???", "???", "???", "???", "Secret Key",
-+  "S.S. Ticket", "Silph Scope", "Parcel", "Card Key", "Gold Teeth", "Lift Key", "Terrain Extender", "Protective Pads",
-+  "Electric Seed", "Psychic Seed", "Misty Seed", "Grassy Seed", "Stretchy Spring", "Chalky Stone", "Marble", "Lone Earring",
-+  "Beach Glass", "Gold Leaf", "Silver Leaf", "Polished Mud Ball", "Tropical Shell", "Leaf Letter", "Leaf Letter", "Small Bouquet",
-+  "???", "???", "???", "Lure", "Super Lure", "Max Lure", "Pewter Crunchies", "Fighting Memory", "Flying Memory", "Poison Memory",
-+  "Ground Memory", "Rock Memory", "Bug Memory", "Ghost Memory", "Steel Memory", "Fire Memory", "Water Memory", "Grass Memory",
-+  "Electric Memory", "Psychic Memory", "Ice Memory", "Dragon Memory", "Dark Memory", "Fairy Memory", "Solganium Z",
-+  "Lunalium Z", "Ultranecrozium Z", "Mimikium Z", "Lycanium Z", "Kommonium Z", "Solganium Z", "Lunalium Z", "Ultranecrozium Z",
-+  "Mimikium Z", "Lycanium Z", "Kommonium Z", "Z-Power Ring", "Pink Petal", "Orange Petal", "Blue Petal", "Red Petal",
-+  "Green Petal", "Yellow Petal", "Purple Petal", "Rainbow Flower", "Surge Badge", "N-Solarizer", "N-Lunarizer", "N-Solarizer",
-+  "N-Lunarizer", "Ilima's Normalium Z", "Left Poke Ball", "Roto Hatch", "Roto Bargain", "Roto Prize Money", "Roto Exp. Points",
-+  "Roto Friendship", "Roto Encounter", "Roto Stealth", "Roto HP Restore", "Roto PP Restore", "Roto Boost", "Roto Catch",
-+};
-+static const char *const n3dsMove7Names[121] = {
-+  "Breakneck Blitz", "Breakneck Blitz", "All-Out Pummeling", "All-Out Pummeling", "Supersonic Skystrike", "Supersonic Skystrike",
-+  "Acid Downpour", "Acid Downpour", "Tectonic Rage", "Tectonic Rage", "Continental Crush", "Continental Crush", "Savage Spin-Out",
-+  "Savage Spin-Out", "Never-Ending Nightmare", "Never-Ending Nightmare", "Corkscrew Crash", "Corkscrew Crash", "Inferno Overdrive",
-+  "Inferno Overdrive", "Hydro Vortex", "Hydro Vortex", "Bloom Doom", "Bloom Doom", "Gigavolt Havoc", "Gigavolt Havoc",
-+  "Shattered Psyche", "Shattered Psyche", "Subzero Slammer", "Subzero Slammer", "Devastating Drake", "Devastating Drake",
-+  "Black Hole Eclipse", "Black Hole Eclipse", "Twinkle Tackle", "Twinkle Tackle", "Catastropika", "Shore Up", "First Impression",
-+  "Baneful Bunker", "Spirit Shackle", "Darkest Lariat", "Sparkling Aria", "Ice Hammer", "Floral Healing", "High Horsepower",
-+  "Strength Sap", "Solar Blade", "Leafage", "Spotlight", "Toxic Thread", "Laser Focus", "Gear Up", "Throat Chop", "Pollen Puff",
-+  "Anchor Shot", "Psychic Terrain", "Lunge", "Fire Lash", "Power Trip", "Burn Up", "Speed Swap", "Smart Strike", "Purify",
-+  "Revelation Dance", "Core Enforcer", "Trop Kick", "Instruct", "Beak Blast", "Clanging Scales", "Dragon Hammer", "Brutal Swing",
-+  "Aurora Veil", "Sinister Arrow Raid", "Malicious Moonsault", "Oceanic Operetta", "Guardian of Alola", "Soul-Stealing 7-Star Strike",
-+  "Stoked Sparksurfer", "Pulverizing Pancake", "Extreme Evoboost", "Genesis Supernova", "Shell Trap", "Fleur Cannon",
-+  "Psychic Fangs", "Stomping Tantrum", "Shadow Bone", "Accelerock", "Liquidation", "Prismatic Laser", "Spectral Thief",
-+  "Sunsteel Strike", "Moongeist Beam", "Tearful Look", "Zing Zap", "Nature's Madness", "Multi-Attack", "10,000,000 Volt Thunderbolt",
-+  "Mind Blown", "Plasma Fists", "Photon Geyser", "Light That Burns the Sky", "Searing Sunraze Smash", "Menacing Moonraze Maelstrom",
-+  "Let's Snuggle Forever", "Splintered Stormshards", "Clangorous Soulblaze", "Zippy Zap", "Splishy Splash", "Floaty Fall",
-+  "Pika Papow", "Bouncy Bubble", "Buzzy Buzz", "Sizzly Slide", "Glitzy Glow", "Baddy Bad", "Sappy Seed", "Freezy Frost",
-+  "Sparkly Swirl", "Veevee Volley", "Double Iron Bash",
-+};
-+static const char *const n3dsLocXY[355] = {
-+  "------", "", "Mystery Zone", "", "Faraway Place", "", "Vaniville Town", "", "Route 1", "Vaniville Pathway", "Aquacorde Town",
-+  "", "Route 2", "Avance Trail", "Santalune Forest", "", "Route 3", "Ouvert Way", "Santalune City", "", "Route 4",
-+  "Parterre Way", "Lumiose City", "", "Prism Tower", "", "Lysandre Labs", "", "Route 5", "Versant Road", "Camphrier Town",
-+  "", "Shabboneau Castle", "", "Route 6", "Palais Lane", "Parfum Palace", "", "Route 7", "Rivi?re Walk", "Cyllage City",
-+  "", "Route 8", "Muraille Coast", "Ambrette Town", "", "Route 9", "Spikes Passage", "Battle Chateau", "", "Route 10",
-+  "Menhir Trail", "Geosenge Town", "", "Route 11", "Miroir Way", "Reflection Cave", "", "Shalour City", "", "Tower of Mastery",
-+  "", "Route 12", "Fourrage Road", "Coumarine City", "", "Route 13", "Lumiose Badlands", "Route 14", "Laverre Nature Trail",
-+  "Laverre City", "", "Poke Ball Factory", "", "Route 15", "Brun Way", "Dendemille Town", "", "Route 16", "Melancolie Path",
-+  "[~ 80]", "[~ 81]", "Frost Cavern", "", "Route 17", "Mamoswine Road", "Anistar City", "", "Route 18", "Vallee Etroite Way",
-+  "Couriway Town", "", "Route 19", "Grande Vallee Way", "Snowbelle City", "", "Route 20", "Winding Woods", "Pokemon Village",
-+  "", "Route 21", "Derni?re Way", "Route 22", "Detourner Way", "Victory Road", "", "Pokemon League", "", "Kiloude City",
-+  "", "Battle Maison", "", "Azure Bay", "", "Dendemille Gate", "", "Couriway Gate", "", "Ambrette Gate", "", "Lumiose Gate",
-+  "", "Shalour Gate", "", "Coumarine Gate", "", "Laverre Gate", "", "Anistar Gate", "", "Snowbelle Gate", "", "Glittering Cave",
-+  "", "Connecting Cave", "Zubat Roost", "Kalos Power Plant", "", "Team Flare Secret HQ", "", "Terminus Cave", "", "Lost Hotel",
-+  "", "Chamber of Emptiness", "", "Sea Spirit's Den", "", "Friend Safari", "", "Blazing Chamber", "", "Flood Chamber",
-+  "", "Ironworks Chamber", "", "Dragonmark Chamber", "", "Radiant Chamber", "", "Pokemon League Gate", "", "Lumiose Station",
-+  "", "Kiloude Station", "", "Ambrette Aquarium", "", "Unknown Dungeon", "", "Littleroot Town", "", "Oldale Town",
-+  "", "Dewford Town", "", "Lavaridge Town", "", "Fallarbor Town", "", "Verdanturf Town", "", "Pacifidlog Town", "",
-+  "Petalburg City", "", "Slateport City", "", "Mauville City", "", "Rustboro City", "", "Fortree City", "", "Lilycove City",
-+  "", "Mossdeep City", "", "Sootopolis City", "", "Ever Grande City", "", "Pokemon League", "", "Route 101", "", "Route 102",
-+  "", "Route 103", "", "Route 104", "", "Route 105", "", "Route 106", "", "Route 107", "", "Route 108", "", "Route 109",
-+  "", "Route 110", "", "Route 111", "", "Route 112", "", "Route 113", "", "Route 114", "", "Route 115", "", "Route 116",
-+  "", "Route 117", "", "Route 118", "", "Route 119", "", "Route 120", "", "Route 121", "", "Route 122", "", "Route 123",
-+  "", "Route 124", "", "Route 125", "", "Route 126", "", "Route 127", "", "Route 128", "", "Route 129", "", "Route 130",
-+  "", "Route 131", "", "Route 132", "", "Route 133", "", "Route 134", "", "Meteor Falls", "", "Rusturf Tunnel", "",
-+  "???", "", "Desert Ruins", "", "Granite Cave", "", "Petalburg Woods", "", "Mt. Chimney", "", "Jagged Pass", "", "Fiery Path",
-+  "", "Mt. Pyre", "", "Team Aqua Hideout", "", "Seafloor Cavern", "", "Cave of Origin", "", "Victory Road", "", "Shoal Cave",
-+  "", "New Mauville", "", "Sea Mauville", "", "Island Cave", "", "Ancient Tomb", "", "Sealed Chamber", "", "Scorched Slab",
-+  "", "Team Magma Hideout", "", "Sky Pillar", "", "Battle Resort", "", "Southern Island", "", "S.S. Tidal", "", "Safari Zone",
-+  "", "Mirage Forest", "", "Mirage Cave", "", "Mirage Island", "", "Mirage Mountain", "", "Trackless Forest", "", "Pathless Plain",
-+  "", "Nameless Cavern", "", "Fabled Cave", "", "Gnarled Den", "", "Crescent Isle", "", "Secret Islet", "", "Soaring in the sky",
-+  "", "Secret Shore", "", "Secret Meadow", "", "Secret Base",
-+};
-+static const char *const n3dsLocSM[234] = {
-+  "------", "", "Mystery Zone", "", "Faraway Place", "", "Route 1", "Hau'oli Outskirts", "Route 1", "", "Route 3",
-+  "", "Route 2", "", "Kala'e Bay", "", "Melemele Sea", "", "Hau'oli City", "Beachfront", "Hau'oli City", "Shopping District",
-+  "Hau'oli City", "Marina", "Iki Town", "", "Mahalo Trail", "", "Mahalo Trail", "Plank Bridge", "Ruins of Conflict",
-+  "", "Ruins of Conflict", "", "Ten Carat Hill", "", "Ten Carat Hill", "Farthest Hollow", "Hau'oli Cemetery", "", "Melemele Meadow",
-+  "", "Seaward Cave", "", "Berry Fields", "", "Verdant Cavern", "Trial Site", "Verdant Cavern", "Totem's Den", "Route 4",
-+  "", "Route 5", "", "Route 6", "", "Route 7", "", "Route 8", "", "Route 9", "", "Hano Grand Resort", "", "Hano Beach",
-+  "", "Akala Meadow", "", "Paniola Town", "", "Heahea City", "", "Konikoni City", "", "Royal Avenue", "", "Memorial Hill",
-+  "", "Paniola Ranch", "", "", "", "Wela Volcano Park", "", "Wela Volcano Park", "Totem's Den", "Brooklet Hill", "",
-+  "Brooklet Hill", "Totem's Den", "Lush Jungle", "", "Ruins of Life", "", "Akala Outskirts", "", "", "", "", "", "Diglett's Tunnel",
-+  "", "Hano Grand Resort", "", "Battle Royal Dome", "", "Route 10", "", "Route 11", "", "Ula'ula Beach", "", "Route 13",
-+  "", "Tapu Village", "", "Route 15", "", "Route 16", "", "Route 17", "", "Route 12", "", "Haina Desert", "", "Route 14",
-+  "", "Ula'ula Meadow", "", "Po Town", "", "Malie City", "", "Malie Garden", "", "Mount Hokulani", "", "Blush Mountain",
-+  "", "Ruins of Abundance", "", "Lake of the Sunne", "", "Lake of the Moone", "", "Mount Lanakila", "", "Shady House",
-+  "", "Thrifty Megamart", "Abandoned Site", "Hokulani Observatory", "", "Pokemon League", "", "Poni Meadow", "", "Poni Wilds",
-+  "", "Ancient Poni Path", "", "Poni Breaker Coast", "", "Poni Grove", "", "Poni Plains", "", "Poni Coast", "", "Poni Gauntlet",
-+  "", "Seafolk Village", "", "Vast Poni Canyon", "", "Altar of the Sunne", "", "Altar of the Moone", "", "Ruins of Hope",
-+  "", "Resolution Cave", "", "Exeggutor Island", "", "Battle Tree", "", "Aether Paradise", "", "Ultra Deep Sea", "",
-+  "Malie City", "Outer Cape", "Melemele", "Akala", "Ula'ula", "Poni", "Big Wave Beach", "", "Sandy Cave", "", "Heahea Beach",
-+  "", "Poni Beach", "", "Ultra Megalopolis", "", "Megalo Tower", "", "Ultra Plant", "", "Ultra Crater", "", "Ultra Desert",
-+  "", "Ultra Forest", "", "Ultra Jungle", "", "Ultra Ruin", "", "Ultra Space Wilds", "", "Team Rocket's Castle", "",
-+  "Plains Grotto", "", "Pikachu Valley", "", "Route 1", "Trainers' School", "Dividing Peak Tunnel", "",
-+};
-+static const char *const n3dsBallNames[27] = {
-+  "None", "Master Ball", "Ultra Ball", "Great Ball", "Poke Ball", "Safari Ball", "Net Ball", "Dive Ball", "Nest Ball",
-+  "Repeat Ball", "Timer Ball", "Luxury Ball", "Premier Ball", "Dusk Ball", "Heal Ball", "Quick Ball", "Cherish Ball",
-+  "Fast Ball", "Level Ball", "Lure Ball", "Heavy Ball", "Love Ball", "Friend Ball", "Moon Ball", "Sport Ball", "Dream Ball",
-+  "Beast Ball",
-+};
-+#endif
 diff --git a/linux/stb_image.h b/linux/stb_image.h
 new file mode 100644
 index 0000000..9e65b83
