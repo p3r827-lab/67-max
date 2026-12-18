@@ -470,6 +470,7 @@ cp "$(find build/win-gbc -name 'pokedaisy_gbc_libretro.dll' | head -n 1)" "$out/
 cp "$(find build/win-gba -name 'pokedaisy_gba_libretro.dll' | head -n 1)" "$out/"
 if [ "$dsOk" = 1 ]; then cp "$(find build/win-ds -name 'pokedaisy_ds_libretro.dll' | head -n 1)" "$out/"; fi
 cp /mingw64/bin/SDL2.dll "$out/"
+if [ -f "$here/sprites.pjs" ]; then cp "$here/sprites.pjs" "$out/" && echo "3DS companion pictures added: sprites.pjs"; else echo "NOTE: no sprites.pjs in the repo: the 3DS companion has no Pokemon pictures"; fi
 objcopy --subsystem windows "$out/PokeJohn.exe"
 # the other MinGW files the program and the cores need
 for f in "$out"/PokeJohn.exe "$out"/*.dll; do
