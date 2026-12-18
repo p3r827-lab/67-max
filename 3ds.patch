@@ -1025,7 +1025,7 @@ index 65cd9db..8fc91c2 100644
 +  snprintf(name, n - (size_t)(name - out), "3ds_layout.ini");
 +}
 +/* The one-time look into the player's own cart: where the games keep their font, and what each archive holds. Runs in the
-+ * background, once per cart (the report is "3ds_scan3_<game>.txt" beside host.ini; while it exists nothing is scanned),
++ * background, once per cart (the report is "3ds_scan6_<game>.txt" beside host.ini; while it exists nothing is scanned),
 + * only while the companion is on. Read only. An encrypted dump can't be read: nothing is written then. */
 +struct n3dsScanJob {
 +  char cart[1024], report[1100], dump[1100];
@@ -1069,7 +1069,7 @@ index 65cd9db..8fc91c2 100644
 +  memcpy(job->dump, job->report, dirLen);
 +  job->dump[dirLen] = 0;
 +  snprintf(job->dump + dirLen, sizeof job->dump - dirLen, "3ds_font_%s", k ? tag : "game"); // fonts found: <this>_1.bcfnt ...
-+  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan3_%s.txt", k ? tag : "game");
++  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan6_%s.txt", k ? tag : "game");
 +  FILE *have = fopen(job->report, "rb");
 +  if (have) { // scanned before
 +    fclose(have);
@@ -2095,7 +2095,7 @@ new file mode 100644
 index 0000000..bd9d4a1
 --- /dev/null
 +++ b/linux/n3ds_cart.h
-@@ -0,0 +1,758 @@
+@@ -0,0 +1,948 @@
 +/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
 + * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
 + * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
@@ -2336,6 +2336,12 @@ index 0000000..bd9d4a1
 +  const char *dumpPrefix; /* where a font found is also saved ("<prefix>_<n>.bcfnt"), or NULL */
 +  int dumped;
 +  int64_t rawBytes;
++  const char *texPrefix; /* "<prefix>_img.pack" holds the image samples, or NULL */
++  int cgfx, texDumped;
++  FILE *pack;           /* the image pack: samples of every kind of BCLIM image found (see n3c_img_scan) */
++  int64_t packBytes;
++  struct n3c_imggrp { char path[40]; int w, h, fmt, n, saved; } grp[400];
++  int ngrp;
 +};
 +
 +/* Saves a font found, unpacked when it is LZ11 / LZ10 (at most 8 MB, at most 40 of them). */
@@ -2682,6 +2688,165 @@ index 0000000..bd9d4a1
 +
 +/* ---- GARC archives ------------------------------------------------------------------------------------------------ */
 +
++/* ---- textures: the games' images are CGFX files; list what each is called and keep the ones that look like type icons ---- */
++
++static bool n3c_name_char(uint8_t c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'; }
++
++/* One CGFX sub-file at [pos, pos + len) (LZ11 packed when [lz]): its first names go in the report; when one has "type" in it
++ * (nothing is saved: the type icons turned out not to be CGFX). */
++static void n3c_cgfx_note(struct n3c_scan *sc, const char *path, uint32_t entry, uint32_t bit, int64_t pos, int64_t len, bool lz) {
++  sc->cgfx++;
++  enum { HEAD = 65536 };
++  uint8_t *raw = (uint8_t *)malloc(HEAD), *un = (uint8_t *)malloc(HEAD);
++  if (!raw || !un) {
++    free(raw);
++    free(un);
++    return;
++  }
++  const size_t take = len < HEAD ? (size_t)len : (size_t)HEAD;
++  const uint8_t *d = raw;
++  size_t n = 0;
++  if (n3c_read(sc->fs->f, pos, raw, take)) {
++    n = take;
++    if (lz) {
++      n = n3ds_lz11_head(raw, take, un, HEAD);
++      d = un;
++    }
++  }
++  char names[4][33];
++  int nn = 0;
++  for (size_t i = 0; i < n;) {
++    if (!n3c_name_char(d[i])) {
++      i++;
++      continue;
++    }
++    size_t j = i;
++    while (j < n && n3c_name_char(d[j]))
++      j++;
++    const size_t L = j - i;
++    bool tag = L == 4;
++    for (size_t k = i; tag && k < j; k++)
++      tag = (d[k] >= 'A' && d[k] <= 'Z') || (d[k] >= '0' && d[k] <= '9');
++    if (L >= 4 && L <= 64 && !tag) {
++      char t[65];
++      memcpy(t, d + i, L);
++      t[L] = 0;
++      bool dup = false;
++      for (int k = 0; k < nn; k++)
++        dup = dup || !strncmp(names[k], t, 32);
++      if (!dup && nn < 4) {
++        snprintf(names[nn++], sizeof names[0], "%.32s", t);
++      }
++    }
++    i = j;
++  }
++  char sub[24] = "";
++  if (bit)
++    snprintf(sub, sizeof sub, " sub-file %u", bit);
++  fprintf(sc->out, "  CGFX %s entry %u%s size %lld:", path, entry, sub, (long long)len);
++  for (int k = 0; k < nn; k++)
++    fprintf(sc->out, " %s", names[k]);
++  fprintf(sc->out, "\n");
++  free(raw);
++  free(un);
++}
++
++/* ---- images: BCLIM (the games' 2D UI images: the type icons, ...) have their header at the END of the file ---------------- */
++
++/* A BCLIM: "CLIM" 0x28 bytes before the end, an "imag" block after it with the size and the pixel format. */
++static bool n3c_clim_info(const uint8_t *m, size_t n, int *w, int *h, int *fmt) {
++  if (n < 0x28 + 16 || memcmp(m + n - 0x28, "CLIM", 4))
++    return false;
++  *w = *h = *fmt = 0; /* kept (as 0 x 0) even when the size block is not where it is expected: the bytes are saved as they are */
++  if (!memcmp(m + n - 0x14, "imag", 4)) {
++    *w = m[n - 0x14 + 8] | (m[n - 0x14 + 9] << 8);
++    *h = m[n - 0x14 + 10] | (m[n - 0x14 + 11] << 8);
++    *fmt = m[n - 0x14 + 12];
++  }
++  return *w <= 1024 && *h <= 1024;
++}
++
++static void n3c_img_note(struct n3c_scan *sc, const char *path, uint32_t entry, uint32_t bit, int member, const uint8_t *m, size_t n) {
++  int w, h, fmt;
++  if (!n3c_clim_info(m, n, &w, &h, &fmt))
++    return;
++  int g = 0;
++  while (g < sc->ngrp && !(sc->grp[g].w == w && sc->grp[g].h == h && sc->grp[g].fmt == fmt && !strncmp(sc->grp[g].path, path, 39)))
++    g++;
++  if (g == sc->ngrp) {
++    if (sc->ngrp >= 400)
++      return;
++    struct n3c_imggrp *p = &sc->grp[sc->ngrp++];
++    memset(p, 0, sizeof *p);
++    snprintf(p->path, sizeof p->path, "%s", path);
++    p->w = w;
++    p->h = h;
++    p->fmt = fmt;
++  }
++  sc->grp[g].n++;
++  /* the pack: every small image (up to 64 x 64: icons) up to 40 of a kind, 3 of each bigger kind; only the BCLIM itself
++   * (the pixels + its 0x28 byte footer), not the container it came out of; 24 MB at most. Record = 96 bytes of label,
++   * u32 length, the bytes. */
++  const uint32_t isz = n3c_u32(m + n - 4);
++  const size_t bn = isz > 0 && (size_t)isz + 0x28 <= n ? (size_t)isz + 0x28 : n;
++  const int limit = w <= 64 && h <= 64 ? 40 : 3;
++  if (sc->pack && sc->grp[g].saved < limit && sc->packBytes + (int64_t)bn < (24 << 20) && bn < (256 << 10)) {
++    char label[96] = {0};
++    snprintf(label, sizeof label, "%s entry %u sub %u member %d %dx%d fmt %d", path, entry, bit, member, w, h, fmt);
++    uint8_t len4[4] = {(uint8_t)bn, (uint8_t)(bn >> 8), (uint8_t)(bn >> 16), (uint8_t)(bn >> 24)};
++    fwrite(label, 1, sizeof label, sc->pack);
++    fwrite(len4, 1, 4, sc->pack);
++    fwrite(m + n - bn, 1, bn, sc->pack);
++    sc->packBytes += (int64_t)bn + 100;
++    sc->grp[g].saved++;
++  }
++}
++
++/* One sub-file of a GARC (LZ11 packed when [lz], at most 256 KB packed): a BCLIM itself, or a container of them ("XY", a
++ * count, a table of offsets, the members). */
++static void n3c_img_scan(struct n3c_scan *sc, const char *path, uint32_t entry, uint32_t bit, int64_t pos, int64_t len, bool lz) {
++  if (len < 0x30 || len > (256 << 10))
++    return;
++  uint8_t *raw = (uint8_t *)malloc((size_t)len);
++  if (!raw)
++    return;
++  uint8_t *data = raw, *un = NULL;
++  size_t n = (size_t)len;
++  if (!n3c_read(sc->fs->f, pos, raw, n)) {
++    free(raw);
++    return;
++  }
++  if (lz) {
++    const size_t total = (size_t)raw[1] | ((size_t)raw[2] << 8) | ((size_t)raw[3] << 16);
++    un = total >= 0x30 && total <= (2u << 20) ? (uint8_t *)malloc(total) : NULL;
++    n = un ? n3ds_lz11_head(raw, (size_t)len, un, total) : 0;
++    data = un;
++  }
++  if (n >= 0x30) {
++    n3c_img_note(sc, path, entry, bit, -1, data, n);
++    if (data[0] >= 'A' && data[0] <= 'Z' && data[1] >= 'A' && data[1] <= 'Z') {
++      const uint32_t cnt = (uint32_t)data[2] | ((uint32_t)data[3] << 8);
++      if (cnt >= 1 && cnt <= 2048 && 4 + 4 * (size_t)(cnt + 1) <= n) {
++        uint32_t prev = 0;
++        bool ok = true;
++        for (uint32_t i = 0; i <= cnt && ok; i++) {
++          const uint32_t o = n3c_u32(data + 4 + 4 * i);
++          ok = o >= prev && o <= n;
++          prev = o;
++        }
++        if (ok)
++          for (uint32_t i = 0; i < cnt; i++) {
++            const uint32_t o = n3c_u32(data + 4 + 4 * i), e = n3c_u32(data + 8 + 4 * i);
++            if (e > o)
++              n3c_img_note(sc, path, entry, bit, (int)i, data + o, e - o);
++          }
++      }
++    }
++  }
++  free(un);
++  free(raw);
++}
++
 +static void n3c_scan_garc(struct n3c_scan *sc, const char *path, int64_t at, int64_t size) {
 +  struct n3c_garc g;
 +  char why[200];
@@ -2742,6 +2907,10 @@ index 0000000..bd9d4a1
 +      fprintf(sc->out, "  FONT %s entry %u%s size %lld%s <== FONT\n", path, sb->entry, subName, (long long)len, packed);
 +      n3c_dump_font(sc, at + g.dataOff + sb->start, len);
 +    }
++    if (!(got >= 4 && !memcmp(head, "CGFX", 4)) && !n3c_is_font_magic(head, got))
++      n3c_img_scan(sc, path, sb->entry, sb->bit, at + g.dataOff + sb->start, len, raw[0] == 0x11);
++    if (got >= 4 && !memcmp(head, "CGFX", 4))
++      n3c_cgfx_note(sc, path, sb->entry, sb->bit, at + g.dataOff + sb->start, len, raw[0] == 0x11);
 +    int k = 0;
 +    while (k < kinds_used && strcmp(kinds[k], tag))
 +      k++;
@@ -2840,12 +3009,33 @@ index 0000000..bd9d4a1
 +    n3ds_fs_close(&fs);
 +    return -1;
 +  }
-+  fprintf(out, "PokeJohn cart scan v27\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
-+  struct n3c_scan sc = {out, &fs, 0, 0, 0, 0, 0, dumpPrefix, 0, 0};
++  fprintf(out, "PokeJohn cart scan v30\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
++  static struct n3c_scan sc; /* static: 20 KB of image groups, and the scan runs on a thread with a small stack */
++  memset(&sc, 0, sizeof sc);
++  sc.out = out;
++  sc.fs = &fs;
++  sc.dumpPrefix = dumpPrefix;
++  char texPrefix[1200] = "";
++  if (dumpPrefix) { /* textures are saved beside the fonts: "...3ds_font_<game>" -> "...3ds_tex_<game>" */
++    const char *at = strstr(dumpPrefix, "3ds_font_");
++    if (at)
++      snprintf(texPrefix, sizeof texPrefix, "%.*s3ds_tex_%s", (int)(at - dumpPrefix), dumpPrefix, at + 9);
++    else
++      snprintf(texPrefix, sizeof texPrefix, "%s_tex", dumpPrefix);
++    sc.texPrefix = texPrefix;
++    char pk[1300];
++    snprintf(pk, sizeof pk, "%s_img.pack", texPrefix);
++    sc.pack = fopen(pk, "wb");
++  }
 +  n3ds_fs_walk(&fs, n3c_scan_file, &sc);
 +  n3c_scan_exefs(&sc);
-+  fprintf(out, "\nsummary: %d files, %d archives read, %d archives not readable, %d font-looking; searched %d files (%lld MB) byte by byte\n", sc.files,
-+          sc.garcs, sc.badGarcs, sc.fonts, sc.rawFiles, (long long)(sc.rawBytes >> 20));
++  if (sc.pack)
++    fclose(sc.pack);
++  fprintf(out, "\nBCLIM images by archive, size and pixel format (small images, 40 of each kind, are in the _img.pack file):\n");
++  for (int g = 0; g < sc.ngrp; g++)
++    fprintf(out, "  BCLIM %s %dx%d fmt %d: %d files (%d saved)\n", sc.grp[g].path, sc.grp[g].w, sc.grp[g].h, sc.grp[g].fmt, sc.grp[g].n, sc.grp[g].saved);
++  fprintf(out, "\nsummary: %d files, %d archives read, %d archives not readable, %d font-looking, %d CGFX files; searched %d files (%lld MB) byte by byte\n", sc.files,
++          sc.garcs, sc.badGarcs, sc.fonts, sc.cgfx, sc.rawFiles, (long long)(sc.rawBytes >> 20));
 +  fclose(out);
 +  n3ds_fs_close(&fs);
 +  return sc.fonts;
