@@ -1094,7 +1094,7 @@ index 65cd9db..8fc91c2 100644
 +    fprintf(f, "top=%.5f,%.5f,%.5f\n", citraTopBox.x, citraTopBox.y, citraTopBox.w);
 +    fprintf(f, "bottom=%.5f,%.5f,%.5f\n", citraBotBox.x, citraBotBox.y, citraBotBox.w);
 +  }
-+  fprintf(f, "companion=%d\n", n3dsCompOn ? 1 : 0); // the 3DS COMPANION master switch (F9)
++  fprintf(f, "companion=%d\n", n3dsCompOn ? 1 : 0); fprintf(f, "motion=%d\n", n3dsAnimOn ? 1 : 0); // the 3DS COMPANION master switch (F9); the icons' small movements
 +  fprintf(f, "battle=%d\n", n3dsAutoBattle ? 1 : 0); // the battle page comes up by itself when a battle starts
 +  if (citraCompInit)
 +    fprintf(f, "comp=%.5f,%.5f,%.5f\n", citraCompBox.x, citraCompBox.y, citraCompBox.w);
@@ -1119,7 +1119,7 @@ index 65cd9db..8fc91c2 100644
 +      bots = 1;
 +    if (sscanf(line, "companion=%d", &v) == 1)
 +      n3dsCompOn = v != 0;
-+    if (sscanf(line, "battle=%d", &v) == 1)
++    if (sscanf(line, "motion=%d", &v) == 1) n3dsAnimOn = v != 0; if (sscanf(line, "battle=%d", &v) == 1)
 +      n3dsAutoBattle = v != 0;
 +    citraBox cb = {0, 0, 0};
 +    if (sscanf(line, "comp=%lf,%lf,%lf", &cb.x, &cb.y, &cb.w) == 3 && cb.w > 0.02 && cb.w < 8) {
@@ -1803,7 +1803,7 @@ index 65cd9db..8fc91c2 100644
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
         M_RESET, M_SHOT, M_FPS,
-+       M_COMPANION, M_NA_PLAY, M_NA_LOOK, // a 3DS game's SETTINGS page: the companion switch and two groups with nothing to set
++       M_COMPANION, M_COMP_MOVE, M_NA_PLAY, M_NA_LOOK, // a 3DS game's SETTINGS page: the companion switch and two groups with nothing to set
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
@@ -1814,7 +1814,7 @@ index 65cd9db..8fc91c2 100644
 +/* A 3DS game (the Azahar core has no companion page of its own): SETTINGS drawn as the other systems' is, group tabs on the
 + * left, the host's rows by group on the right. The rows of one group sit together, in the tabs' order. */
 +static const int MENU_CITRA[] = {M_RESUME, M_SAVE, M_LOAD, M_QUIT, M_FFSPEED, M_REWIND, M_VOLUME, M_MUTE, M_NA_PLAY, M_LCD,
-+                                 M_FPS, M_FULLSCREEN, M_NA_LOOK, M_COMPANION, M_CONTROLLER, M_KEYBOARD, M_HOTKEYS, M_SWAP,
++                                 M_FPS, M_FULLSCREEN, M_NA_LOOK, M_COMPANION, M_COMP_MOVE, M_CONTROLLER, M_KEYBOARD, M_HOTKEYS, M_SWAP,
 +                                 M_RETROACHIEVEMENTS, M_WEB};
 +// The group tabs are the companion SETTINGS page's own nine (pd_menu_rail.c).
 +static const char *menu_group_of(int row) {
@@ -1824,7 +1824,7 @@ index 65cd9db..8fc91c2 100644
 +  case M_NA_PLAY: return "GAMEPLAY";
 +  case M_LCD: case M_FPS: case M_FULLSCREEN: return "SCREENS";
 +  case M_NA_LOOK: return "LOOK";
-+  case M_COMPANION: return "COMPANION";
++  case M_COMPANION: case M_COMP_MOVE: return "COMPANION";
 +  case M_CONTROLLER: case M_KEYBOARD: case M_HOTKEYS: case M_SWAP: return "CONTROLS";
 +  case M_RETROACHIEVEMENTS: case M_WEB: return "APP";
 +  default: return "GAME";
@@ -1932,7 +1932,7 @@ index 65cd9db..8fc91c2 100644
 +      snprintf(railRow[M_FPS], 48, "FPS COUNTER  %s", hostSet.fps ? "ON" : "OFF");
 +      snprintf(railRow[M_FULLSCREEN], 48, "FULLSCREEN  %s", hostSet.fullscreen ? "ON" : "OFF");
 +      snprintf(railRow[M_NA_LOOK], 48, "FONT TYPE  N/A");
-+      snprintf(railRow[M_COMPANION], 48, "3DS COMPANION  %s", n3dsCompOn ? "ON" : "OFF");
++      snprintf(railRow[M_COMPANION], 48, "3DS COMPANION  %s", n3dsCompOn ? "ON" : "OFF"); snprintf(railRow[M_COMP_MOVE], 48, "ICON MOTION  %s", n3dsAnimOn ? "ON" : "OFF");
 +      snprintf(railRow[M_CONTROLLER], 48, "CONTROLLER  >");
 +      snprintf(railRow[M_KEYBOARD], 48, "KEYBOARD  >");
 +      snprintf(railRow[M_HOTKEYS], 48, "HOTKEYS  >");
@@ -2013,7 +2013,7 @@ index 65cd9db..8fc91c2 100644
            hostSet.fps = !hostSet.fps;
            host_save();
            break;
-+        case M_COMPANION:
++        case M_COMP_MOVE: n3dsAnimOn = !n3dsAnimOn; citra_layout_save(); break; case M_COMPANION:
 +          citra_companion_toggle();
 +          citra_layout_save(); // the switch is kept in 3ds_layout.ini, as F9's is
 +          break;
@@ -12915,4 +12915,3 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
-     
