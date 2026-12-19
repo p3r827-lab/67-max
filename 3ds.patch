@@ -894,7 +894,7 @@ index 65cd9db..8fc91c2 100644
    outputChanged = true;
    host_save();
  }
-+static bool citra_layout_key(const SDL_KeyboardEvent *k); // 3DS: F5 / F6 (defined with the core's options)
++static bool citra_layout_key(const SDL_KeyboardEvent *k); // 3DS: F5 / F6 (defined with the core's options) static unsigned gameKeys; // (declared here for the companion's draw; the game's keys are set further down)
  /* F11, or Alt+Enter: fullscreen on / off. True when the key was this (its release too, so the game never sees half of
   * it: Enter is START). */
  static bool window_hotkey(const SDL_KeyboardEvent *k) {
@@ -1740,7 +1740,7 @@ index 65cd9db..8fc91c2 100644
 +    }
 +    if (compTexture) {
 +      pd_canvas_init(&compCanvas, N3DS_COMP_W, N3DS_COMP_H, compPx);
-+      const int fadeLevel = n3ds_fade_step(); // the game's screens go black (a battle starting, a door): this one fades out and back in with them
++      const int fadeLevel = (n3ds_comp_input((gameKeys >> RETRO_DEVICE_ID_JOYPAD_A) & 1, (gameKeys >> RETRO_DEVICE_ID_JOYPAD_B) & 1), n3ds_fade_step()); // the game's screens go black (a battle starting, a door): this one fades out and back in with them
 +      if (fadeLevel <= 0)
 +        memset(compPx, 0, sizeof compPx);
 +      else {
@@ -2859,7 +2859,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,480 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -2935,6 +2935,35 @@ index 0000000..7c1d9a2
 +      n3dsAnimKind[i] = NA_NONE;
 +  }
 +}
++/* The game's own A / B (the core's buttons, whatever keys or pad the player uses), once per drawn frame, from the host. In a
++ * battle the first A opens FIGHT and the second picks the move: that second A (within about 6 seconds, no B between) makes your
++ * Pokemon lunge at once, which is earlier than the PP can say. Another A-A in the bag or a switch looks the same: it is only
++ * a little step. A press shown this way is not shown again when the PP drops a moment later. */
++static int n3dsAnimClock, n3dsAnimLungeAt = -1000;
++static void n3ds_comp_input(bool a, bool b) {
++  static bool wasA, wasB;
++  static int presses, firstAt;
++  n3dsAnimClock++;
++  if (!n3dsBattleView || n3dsBattleParty) {
++    presses = 0;
++  } else {
++    if (b && !wasB)
++      presses = 0;
++    if (a && !wasA) {
++      if (presses && n3dsAnimClock - firstAt > 360)
++        presses = 0;
++      if (presses == 0)
++        firstAt = n3dsAnimClock;
++      if (++presses == 2) {
++        n3ds_anim_kick(6, NA_LUNGE);
++        n3dsAnimLungeAt = n3dsAnimClock;
++        presses = 0;
++      }
++    }
++  }
++  wasA = a, wasB = b;
++}
++
 +/* What the game's numbers say happened (HP / PP are the live battler record, read about five times a second): a drop in HP is
 + * a hit, a drop in a move's PP is a move used. Slot 6 = yours, 7 = the foe. The frame-by-frame ones are the clicks below. */
 +static void n3ds_anim_watch(void) {
@@ -2950,7 +2979,7 @@ index 0000000..7c1d9a2
 +      n3ds_anim_kick(6, NA_SHAKE);
 +    if (n3dsFoe.hp < hp[1])
 +      n3ds_anim_kick(7, NA_SHAKE);
-+    if (mine < pp[0])
++    if (mine < pp[0] && n3dsAnimClock - n3dsAnimLungeAt > 240)
 +      n3ds_anim_kick(6, NA_LUNGE);
 +    if (foe < pp[1])
 +      n3ds_anim_kick(7, NA_LUNGE);
