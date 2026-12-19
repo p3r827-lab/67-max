@@ -1025,7 +1025,7 @@ index 65cd9db..8fc91c2 100644
 +  snprintf(name, n - (size_t)(name - out), "3ds_layout.ini");
 +}
 +/* The one-time look into the player's own cart: where the games keep their font, and what each archive holds. Runs in the
-+ * background, once per cart (the report is "3ds_scan6_<game>.txt" beside host.ini; while it exists nothing is scanned),
++ * background, once per cart (the report is "3ds_scan3_<game>.txt" beside host.ini; while it exists nothing is scanned),
 + * only while the companion is on. Read only. An encrypted dump can't be read: nothing is written then. */
 +struct n3dsScanJob {
 +  char cart[1024], report[1100], dump[1100];
@@ -1069,7 +1069,7 @@ index 65cd9db..8fc91c2 100644
 +  memcpy(job->dump, job->report, dirLen);
 +  job->dump[dirLen] = 0;
 +  snprintf(job->dump + dirLen, sizeof job->dump - dirLen, "3ds_font_%s", k ? tag : "game"); // fonts found: <this>_1.bcfnt ...
-+  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan6_%s.txt", k ? tag : "game");
++  snprintf(job->report + dirLen, sizeof job->report - dirLen, "3ds_scan3_%s.txt", k ? tag : "game");
 +  FILE *have = fopen(job->report, "rb");
 +  if (have) { // scanned before
 +    fclose(have);
@@ -1318,10 +1318,10 @@ index 65cd9db..8fc91c2 100644
 +  n3dsCompOn = !n3dsCompOn;
 +  if (!n3dsCompOn) {
 +    n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
-+    n3ds_spr_free();
++    n3ds_spr_free(); n3ds_ty_free();
 +    citraDrag = 0;
 +  } else {
-+    n3ds_spr_open(hostIni, exeDir);
++    n3ds_spr_open(hostIni, exeDir); n3ds_ty_open(hostIni, exeDir);
 +    if (!citraBoxInit)
 +      citraCompInit = false;
 +  }
@@ -1866,7 +1866,7 @@ index 65cd9db..8fc91c2 100644
 +    n3ds_font_cart(path); if (n3dsCompOn)
 +      n3ds_scan_start(path); // once per cart, in the background
 +    if (n3dsCompOn)
-+      n3ds_spr_open(hostIni, exeDir); // sprites.pjs beside the program: the Pokemon pictures (none = no pictures)
++      n3ds_ty_open(hostIni, exeDir); n3ds_spr_open(hostIni, exeDir); // types.pjs and sprites.pjs beside the program: the Pokemon pictures (none = no pictures)
 +  }
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
@@ -2095,7 +2095,7 @@ new file mode 100644
 index 0000000..bd9d4a1
 --- /dev/null
 +++ b/linux/n3ds_cart.h
-@@ -0,0 +1,948 @@
+@@ -0,0 +1,758 @@
 +/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
 + * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
 + * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
@@ -2336,12 +2336,6 @@ index 0000000..bd9d4a1
 +  const char *dumpPrefix; /* where a font found is also saved ("<prefix>_<n>.bcfnt"), or NULL */
 +  int dumped;
 +  int64_t rawBytes;
-+  const char *texPrefix; /* "<prefix>_img.pack" holds the image samples, or NULL */
-+  int cgfx, texDumped;
-+  FILE *pack;           /* the image pack: samples of every kind of BCLIM image found (see n3c_img_scan) */
-+  int64_t packBytes;
-+  struct n3c_imggrp { char path[40]; int w, h, fmt, n, saved; } grp[400];
-+  int ngrp;
 +};
 +
 +/* Saves a font found, unpacked when it is LZ11 / LZ10 (at most 8 MB, at most 40 of them). */
@@ -2688,165 +2682,6 @@ index 0000000..bd9d4a1
 +
 +/* ---- GARC archives ------------------------------------------------------------------------------------------------ */
 +
-+/* ---- textures: the games' images are CGFX files; list what each is called and keep the ones that look like type icons ---- */
-+
-+static bool n3c_name_char(uint8_t c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'; }
-+
-+/* One CGFX sub-file at [pos, pos + len) (LZ11 packed when [lz]): its first names go in the report; when one has "type" in it
-+ * (nothing is saved: the type icons turned out not to be CGFX). */
-+static void n3c_cgfx_note(struct n3c_scan *sc, const char *path, uint32_t entry, uint32_t bit, int64_t pos, int64_t len, bool lz) {
-+  sc->cgfx++;
-+  enum { HEAD = 65536 };
-+  uint8_t *raw = (uint8_t *)malloc(HEAD), *un = (uint8_t *)malloc(HEAD);
-+  if (!raw || !un) {
-+    free(raw);
-+    free(un);
-+    return;
-+  }
-+  const size_t take = len < HEAD ? (size_t)len : (size_t)HEAD;
-+  const uint8_t *d = raw;
-+  size_t n = 0;
-+  if (n3c_read(sc->fs->f, pos, raw, take)) {
-+    n = take;
-+    if (lz) {
-+      n = n3ds_lz11_head(raw, take, un, HEAD);
-+      d = un;
-+    }
-+  }
-+  char names[4][33];
-+  int nn = 0;
-+  for (size_t i = 0; i < n;) {
-+    if (!n3c_name_char(d[i])) {
-+      i++;
-+      continue;
-+    }
-+    size_t j = i;
-+    while (j < n && n3c_name_char(d[j]))
-+      j++;
-+    const size_t L = j - i;
-+    bool tag = L == 4;
-+    for (size_t k = i; tag && k < j; k++)
-+      tag = (d[k] >= 'A' && d[k] <= 'Z') || (d[k] >= '0' && d[k] <= '9');
-+    if (L >= 4 && L <= 64 && !tag) {
-+      char t[65];
-+      memcpy(t, d + i, L);
-+      t[L] = 0;
-+      bool dup = false;
-+      for (int k = 0; k < nn; k++)
-+        dup = dup || !strncmp(names[k], t, 32);
-+      if (!dup && nn < 4) {
-+        snprintf(names[nn++], sizeof names[0], "%.32s", t);
-+      }
-+    }
-+    i = j;
-+  }
-+  char sub[24] = "";
-+  if (bit)
-+    snprintf(sub, sizeof sub, " sub-file %u", bit);
-+  fprintf(sc->out, "  CGFX %s entry %u%s size %lld:", path, entry, sub, (long long)len);
-+  for (int k = 0; k < nn; k++)
-+    fprintf(sc->out, " %s", names[k]);
-+  fprintf(sc->out, "\n");
-+  free(raw);
-+  free(un);
-+}
-+
-+/* ---- images: BCLIM (the games' 2D UI images: the type icons, ...) have their header at the END of the file ---------------- */
-+
-+/* A BCLIM: "CLIM" 0x28 bytes before the end, an "imag" block after it with the size and the pixel format. */
-+static bool n3c_clim_info(const uint8_t *m, size_t n, int *w, int *h, int *fmt) {
-+  if (n < 0x28 + 16 || memcmp(m + n - 0x28, "CLIM", 4))
-+    return false;
-+  *w = *h = *fmt = 0; /* kept (as 0 x 0) even when the size block is not where it is expected: the bytes are saved as they are */
-+  if (!memcmp(m + n - 0x14, "imag", 4)) {
-+    *w = m[n - 0x14 + 8] | (m[n - 0x14 + 9] << 8);
-+    *h = m[n - 0x14 + 10] | (m[n - 0x14 + 11] << 8);
-+    *fmt = m[n - 0x14 + 12];
-+  }
-+  return *w <= 1024 && *h <= 1024;
-+}
-+
-+static void n3c_img_note(struct n3c_scan *sc, const char *path, uint32_t entry, uint32_t bit, int member, const uint8_t *m, size_t n) {
-+  int w, h, fmt;
-+  if (!n3c_clim_info(m, n, &w, &h, &fmt))
-+    return;
-+  int g = 0;
-+  while (g < sc->ngrp && !(sc->grp[g].w == w && sc->grp[g].h == h && sc->grp[g].fmt == fmt && !strncmp(sc->grp[g].path, path, 39)))
-+    g++;
-+  if (g == sc->ngrp) {
-+    if (sc->ngrp >= 400)
-+      return;
-+    struct n3c_imggrp *p = &sc->grp[sc->ngrp++];
-+    memset(p, 0, sizeof *p);
-+    snprintf(p->path, sizeof p->path, "%s", path);
-+    p->w = w;
-+    p->h = h;
-+    p->fmt = fmt;
-+  }
-+  sc->grp[g].n++;
-+  /* the pack: every small image (up to 64 x 64: icons) up to 40 of a kind, 3 of each bigger kind; only the BCLIM itself
-+   * (the pixels + its 0x28 byte footer), not the container it came out of; 24 MB at most. Record = 96 bytes of label,
-+   * u32 length, the bytes. */
-+  const uint32_t isz = n3c_u32(m + n - 4);
-+  const size_t bn = isz > 0 && (size_t)isz + 0x28 <= n ? (size_t)isz + 0x28 : n;
-+  const int limit = w <= 64 && h <= 64 ? 40 : 3;
-+  if (sc->pack && sc->grp[g].saved < limit && sc->packBytes + (int64_t)bn < (24 << 20) && bn < (256 << 10)) {
-+    char label[96] = {0};
-+    snprintf(label, sizeof label, "%s entry %u sub %u member %d %dx%d fmt %d", path, entry, bit, member, w, h, fmt);
-+    uint8_t len4[4] = {(uint8_t)bn, (uint8_t)(bn >> 8), (uint8_t)(bn >> 16), (uint8_t)(bn >> 24)};
-+    fwrite(label, 1, sizeof label, sc->pack);
-+    fwrite(len4, 1, 4, sc->pack);
-+    fwrite(m + n - bn, 1, bn, sc->pack);
-+    sc->packBytes += (int64_t)bn + 100;
-+    sc->grp[g].saved++;
-+  }
-+}
-+
-+/* One sub-file of a GARC (LZ11 packed when [lz], at most 256 KB packed): a BCLIM itself, or a container of them ("XY", a
-+ * count, a table of offsets, the members). */
-+static void n3c_img_scan(struct n3c_scan *sc, const char *path, uint32_t entry, uint32_t bit, int64_t pos, int64_t len, bool lz) {
-+  if (len < 0x30 || len > (256 << 10))
-+    return;
-+  uint8_t *raw = (uint8_t *)malloc((size_t)len);
-+  if (!raw)
-+    return;
-+  uint8_t *data = raw, *un = NULL;
-+  size_t n = (size_t)len;
-+  if (!n3c_read(sc->fs->f, pos, raw, n)) {
-+    free(raw);
-+    return;
-+  }
-+  if (lz) {
-+    const size_t total = (size_t)raw[1] | ((size_t)raw[2] << 8) | ((size_t)raw[3] << 16);
-+    un = total >= 0x30 && total <= (2u << 20) ? (uint8_t *)malloc(total) : NULL;
-+    n = un ? n3ds_lz11_head(raw, (size_t)len, un, total) : 0;
-+    data = un;
-+  }
-+  if (n >= 0x30) {
-+    n3c_img_note(sc, path, entry, bit, -1, data, n);
-+    if (data[0] >= 'A' && data[0] <= 'Z' && data[1] >= 'A' && data[1] <= 'Z') {
-+      const uint32_t cnt = (uint32_t)data[2] | ((uint32_t)data[3] << 8);
-+      if (cnt >= 1 && cnt <= 2048 && 4 + 4 * (size_t)(cnt + 1) <= n) {
-+        uint32_t prev = 0;
-+        bool ok = true;
-+        for (uint32_t i = 0; i <= cnt && ok; i++) {
-+          const uint32_t o = n3c_u32(data + 4 + 4 * i);
-+          ok = o >= prev && o <= n;
-+          prev = o;
-+        }
-+        if (ok)
-+          for (uint32_t i = 0; i < cnt; i++) {
-+            const uint32_t o = n3c_u32(data + 4 + 4 * i), e = n3c_u32(data + 8 + 4 * i);
-+            if (e > o)
-+              n3c_img_note(sc, path, entry, bit, (int)i, data + o, e - o);
-+          }
-+      }
-+    }
-+  }
-+  free(un);
-+  free(raw);
-+}
-+
 +static void n3c_scan_garc(struct n3c_scan *sc, const char *path, int64_t at, int64_t size) {
 +  struct n3c_garc g;
 +  char why[200];
@@ -2907,10 +2742,6 @@ index 0000000..bd9d4a1
 +      fprintf(sc->out, "  FONT %s entry %u%s size %lld%s <== FONT\n", path, sb->entry, subName, (long long)len, packed);
 +      n3c_dump_font(sc, at + g.dataOff + sb->start, len);
 +    }
-+    if (!(got >= 4 && !memcmp(head, "CGFX", 4)) && !n3c_is_font_magic(head, got))
-+      n3c_img_scan(sc, path, sb->entry, sb->bit, at + g.dataOff + sb->start, len, raw[0] == 0x11);
-+    if (got >= 4 && !memcmp(head, "CGFX", 4))
-+      n3c_cgfx_note(sc, path, sb->entry, sb->bit, at + g.dataOff + sb->start, len, raw[0] == 0x11);
 +    int k = 0;
 +    while (k < kinds_used && strcmp(kinds[k], tag))
 +      k++;
@@ -3009,33 +2840,12 @@ index 0000000..bd9d4a1
 +    n3ds_fs_close(&fs);
 +    return -1;
 +  }
-+  fprintf(out, "PokeJohn cart scan v30\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
-+  static struct n3c_scan sc; /* static: 20 KB of image groups, and the scan runs on a thread with a small stack */
-+  memset(&sc, 0, sizeof sc);
-+  sc.out = out;
-+  sc.fs = &fs;
-+  sc.dumpPrefix = dumpPrefix;
-+  char texPrefix[1200] = "";
-+  if (dumpPrefix) { /* textures are saved beside the fonts: "...3ds_font_<game>" -> "...3ds_tex_<game>" */
-+    const char *at = strstr(dumpPrefix, "3ds_font_");
-+    if (at)
-+      snprintf(texPrefix, sizeof texPrefix, "%.*s3ds_tex_%s", (int)(at - dumpPrefix), dumpPrefix, at + 9);
-+    else
-+      snprintf(texPrefix, sizeof texPrefix, "%s_tex", dumpPrefix);
-+    sc.texPrefix = texPrefix;
-+    char pk[1300];
-+    snprintf(pk, sizeof pk, "%s_img.pack", texPrefix);
-+    sc.pack = fopen(pk, "wb");
-+  }
++  fprintf(out, "PokeJohn cart scan v27\ncart: %s\nsize: %lld\nRomFS level 3 at %lld\n\n", cartPath, (long long)n3c_size(fs.f), (long long)fs.level3);
++  struct n3c_scan sc = {out, &fs, 0, 0, 0, 0, 0, dumpPrefix, 0, 0};
 +  n3ds_fs_walk(&fs, n3c_scan_file, &sc);
 +  n3c_scan_exefs(&sc);
-+  if (sc.pack)
-+    fclose(sc.pack);
-+  fprintf(out, "\nBCLIM images by archive, size and pixel format (small images, 40 of each kind, are in the _img.pack file):\n");
-+  for (int g = 0; g < sc.ngrp; g++)
-+    fprintf(out, "  BCLIM %s %dx%d fmt %d: %d files (%d saved)\n", sc.grp[g].path, sc.grp[g].w, sc.grp[g].h, sc.grp[g].fmt, sc.grp[g].n, sc.grp[g].saved);
-+  fprintf(out, "\nsummary: %d files, %d archives read, %d archives not readable, %d font-looking, %d CGFX files; searched %d files (%lld MB) byte by byte\n", sc.files,
-+          sc.garcs, sc.badGarcs, sc.fonts, sc.cgfx, sc.rawFiles, (long long)(sc.rawBytes >> 20));
++  fprintf(out, "\nsummary: %d files, %d archives read, %d archives not readable, %d font-looking; searched %d files (%lld MB) byte by byte\n", sc.files,
++          sc.garcs, sc.badGarcs, sc.fonts, sc.rawFiles, (long long)(sc.rawBytes >> 20));
 +  fclose(out);
 +  n3ds_fs_close(&fs);
 +  return sc.fonts;
@@ -3046,10 +2856,10 @@ index 0000000..bd9d4a1
 +#endif
 diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
 new file mode 100644
-index 0000000..b0c3b40
+index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,345 @@
+@@ -0,0 +1,372 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -3063,6 +2873,7 @@ index 0000000..b0c3b40
 +
 +#include "n3ds_names2.h"
 +#include "n3ds_sprites.h"
++#include "n3ds_types.h"
 +#define N3DS_COMP_W 320
 +#define N3DS_COMP_H 240
 +
@@ -3207,10 +3018,17 @@ index 0000000..b0c3b40
 +  pd_text(c, rx + 2, y, t, NC_TEXT, PD_NO_SHADOW);
 +  int x = rx + 2 + pd_text_width(t) + 8;
 +  if (!plain && up > 0) {
-+    snprintf(t, sizeof t, "+%s", lab[up]);
-+    x += pd_text(c, x, y, t, NC_GREEN, PD_NO_SHADOW) + 6;
-+    snprintf(t, sizeof t, "-%s", lab[dn]);
-+    pd_text(c, x, y, t, NC_RED, PD_NO_SHADOW);
++    char tu[16], td[16];
++    snprintf(tu, sizeof tu, "+%s", lab[up]);
++    snprintf(td, sizeof td, "-%s", lab[dn]);
++    /* the icon sits top right: when the two words would run under it they get a line of their own */
++    const bool own = n3ds_spr_get(m->species, false) && x + pd_text_width(tu) + 6 + pd_text_width(td) > rx + rw - N3S_W - 6;
++    if (own) {
++      y += 17;
++      x = rx + 2;
++    }
++    x += pd_text(c, x, y, tu, NC_GREEN, PD_NO_SHADOW) + 6;
++    pd_text(c, x, y, td, NC_RED, PD_NO_SHADOW);
 +  }
 +  y += 17;
 +  const char *item = m->heldItem > 0 && m->heldItem < N3DS_ITEMS_MAX && n3dsItemNames[m->heldItem][0] ? n3dsItemNames[m->heldItem] : "none";
@@ -3248,11 +3066,19 @@ index 0000000..b0c3b40
 +  }
 +}
 +
++/* The type badges (50 x 20, the game's own, from types.pjs) of a species, side by side from (x, y); nothing without the file. */
++static void nc_types(struct pd_canvas *c, int x, int y, int species) {
++  int t[2];
++  const int n = n3ds_ty_species(species, t);
++  for (int i = 0; i < n; i++)
++    n3ds_ty_draw(c, x + i * 54, y, t[i], false);
++}
++
 +/* One side of the battle page: [label] (FOE or nothing), name, level, HP bar and numbers; the picture on the [left] or right. */
 +static void nc_battler(struct pd_canvas *c, int y, int h, const char *label, int species, bool shiny, int level, int hp,
 +                       int maxHp, bool known, bool picLeft) {
 +  pd_fill(c, 6, y, c->w - 12, h, NC_PANEL);
-+  const int tx = picLeft ? 86 : 14, pic = picLeft ? 14 : c->w - 6 - 8 - N3S_SIZE;
++  const int tx = picLeft ? 102 : 14, pic = picLeft ? 14 : c->w - 6 - 8 - N3S_W * 2;
 +  char nb[32], t[40];
 +  int ty = y + 6;
 +  if (label) {
@@ -3260,10 +3086,11 @@ index 0000000..b0c3b40
 +    ty += 14;
 +  }
 +  if (known) {
-+    n3ds_spr_draw(c, pic, picLeft ? y + 2 : y + (h - N3S_SIZE) / 2, species, shiny, 0); /* your side sits high: the moves are under it */
++    n3ds_spr_draw(c, pic, picLeft ? y + 4 : y + (h - N3S_H * 2) / 2, species, shiny, 2); /* the icon doubled; your side sits high: the moves are under it */
 +    pd_text_fit(c, tx, ty, 150, n3ds_species_name(species, nb, sizeof nb), NC_ORANGE, PD_NO_SHADOW);
 +    snprintf(t, sizeof t, "Lv%d", level);
 +    pd_text(c, tx, ty + 16, t, NC_TEXT, PD_NO_SHADOW);
++    nc_types(c, tx + pd_text_width(t) + 8, ty + 13, species); /* beside the level, under the name */
 +    nc_bar(c, tx, ty + 34, 160, 8, hp, maxHp);
 +    if (picLeft)
 +      snprintf(t, sizeof t, "%d/%d", hp, maxHp);
@@ -3291,7 +3118,9 @@ index 0000000..b0c3b40
 +      const int x = 14 + (i & 1) * 148, y = 196 + (i >> 1) * 18, w = 138;
 +      snprintf(pp, sizeof pp, "%d", m->pp[i]);
 +      pd_text_right(c, x + w, y, pp, NC_DIM, PD_NO_SHADOW);
-+      pd_text_fit(c, x, y, w - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT, PD_NO_SHADOW);
++      const int chip = n3ds_ty_draw(c, x, y + 1, n3ds_ty_move(m->moves[i]), true) ? 28 : 0; /* the move's type, halved */
++      pd_text_fit(c, x + chip, y, w - chip - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT,
++                  PD_NO_SHADOW);
 +    }
 +}
 +
@@ -3331,10 +3160,13 @@ index 0000000..b0c3b40
 +    const char *show = m->nick[0] && !n3ds_str_ieq(m->nick, sp) ? m->nick : sp;
 +    char lv[16];
 +    snprintf(lv, sizeof lv, "Lv%d", m->level);
++    /* the game's own little icon on the left (none for an egg or without sprites.pjs: the row is drawn as before) */
++    const int ix = !m->egg && n3ds_spr_draw(c, NC_LIST_X + 2, y + 1, m->species, m->shiny, 1) ? N3S_W : 0;
 +    pd_text(c, NC_LIST_X + 4, y + 2, m->egg ? "EGG" : "", NC_DIM, PD_NO_SHADOW);
-+    pd_text_fit(c, NC_LIST_X + 5 + (m->egg ? 28 : 0), y + 2, NC_LIST_W - 52 - (m->egg ? 28 : 0), show, NC_TEXT, PD_NO_SHADOW);
++    pd_text_fit(c, NC_LIST_X + 5 + ix + (m->egg ? 28 : 0), y + 2, NC_LIST_W - 52 - ix - (m->egg ? 28 : 0) + (ix ? 8 : 0), show,
++                NC_TEXT, PD_NO_SHADOW);
 +    pd_text_right(c, NC_LIST_X + NC_LIST_W - 4, y + 2, lv, NC_DIM, PD_NO_SHADOW);
-+    nc_bar(c, NC_LIST_X + 5, y + 20, 70, 6, m->hp, m->maxHp);
++    nc_bar(c, NC_LIST_X + 5 + ix, y + 20, ix ? 38 : 70, 6, m->hp, m->maxHp);
 +    char hp[24];
 +    snprintf(hp, sizeof hp, "%d/%d", m->hp, m->maxHp);
 +    pd_text_right(c, NC_LIST_X + NC_LIST_W - 4, y + 15, hp, NC_DIM, PD_NO_SHADOW);
@@ -3345,9 +3177,9 @@ index 0000000..b0c3b40
 +  pd_fill(c, rx - 2, NC_LIST_Y, rw + 4, c->h - NC_LIST_Y - 6, NC_PANEL);
 +  int y = NC_LIST_Y + 4;
 +  const char *sp = n3ds_species_name(m->species, nb, sizeof nb);
-+  const bool pic = n3ds_spr_draw(c, rx + rw - 34, NC_LIST_Y + 2, m->species, m->shiny, 1); /* half size, top right */
-+  pd_text_fit(c, rx + 2, y, rw - 4 - (pic ? 36 : 0), sp, NC_ORANGE, PD_NO_SHADOW);
-+  if (m->shiny && pd_text_width(sp) + 6 + pd_text_width("SHINY") <= rw - 4 - (pic ? 36 : 0))
++  const bool pic = n3ds_spr_draw(c, rx + rw - N3S_W - 2, NC_LIST_Y + 2, m->species, m->shiny, 1); /* the icon, top right */
++  pd_text_fit(c, rx + 2, y, rw - 4 - (pic ? N3S_W + 4 : 0), sp, NC_ORANGE, PD_NO_SHADOW);
++  if (m->shiny && pd_text_width(sp) + 6 + pd_text_width("SHINY") <= rw - 4 - (pic ? N3S_W + 4 : 0))
 +    pd_text(c, rx + 2 + pd_text_width(sp) + 6, y, "SHINY", NC_YELLOW, PD_NO_SHADOW); /* after the name, if it fits */
 +  y += 18;
 +  if (n3dsCompPage == 1) {
@@ -3361,7 +3193,11 @@ index 0000000..b0c3b40
 +  pd_text(c, rx + 2, y, line, NC_TEXT, PD_NO_SHADOW);
 +  y += 16;
 +  char ab[32];
-+  pd_text_fit(c, rx + 2, y, rw - 4, n3ds_ability_name(m->ability, ab, sizeof ab), NC_DIM, PD_NO_SHADOW);
++  int at[2];
++  const int an = m->egg ? 0 : n3ds_ty_species(m->species, at), chipW = an * 27; /* its types, halved, at the right */
++  pd_text_fit(c, rx + 2, y, rw - 4 - (an ? chipW + 4 : 0), n3ds_ability_name(m->ability, ab, sizeof ab), NC_DIM, PD_NO_SHADOW);
++  for (int i = 0; i < an; i++)
++    n3ds_ty_draw(c, rx + rw - 2 - chipW + i * 27, y + 1, at[i], true);
 +  y += 20;
 +  /* IVs and EVs: the game's order is HP, ATK, DEF, SPE, SPA, SPD; shown as HP ATK DEF | SPA SPD SPE in two columns. */
 +  static const char *const lab[6] = {"HP", "ATK", "DEF", "SPA", "SPD", "SPE"};
@@ -3388,7 +3224,8 @@ index 0000000..b0c3b40
 +      char mb[32], pp[16];
 +      snprintf(pp, sizeof pp, "PP %d", m->pp[i]);
 +      pd_text_right(c, rx + rw - 2, y, pp, NC_DIM, PD_NO_SHADOW);
-+      pd_text_fit(c, rx + 2, y, rw - 4 - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT,
++      const int chip = n3ds_ty_draw(c, rx + 2, y + 1, n3ds_ty_move(m->moves[i]), true) ? 28 : 0; /* the move's type, halved */
++      pd_text_fit(c, rx + 2 + chip, y, rw - 4 - chip - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT,
 +                  PD_NO_SHADOW);
 +      y += 17;
 +    }
@@ -4662,20 +4499,21 @@ index 0000000..6127ac4
 +#endif
 diff --git a/linux/n3ds_sprites.h b/linux/n3ds_sprites.h
 new file mode 100644
-index 0000000..0fd4c8a
+index 0000000..507e6d2
 --- /dev/null
 +++ b/linux/n3ds_sprites.h
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,156 @@
 +/* PokeJohn: Pokemon pictures for the 3DS companion screen.
 + *
-+ * They come from ONE data file, sprites.pjs, that sits beside the exe (made by make_sprites.py from PokeAPI's "other/home"
-+ * renders: species 1-807, normal and shiny, 64 x 64, 15 colours + see-through, each picture deflated on its own, 1.3 MB).
-+ * No file = no pictures: the companion draws as before. A picture is unpacked the first time it is drawn and kept in a
-+ * small ring of recent ones. Read only. Part of the companion: nothing here runs while the master switch (F9) is off.
++ * They are the games' own little menu icons (the ones in the party list and the battle boxes), 40 x 30, species 1-807, taken
++ * from PokeAPI's Gen 7 icons by make_sprites.py into ONE data file, sprites.pjs, that sits beside the exe (170 KB). The games
++ * show the same icon for a shiny, so there is one set. No file = no pictures: the companion draws as before. An icon is
++ * unpacked the first time it is drawn and kept in a small ring of recent ones. Read only. Part of the companion: nothing here
++ * runs while the master switch (F9) is off.
 + *
-+ * File: 'PJS1', u16 count, u16 size (64), u32 offsets[2 * count + 1] (picture (id - 1) * 2 is normal, + 1 shiny), then each
-+ * picture as raw deflate of 15 x RGB (colours 1..15; colour 0 = see-through) + size * size / 2 bytes of 4-bit colours, the
-+ * low nibble first.
++ * File: 'PJS2', u16 count, u8 width, u8 height, u32 offsets[count + 1] (icon of species id = entry id - 1; the last offset is
++ * the file size), then each icon as raw deflate of 15 x RGB (colours 1..15; colour 0 = see-through) + width * height / 2 bytes
++ * of 4-bit colours, the low nibble first.
 + *
 + * Include after <stdio.h>, <stdlib.h>, <string.h> and pd_canvas.h. Needs puff.h (zlib's small inflate, the host links it).
 + */
@@ -4687,17 +4525,18 @@ index 0000000..0fd4c8a
 +
 +#include "puff.h"
 +
-+#define N3S_SIZE 64
++#define N3S_W 40
++#define N3S_H 30
 +#define N3S_RING 24
-+#define N3S_RAW (45 + N3S_SIZE * N3S_SIZE / 2)
++#define N3S_RAW (45 + N3S_W * N3S_H / 2)
 +
 +static uint8_t *n3sFile;
 +static size_t n3sLen;
 +static int n3sCount;
 +static bool n3sTried;
 +static struct n3s_slot {
-+  int key; /* species * 2 + shiny, 0 = free */
-+  uint32_t px[N3S_SIZE * N3S_SIZE]; /* 0xFFRRGGBB, 0 = see-through */
++  int key; /* the species, 0 = free */
++  uint32_t px[N3S_W * N3S_H]; /* 0xFFRRGGBB, 0 = see-through */
 +} n3sRing[N3S_RING];
 +static int n3sNext;
 +
@@ -4754,9 +4593,9 @@ index 0000000..0fd4c8a
 +    return false;
 +  }
 +  fclose(f);
-+  const int count = d[4] | (d[5] << 8), size = d[6] | (d[7] << 8);
-+  if (memcmp(d, "PJS1", 4) || size != N3S_SIZE || count < 1 || (size_t)len < 8 + 4 * (2 * (size_t)count + 1) ||
-+      n3s_u32(d + 8 + 4 * 2 * (size_t)count) != (uint32_t)len) {
++  const int count = d[4] | (d[5] << 8);
++  if (memcmp(d, "PJS2", 4) || d[6] != N3S_W || d[7] != N3S_H || count < 1 || (size_t)len < 8 + 4 * ((size_t)count + 1) ||
++      n3s_u32(d + 8 + 4 * (size_t)count) != (uint32_t)len) {
 +    fprintf(stderr, "3DS sprites: sprites.pjs is not a valid sprite file (ignored)\n");
 +    free(d);
 +    return false;
@@ -4764,20 +4603,21 @@ index 0000000..0fd4c8a
 +  n3sFile = d;
 +  n3sLen = (size_t)len;
 +  n3sCount = count;
-+  fprintf(stderr, "3DS sprites: %d pictures loaded (%ld bytes) from %s\n", count * 2, len, path);
++  fprintf(stderr, "3DS sprites: %d icons loaded (%ld bytes) from %s\n", count, len, path);
 +  return true;
 +}
 +
-+/* The 64 x 64 picture of a species (1-based national number) or NULL (no file, no such species, a damaged entry). */
++/* The 40 x 30 icon of a species (1-based national number) or NULL (no file, no such species, a damaged entry). [shiny] is
++ * accepted but the games use the same icon. */
 +static const uint32_t *n3ds_spr_get(int species, bool shiny) {
++  (void)shiny;
 +  if (!n3sFile || species < 1 || species > n3sCount)
 +    return NULL;
-+  const int key = species * 2 + (shiny ? 1 : 0);
 +  for (int i = 0; i < N3S_RING; i++)
-+    if (n3sRing[i].key == key)
++    if (n3sRing[i].key == species)
 +      return n3sRing[i].px;
-+  const uint32_t a = n3s_u32(n3sFile + 8 + 4 * (size_t)(key - 2)), e = n3s_u32(n3sFile + 8 + 4 * (size_t)(key - 1));
-+  if (a > e || e > n3sLen || a < 8 + 4 * (2 * (size_t)n3sCount + 1))
++  const uint32_t a = n3s_u32(n3sFile + 8 + 4 * (size_t)(species - 1)), e = n3s_u32(n3sFile + 8 + 4 * (size_t)species);
++  if (a > e || e > n3sLen || a < 8 + 4 * ((size_t)n3sCount + 1))
 +    return NULL;
 +  static uint8_t raw[N3S_RAW + 16];
 +  unsigned long outLen = sizeof raw, inLen = e - a;
@@ -4788,41 +4628,236 @@ index 0000000..0fd4c8a
 +  uint32_t pal[16] = {0};
 +  for (int i = 1; i < 16; i++)
 +    pal[i] = 0xFF000000u | ((uint32_t)raw[(i - 1) * 3] << 16) | ((uint32_t)raw[(i - 1) * 3 + 1] << 8) | raw[(i - 1) * 3 + 2];
-+  for (int i = 0; i < N3S_SIZE * N3S_SIZE; i++)
++  for (int i = 0; i < N3S_W * N3S_H; i++)
 +    sl->px[i] = pal[(raw[45 + i / 2] >> (4 * (i & 1))) & 15];
-+  sl->key = key;
++  sl->key = species;
 +  return sl->px;
 +}
 +
-+/* Draws a picture with its top left at (x, y): [half] = 0 whole (64 x 64), 1 half size (32 x 32, 2 x 2 averaged), clipped by
-+ * the canvas's own clip. Returns false when there is no picture (the caller draws what it drew before). */
-+static bool n3ds_spr_draw(struct pd_canvas *c, int x, int y, int species, bool shiny, int half) {
++/* Draws an icon with its top left at (x, y): [scale] 1 as it is (40 x 30), 2 doubled (80 x 60, whole pixels), clipped by the
++ * canvas's own clip. Returns false when there is no picture (the caller draws what it drew before). */
++static bool n3ds_spr_draw(struct pd_canvas *c, int x, int y, int species, bool shiny, int scale) {
 +  const uint32_t *p = n3ds_spr_get(species, shiny);
 +  if (!p)
 +    return false;
-+  const int n = half ? N3S_SIZE / 2 : N3S_SIZE;
-+  for (int j = 0; j < n; j++) {
++  if (scale < 1)
++    scale = 1;
++  for (int j = 0; j < N3S_H * scale; j++) {
 +    const int py = y + j;
 +    if (py < c->cy0 || py >= c->cy1)
 +      continue;
-+    for (int i = 0; i < n; i++) {
++    for (int i = 0; i < N3S_W * scale; i++) {
 +      const int px = x + i;
 +      if (px < c->cx0 || px >= c->cx1)
 +        continue;
-+      uint32_t v;
-+      if (!half)
-+        v = p[j * N3S_SIZE + i];
-+      else {
-+        const uint32_t q[4] = {p[2 * j * N3S_SIZE + 2 * i], p[2 * j * N3S_SIZE + 2 * i + 1], p[(2 * j + 1) * N3S_SIZE + 2 * i],
-+                               p[(2 * j + 1) * N3S_SIZE + 2 * i + 1]};
-+        int cnt = 0, r = 0, g = 0, b = 0;
-+        for (int k = 0; k < 4; k++)
-+          if (q[k]) {
-+            cnt++;
-+            r += (q[k] >> 16) & 255, g += (q[k] >> 8) & 255, b += q[k] & 255;
-+          }
-+        v = cnt >= 2 ? 0xFF000000u | ((uint32_t)(r / cnt) << 16) | ((uint32_t)(g / cnt) << 8) | (uint32_t)(b / cnt) : 0;
++      const uint32_t v = p[(j / scale) * N3S_W + i / scale];
++      if (v)
++        c->px[py * c->w + px] = v & 0xFFFFFFu;
++    }
++  }
++  return true;
++}
++
++#endif
+diff --git a/linux/n3ds_types.h b/linux/n3ds_types.h
+new file mode 100644
+index 0000000..7c1d9a2
+--- /dev/null
++++ b/linux/n3ds_types.h
+@@ -0,0 +1,201 @@
++/* PokeJohn: type badges for the 3DS companion screen.
++ *
++ * ONE data file, types.pjs, beside sprites.pjs / the exe (made by make_types.py from PokeAPI, 12 KB): the 18 type badges of
++ * Omega Ruby / Alpha Sapphire (50 x 20, the games' own pictures), the type(s) of species 1-807 and of moves 1-919 (national
++ * numbers, which is what the games store). No file = no badges and no type lookups: the companion draws as before. Read only.
++ * Part of the companion: nothing here runs while the master switch (F9) is off.
++ *
++ * File: 'PJT1', u8 w, u8 h, u16 species, u16 moves, u16 0, u32 offIcons, u32 offSpecies, u32 offMoves, u32 fileSize (header 32
++ * bytes); at offIcons u32 offsets[19]; an icon = raw deflate of u8 n, n x RGB (colours 1..n, 0 = see-through), w * h colour
++ * numbers; at offSpecies 2 bytes per species (type 0..17 = normal .. fairy, 0xFF none); at offMoves 1 byte per move id 0..moves.
++ *
++ * Include after <stdio.h>, <stdlib.h>, <string.h> and pd_canvas.h. Needs puff.h (zlib's small inflate, the host links it).
++ */
++#ifndef PD_N3DS_TYPES_H
++#define PD_N3DS_TYPES_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include "puff.h"
++
++#define N3T_COUNT 18
++#define N3T_W 50
++#define N3T_H 20
++
++static uint8_t *n3tFile;
++static size_t n3tLen;
++static int n3tSpecies, n3tMoves;
++static uint32_t n3tOffIcons, n3tOffSpecies, n3tOffMoves;
++static bool n3tTried;
++static uint8_t n3tHave[N3T_COUNT], n3tHaveHalf[N3T_COUNT];                    /* 1 = unpacked (2 = could not be) */
++static uint32_t n3tPx[N3T_COUNT][N3T_W * N3T_H];                              /* 0xFFRRGGBB, 0 = see-through */
++static uint32_t n3tHalf[N3T_COUNT][(N3T_W / 2) * (N3T_H / 2)];                /* 25 x 10: the badge halved */
++
++static uint32_t n3t_u32(const uint8_t *p) {
++  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
++}
++
++static void n3ds_ty_free(void) {
++  free(n3tFile);
++  n3tFile = NULL;
++  n3tLen = 0;
++  n3tSpecies = n3tMoves = 0;
++  n3tTried = false;
++  memset(n3tHave, 0, sizeof n3tHave);
++  memset(n3tHaveHalf, 0, sizeof n3tHaveHalf);
++}
++
++/* Reads types.pjs: first from the folder of [beside] (any file path there, e.g. host.ini's), then from the folder [dir] (the
++ * exe's), then the working folder; once per game. True when it is there. stderr says where it looked. */
++static bool n3ds_ty_open(const char *beside, const char *dir) {
++  if (n3tFile)
++    return true;
++  if (n3tTried)
++    return false;
++  n3tTried = true;
++  char path[1100], tried[2200] = "";
++  FILE *f = NULL;
++  for (int k = 0; k < 3 && !f; k++) {
++    if (k == 0) {
++      snprintf(path, sizeof path, "%s", beside ? beside : "");
++      char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++      if (b > s)
++        s = b;
++      snprintf(s ? s + 1 : path, sizeof path - (size_t)((s ? s + 1 : path) - path), "types.pjs");
++    } else if (k == 1)
++      snprintf(path, sizeof path, "%s%stypes.pjs", dir ? dir : "", dir && *dir ? "/" : "");
++    else
++      snprintf(path, sizeof path, "types.pjs");
++    f = fopen(path, "rb");
++    if (!f)
++      snprintf(tried + strlen(tried), sizeof tried - strlen(tried), "%s%s", *tried ? ", " : "", path);
++  }
++  if (!f) {
++    fprintf(stderr, "3DS types: no types.pjs (looked at %s): the companion shows no type badges\n", tried);
++    return false;
++  }
++  fseek(f, 0, SEEK_END);
++  const long len = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  uint8_t *d = len > 64 && len < (4L << 20) ? (uint8_t *)malloc((size_t)len) : NULL;
++  if (!d || fread(d, 1, (size_t)len, f) != (size_t)len) {
++    free(d);
++    fclose(f);
++    return false;
++  }
++  fclose(f);
++  const int sp = d[6] | (d[7] << 8), mv = d[8] | (d[9] << 8);
++  const uint32_t oi = n3t_u32(d + 12), os = n3t_u32(d + 16), om = n3t_u32(d + 20), size = n3t_u32(d + 24);
++  if (memcmp(d, "PJT1", 4) || d[4] != N3T_W || d[5] != N3T_H || sp < 1 || mv < 1 || size != (uint32_t)len || oi < 32 ||
++      (size_t)oi + 4 * (N3T_COUNT + 1) > (size_t)len || (size_t)os + 2 * (size_t)sp > (size_t)len ||
++      (size_t)om + (size_t)mv + 1 > (size_t)len) {
++    fprintf(stderr, "3DS types: types.pjs is not a valid type file (ignored)\n");
++    free(d);
++    return false;
++  }
++  n3tFile = d;
++  n3tLen = (size_t)len;
++  n3tSpecies = sp;
++  n3tMoves = mv;
++  n3tOffIcons = oi;
++  n3tOffSpecies = os;
++  n3tOffMoves = om;
++  fprintf(stderr, "3DS types: %d species, %d moves, %d badges loaded (%ld bytes) from %s\n", sp, mv, N3T_COUNT, len, path);
++  return true;
++}
++
++/* The types of a species (national number): how many (0 = unknown / no file), written to [out] (0..17: normal .. fairy). */
++static int n3ds_ty_species(int species, int out[2]) {
++  if (!n3tFile || species < 1 || species > n3tSpecies)
++    return 0;
++  int n = 0;
++  for (int i = 0; i < 2; i++) {
++    const uint8_t t = n3tFile[n3tOffSpecies + (size_t)(species - 1) * 2 + (size_t)i];
++    if (t < N3T_COUNT)
++      out[n++] = t;
++  }
++  return n;
++}
++
++/* The type of a move id, or -1. */
++static int n3ds_ty_move(int move) {
++  if (!n3tFile || move < 1 || move > n3tMoves)
++    return -1;
++  const uint8_t t = n3tFile[n3tOffMoves + (size_t)move];
++  return t < N3T_COUNT ? t : -1;
++}
++
++static const uint32_t *n3t_badge(int type) {
++  if (!n3tFile || type < 0 || type >= N3T_COUNT)
++    return NULL;
++  if (n3tHave[type] == 1)
++    return n3tPx[type];
++  if (n3tHave[type] == 2)
++    return NULL;
++  n3tHave[type] = 2;
++  const uint32_t a = n3t_u32(n3tFile + n3tOffIcons + 4 * (size_t)type), e = n3t_u32(n3tFile + n3tOffIcons + 4 * (size_t)type + 4);
++  if (a > e || e > n3tLen || a < n3tOffIcons + 4 * (N3T_COUNT + 1))
++    return NULL;
++  static uint8_t raw[1 + 3 * 255 + N3T_W * N3T_H + 16];
++  unsigned long outLen = sizeof raw, inLen = e - a;
++  if (puff(raw, &outLen, n3tFile + a, &inLen) != 0 || outLen < 1 || outLen != (unsigned long)(1 + 3 * raw[0] + N3T_W * N3T_H))
++    return NULL;
++  const int n = raw[0];
++  for (int i = 0; i < N3T_W * N3T_H; i++) {
++    const int k = raw[1 + 3 * n + i];
++    n3tPx[type][i] = k == 0 || k > n ? 0 : 0xFF000000u | ((uint32_t)raw[1 + (k - 1) * 3] << 16) | ((uint32_t)raw[2 + (k - 1) * 3] << 8) | raw[3 + (k - 1) * 3];
++  }
++  n3tHave[type] = 1;
++  return n3tPx[type];
++}
++
++/* The badge halved (25 x 10): each pixel the average of the opaque ones of a 2 x 2 block, see-through when fewer than two are. */
++static const uint32_t *n3t_badge_half(int type) {
++  const uint32_t *p = n3t_badge(type);
++  if (!p)
++    return NULL;
++  if (n3tHaveHalf[type])
++    return n3tHalf[type];
++  for (int y = 0; y < N3T_H / 2; y++)
++    for (int x = 0; x < N3T_W / 2; x++) {
++      int cnt = 0, r = 0, g = 0, b = 0;
++      for (int k = 0; k < 4; k++) {
++        const uint32_t v = p[(y * 2 + (k >> 1)) * N3T_W + x * 2 + (k & 1)];
++        if (v) {
++          cnt++;
++          r += (v >> 16) & 255;
++          g += (v >> 8) & 255;
++          b += v & 255;
++        }
 +      }
++      n3tHalf[type][y * (N3T_W / 2) + x] = cnt >= 2 ? 0xFF000000u | ((uint32_t)(r / cnt) << 16) | ((uint32_t)(g / cnt) << 8) | (uint32_t)(b / cnt) : 0;
++    }
++  n3tHaveHalf[type] = 1;
++  return n3tHalf[type];
++}
++
++/* Draws a type badge with its top left at (x, y): [half] 25 x 10 instead of 50 x 20. Clipped by the canvas's own clip.
++ * Returns false when there is no badge (the caller draws what it drew before). */
++static bool n3ds_ty_draw(struct pd_canvas *c, int x, int y, int type, bool half) {
++  const uint32_t *p = half ? n3t_badge_half(type) : n3t_badge(type);
++  if (!p)
++    return false;
++  const int w = half ? N3T_W / 2 : N3T_W, h = half ? N3T_H / 2 : N3T_H;
++  for (int j = 0; j < h; j++) {
++    const int py = y + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w; i++) {
++      const int px = x + i;
++      if (px < c->cx0 || px >= c->cx1)
++        continue;
++      const uint32_t v = p[j * w + i];
 +      if (v)
 +        c->px[py * c->w + px] = v & 0xFFFFFFu;
 +    }
