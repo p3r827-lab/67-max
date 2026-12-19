@@ -2859,7 +2859,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,451 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -2891,6 +2891,72 @@ index 0000000..7c1d9a2
 +  if (n3dsFade > 255)
 +    n3dsFade = 255;
 +  return n3dsFade;
++}
++
++
++/* ---- Small movements of the icons (nothing runs while the companion is off: it is only drawn then). A "kick" starts one on a
++ * slot (0..5 the party rows / the right-hand icon, 6 your Pokemon on the battle page, 7 the foe); the draw reads its offset.
++ * hop = a little jump (picked in the menu), lunge = a step forward and back (it used a move), shake = a quick wobble (hit).
++ * Counted in drawn frames, so it needs nothing from the game; each lasts well under a second and then the icon is still. ---- */
++enum { NA_NONE, NA_HOP, NA_LUNGE, NA_SHAKE };
++#define NA_SLOTS 8
++static bool n3dsAnimOn = true; /* the motion itself (the companion's own switch F9 still covers everything) */
++static int n3dsAnimKind[NA_SLOTS], n3dsAnimAge[NA_SLOTS];
++static void n3ds_anim_kick(int slot, int kind) {
++  if (n3dsAnimOn && slot >= 0 && slot < NA_SLOTS) {
++    n3dsAnimKind[slot] = kind;
++    n3dsAnimAge[slot] = 0;
++  }
++}
++/* Where slot [slot]'s picture is now, relative to rest, in canvas pixels ([forward] 1 = its forward is to the right, -1 = left). */
++static void n3ds_anim_off(int slot, int forward, int *dx, int *dy) {
++  *dx = *dy = 0;
++  if (!n3dsAnimOn || slot < 0 || slot >= NA_SLOTS || n3dsAnimKind[slot] == NA_NONE)
++    return;
++  const int a = n3dsAnimAge[slot];
++  static const int8_t hop[] = {0, -2, -4, -5, -5, -4, -2, 0, -1, 0};            /* up and down, one small rebound */
++  static const int8_t lunge[] = {0, 2, 5, 8, 8, 6, 3, 1, 0};                   /* out and back */
++  static const int8_t shake[] = {0, 3, -3, 3, -2, 2, -1, 1, 0};                /* sideways, dying out */
++  if (n3dsAnimKind[slot] == NA_HOP && a < (int)sizeof hop)
++    *dy = hop[a];
++  else if (n3dsAnimKind[slot] == NA_LUNGE && a < (int)sizeof lunge)
++    *dx = lunge[a] * forward, *dy = -lunge[a] / 3;
++  else if (n3dsAnimKind[slot] == NA_SHAKE && a < (int)sizeof shake)
++    *dx = shake[a];
++}
++/* One step, once per drawn frame; every 2nd drawn frame moves the pose on (about 30 poses a second at 60 fps). */
++static void n3ds_anim_tick(void) {
++  static int half;
++  half ^= 1;
++  for (int i = 0; i < NA_SLOTS; i++) {
++    if (n3dsAnimKind[i] == NA_NONE)
++      continue;
++    if (half && ++n3dsAnimAge[i] >= 10)
++      n3dsAnimKind[i] = NA_NONE;
++  }
++}
++/* What the game's numbers say happened (HP / PP are the live battler record, read about five times a second): a drop in HP is
++ * a hit, a drop in a move's PP is a move used. Slot 6 = yours, 7 = the foe. The frame-by-frame ones are the clicks below. */
++static void n3ds_anim_watch(void) {
++  static int hp[2] = {-1, -1}, pp[2] = {-1, -1}, last = -1;
++  const struct n3ds_mon *m = n3dsBattleView && n3dsBattleSlot >= 0 && n3dsBattleSlot < n3dsPartyCount ? &n3dsParty[n3dsBattleSlot] : NULL;
++  if (!m || !n3dsFoe.ok) {
++    hp[0] = hp[1] = pp[0] = pp[1] = last = -1;
++    return;
++  }
++  const int mine = m->pp[0] + m->pp[1] + m->pp[2] + m->pp[3], foe = n3dsFoe.pp[0] + n3dsFoe.pp[1] + n3dsFoe.pp[2] + n3dsFoe.pp[3];
++  if (last == m->species) { /* the same Pokemon as the last look: a change is something that happened to it */
++    if (m->hp < hp[0])
++      n3ds_anim_kick(6, NA_SHAKE);
++    if (n3dsFoe.hp < hp[1])
++      n3ds_anim_kick(7, NA_SHAKE);
++    if (mine < pp[0])
++      n3ds_anim_kick(6, NA_LUNGE);
++    if (foe < pp[1])
++      n3ds_anim_kick(7, NA_LUNGE);
++  }
++  last = m->species;
++  hp[0] = m->hp, hp[1] = n3dsFoe.hp, pp[0] = mine, pp[1] = foe;
 +}
 +
 +/* Looks at the frame the host is about to show ([px] RGBA, top row first, [w] x [h]; a stacked 3DS frame is 400n x 480n and
@@ -2990,14 +3056,19 @@ index 0000000..7c1d9a2
 +    }
 +  }
 +  const int row = n3ds_comp_row_at(cx, cy);
-+  if (row >= 0)
++  if (row >= 0) {
++    if (row != n3dsCompSel || !n3dsAnimKind[row])
++      n3ds_anim_kick(row, NA_HOP);
 +    n3dsCompSel = row;
++  }
 +  else if (cx >= NC_LIST_X + NC_LIST_W + 4 && n3dsPartyCount > 0)
 +    n3dsCompPage ^= 1; /* a click on the right-hand panel flips its page */
 +}
 +static void n3ds_comp_step(int dir) {
-+  if (n3dsPartyCount > 0)
++  if (n3dsPartyCount > 0) {
 +    n3dsCompSel = (n3dsCompSel + dir % n3dsPartyCount + n3dsPartyCount) % n3dsPartyCount;
++    n3ds_anim_kick(n3dsCompSel, NA_HOP);
++  }
 +}
 +
 +static void nc_message(struct pd_canvas *c, const char *l1, const char *l2) {
@@ -3086,7 +3157,9 @@ index 0000000..7c1d9a2
 +    ty += 14;
 +  }
 +  if (known) {
-+    n3ds_spr_draw(c, pic, picLeft ? y + 4 : y + (h - N3S_H * 2) / 2, species, shiny, 2); /* the icon doubled; your side sits high: the moves are under it */
++    int adx, ady;
++    n3ds_anim_off(picLeft ? 6 : 7, picLeft ? 1 : -1, &adx, &ady);
++    n3ds_spr_draw(c, pic + adx, (picLeft ? y + 4 : y + (h - N3S_H * 2) / 2) + ady, species, shiny, 2); /* the icon doubled; your side sits high: the moves are under it */
 +    pd_text_fit(c, tx, ty, 150, n3ds_species_name(species, nb, sizeof nb), NC_ORANGE, PD_NO_SHADOW);
 +    snprintf(t, sizeof t, "Lv%d", level);
 +    pd_text(c, tx, ty + 16, t, NC_TEXT, PD_NO_SHADOW);
@@ -3125,6 +3198,8 @@ index 0000000..7c1d9a2
 +}
 +
 +static void n3ds_comp_draw(struct pd_canvas *c) {
++  n3ds_anim_tick();
++  n3ds_anim_watch();
 +  pd_fill(c, 0, 0, c->w, c->h, NC_BG);
 +  pd_fill(c, 0, 0, c->w, 20, NC_PANEL);
 +  pd_fill(c, 0, 20, c->w, 2, NC_ORANGE);
@@ -3161,7 +3236,9 @@ index 0000000..7c1d9a2
 +    char lv[16];
 +    snprintf(lv, sizeof lv, "Lv%d", m->level);
 +    /* the game's own little icon on the left (none for an egg or without sprites.pjs: the row is drawn as before) */
-+    const int ix = !m->egg && n3ds_spr_draw(c, NC_LIST_X + 2, y + 1, m->species, m->shiny, 1) ? N3S_W : 0;
++    int adx, ady;
++    n3ds_anim_off(i, 1, &adx, &ady);
++    const int ix = !m->egg && n3ds_spr_draw(c, NC_LIST_X + 2 + adx, y + 1 + ady, m->species, m->shiny, 1) ? N3S_W : 0;
 +    pd_text(c, NC_LIST_X + 4, y + 2, m->egg ? "EGG" : "", NC_DIM, PD_NO_SHADOW);
 +    pd_text_fit(c, NC_LIST_X + 5 + ix + (m->egg ? 28 : 0), y + 2, NC_LIST_W - 52 - ix - (m->egg ? 28 : 0) + (ix ? 8 : 0), show,
 +                NC_TEXT, PD_NO_SHADOW);
@@ -3177,7 +3254,9 @@ index 0000000..7c1d9a2
 +  pd_fill(c, rx - 2, NC_LIST_Y, rw + 4, c->h - NC_LIST_Y - 6, NC_PANEL);
 +  int y = NC_LIST_Y + 4;
 +  const char *sp = n3ds_species_name(m->species, nb, sizeof nb);
-+  const bool pic = n3ds_spr_draw(c, rx + rw - N3S_W - 2, NC_LIST_Y + 2, m->species, m->shiny, 1); /* the icon, top right */
++  int adx, ady;
++  n3ds_anim_off(n3dsCompSel, 1, &adx, &ady);
++  const bool pic = n3ds_spr_draw(c, rx + rw - N3S_W - 2 + adx, NC_LIST_Y + 2 + ady, m->species, m->shiny, 1); /* the icon, top right */
 +  pd_text_fit(c, rx + 2, y, rw - 4 - (pic ? N3S_W + 4 : 0), sp, NC_ORANGE, PD_NO_SHADOW);
 +  if (m->shiny && pd_text_width(sp) + 6 + pd_text_width("SHINY") <= rw - 4 - (pic ? N3S_W + 4 : 0))
 +    pd_text(c, rx + 2 + pd_text_width(sp) + 6, y, "SHINY", NC_YELLOW, PD_NO_SHADOW); /* after the name, if it fits */
