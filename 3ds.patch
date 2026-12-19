@@ -1740,7 +1740,7 @@ index 65cd9db..8fc91c2 100644
 +    }
 +    if (compTexture) {
 +      pd_canvas_init(&compCanvas, N3DS_COMP_W, N3DS_COMP_H, compPx);
-+      const int fadeLevel = (n3ds_comp_input((gameKeys >> RETRO_DEVICE_ID_JOYPAD_A) & 1, (gameKeys >> RETRO_DEVICE_ID_JOYPAD_B) & 1), n3ds_fade_step()); // the game's screens go black (a battle starting, a door): this one fades out and back in with them
++      const int fadeLevel = (n3ds_comp_input(((gameKeys >> RETRO_DEVICE_ID_JOYPAD_A) & 1) || pointerDown, (gameKeys >> RETRO_DEVICE_ID_JOYPAD_B) & 1), n3ds_fade_step()); // the game's screens go black (a battle starting, a door): this one fades out and back in with them
 +      if (fadeLevel <= 0)
 +        memset(compPx, 0, sizeof compPx);
 +      else {
@@ -2896,7 +2896,7 @@ index 0000000..7c1d9a2
 +
 +/* ---- Small movements of the icons (nothing runs while the companion is off: it is only drawn then). A "kick" starts one on a
 + * slot (0..5 the party rows / the right-hand icon, 6 your Pokemon on the battle page, 7 the foe); the draw reads its offset.
-+ * hop = a little jump (picked in the menu), lunge = a step forward and back (it used a move), shake = a quick wobble (hit).
++ * hop = a little jump (picked in the menu), lunge = a higher jump (it used a move), shake = a quick wobble (hit).
 + * Counted in drawn frames, so it needs nothing from the game; each lasts well under a second and then the icon is still. ---- */
 +enum { NA_NONE, NA_HOP, NA_LUNGE, NA_SHAKE };
 +#define NA_SLOTS 8
@@ -2915,12 +2915,12 @@ index 0000000..7c1d9a2
 +    return;
 +  const int a = n3dsAnimAge[slot];
 +  static const int8_t hop[] = {0, -2, -4, -5, -5, -4, -2, 0, -1, 0};            /* up and down, one small rebound */
-+  static const int8_t lunge[] = {0, 2, 5, 8, 8, 6, 3, 1, 0};                   /* out and back */
++  static const int8_t lunge[] = {0, -3, -6, -8, -8, -6, -3, 0, -1, 0};          /* a bigger jump, up and down */
 +  static const int8_t shake[] = {0, 3, -3, 3, -2, 2, -1, 1, 0};                /* sideways, dying out */
 +  if (n3dsAnimKind[slot] == NA_HOP && a < (int)sizeof hop)
 +    *dy = hop[a];
 +  else if (n3dsAnimKind[slot] == NA_LUNGE && a < (int)sizeof lunge)
-+    *dx = lunge[a] * forward, *dy = -lunge[a] / 3;
++    *dy = lunge[a];
 +  else if (n3dsAnimKind[slot] == NA_SHAKE && a < (int)sizeof shake)
 +    *dx = shake[a];
 +}
@@ -2937,8 +2937,8 @@ index 0000000..7c1d9a2
 +}
 +/* The game's own A / B (the core's buttons, whatever keys or pad the player uses), once per drawn frame, from the host. In a
 + * battle the first A opens FIGHT and the second picks the move: that second A (within about 6 seconds, no B between) makes your
-+ * Pokemon lunge at once, which is earlier than the PP can say. Another A-A in the bag or a switch looks the same: it is only
-+ * a little step. A press shown this way is not shown again when the PP drops a moment later. */
++ * Pokemon jump at once, which is earlier than the PP can say. Another A-A in the bag or a switch looks the same: it is only
++ * a little jump. A tap on the touch screen counts as an A (FIGHT, then the move). A press shown this way is not shown again when the PP drops a moment later. */
 +static int n3dsAnimClock, n3dsAnimLungeAt = -1000;
 +static void n3ds_comp_input(bool a, bool b) {
 +  static bool wasA, wasB;
@@ -12915,3 +12915,4 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
+     
