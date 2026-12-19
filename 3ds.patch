@@ -894,7 +894,7 @@ index 65cd9db..8fc91c2 100644
    outputChanged = true;
    host_save();
  }
-+static bool citra_layout_key(const SDL_KeyboardEvent *k); // 3DS: F5 / F6 (defined with the core's options) static unsigned gameKeys; // (declared here for the companion's draw; the game's keys are set further down)
++static bool citra_layout_key(const SDL_KeyboardEvent *k); static unsigned gameKeys; // 3DS: F5 / F6 (defined with the core's options); gameKeys is set further down, declared here for the companion's draw
  /* F11, or Alt+Enter: fullscreen on / off. True when the key was this (its release too, so the game never sees half of
   * it: Enter is START). */
  static bool window_hotkey(const SDL_KeyboardEvent *k) {
@@ -1866,7 +1866,7 @@ index 65cd9db..8fc91c2 100644
 +    n3ds_font_cart(path); if (n3dsCompOn)
 +      n3ds_scan_start(path); // once per cart, in the background
 +    if (n3dsCompOn)
-+      n3ds_ty_open(hostIni, exeDir); n3ds_spr_open(hostIni, exeDir); // types.pjs and sprites.pjs beside the program: the Pokemon pictures (none = no pictures)
++      { n3ds_ty_open(hostIni, exeDir); n3ds_spr_open(hostIni, exeDir); } // types.pjs and sprites.pjs beside the program: the Pokemon pictures (none = no pictures)
 +  }
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
