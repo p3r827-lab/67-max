@@ -3071,7 +3071,7 @@ index 0000000..7c1d9a2
 +  int t[2];
 +  const int n = n3ds_ty_species(species, t);
 +  for (int i = 0; i < n; i++)
-+    n3ds_ty_draw(c, x + i * 54, y, t[i], false);
++    n3ds_ty_draw(c, x + i * 54, y, t[i]);
 +}
 +
 +/* One side of the battle page: [label] (FOE or nothing), name, level, HP bar and numbers; the picture on the [left] or right. */
@@ -3118,7 +3118,7 @@ index 0000000..7c1d9a2
 +      const int x = 14 + (i & 1) * 148, y = 196 + (i >> 1) * 18, w = 138;
 +      snprintf(pp, sizeof pp, "%d", m->pp[i]);
 +      pd_text_right(c, x + w, y, pp, NC_DIM, PD_NO_SHADOW);
-+      const int chip = n3ds_ty_draw(c, x, y + 1, n3ds_ty_move(m->moves[i]), true) ? 28 : 0; /* the move's type, halved */
++      const int chip = n3ds_ty_chip(c, x, y + 2, n3ds_ty_move(m->moves[i])) ? N3T_CHIP_STEP : 0; /* the move's type */
 +      pd_text_fit(c, x + chip, y, w - chip - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT,
 +                  PD_NO_SHADOW);
 +    }
@@ -3194,10 +3194,10 @@ index 0000000..7c1d9a2
 +  y += 16;
 +  char ab[32];
 +  int at[2];
-+  const int an = m->egg ? 0 : n3ds_ty_species(m->species, at), chipW = an * 27; /* its types, halved, at the right */
++  const int an = m->egg ? 0 : n3ds_ty_species(m->species, at), chipW = an * N3T_CHIP_STEP - 2; /* its types, as chips, at the right */
 +  pd_text_fit(c, rx + 2, y, rw - 4 - (an ? chipW + 4 : 0), n3ds_ability_name(m->ability, ab, sizeof ab), NC_DIM, PD_NO_SHADOW);
 +  for (int i = 0; i < an; i++)
-+    n3ds_ty_draw(c, rx + rw - 2 - chipW + i * 27, y + 1, at[i], true);
++    n3ds_ty_chip(c, rx + rw - 2 - chipW + i * N3T_CHIP_STEP, y + 2, at[i]);
 +  y += 20;
 +  /* IVs and EVs: the game's order is HP, ATK, DEF, SPE, SPA, SPD; shown as HP ATK DEF | SPA SPD SPE in two columns. */
 +  static const char *const lab[6] = {"HP", "ATK", "DEF", "SPA", "SPD", "SPE"};
@@ -3224,7 +3224,7 @@ index 0000000..7c1d9a2
 +      char mb[32], pp[16];
 +      snprintf(pp, sizeof pp, "PP %d", m->pp[i]);
 +      pd_text_right(c, rx + rw - 2, y, pp, NC_DIM, PD_NO_SHADOW);
-+      const int chip = n3ds_ty_draw(c, rx + 2, y + 1, n3ds_ty_move(m->moves[i]), true) ? 28 : 0; /* the move's type, halved */
++      const int chip = n3ds_ty_chip(c, rx + 2, y + 2, n3ds_ty_move(m->moves[i])) ? N3T_CHIP_STEP : 0; /* the move's type */
 +      pd_text_fit(c, rx + 2 + chip, y, rw - 4 - chip - pd_text_width(pp) - 6, n3ds_move_name(m->moves[i], mb, sizeof mb), NC_TEXT,
 +                  PD_NO_SHADOW);
 +      y += 17;
@@ -4664,7 +4664,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_types.h
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,308 @@
 +/* PokeJohn: type badges for the 3DS companion screen.
 + *
 + * ONE data file, types.pjs, beside sprites.pjs / the exe (made by make_types.py from PokeAPI, 12 KB): the 18 type badges of
@@ -4695,22 +4695,63 @@ index 0000000..7c1d9a2
 +static int n3tSpecies, n3tMoves;
 +static uint32_t n3tOffIcons, n3tOffSpecies, n3tOffMoves;
 +static bool n3tTried;
-+static uint8_t n3tHave[N3T_COUNT], n3tHaveHalf[N3T_COUNT];                    /* 1 = unpacked (2 = could not be) */
-+static uint32_t n3tPx[N3T_COUNT][N3T_W * N3T_H];                              /* 0xFFRRGGBB, 0 = see-through */
-+static uint32_t n3tHalf[N3T_COUNT][(N3T_W / 2) * (N3T_H / 2)];                /* 25 x 10: the badge halved */
++static uint8_t n3tHave[N3T_COUNT]; /* 1 = unpacked (2 = could not be) */
++static uint32_t n3tPx[N3T_COUNT][N3T_W * N3T_H]; /* 0xFFRRGGBB, 0 = see-through */
 +
 +static uint32_t n3t_u32(const uint8_t *p) {
 +  return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 +}
 +
++#define N3T_REAL 17 /* icons in chips3.pjs: normal .. dark (no fairy in Generation III) */
++#define N3T_RW 32
++#define N3T_RH 14
++static uint8_t *n3tReal; /* chips3.pjs, optional */
++static size_t n3tRealLen;
++static uint8_t n3tRealHave[N3T_REAL];
++static uint32_t n3tRealPx[N3T_REAL][N3T_RW * N3T_RH];
++
 +static void n3ds_ty_free(void) {
++  free(n3tReal);
++  n3tReal = NULL;
++  n3tRealLen = 0;
++  memset(n3tRealHave, 0, sizeof n3tRealHave);
 +  free(n3tFile);
 +  n3tFile = NULL;
 +  n3tLen = 0;
 +  n3tSpecies = n3tMoves = 0;
 +  n3tTried = false;
 +  memset(n3tHave, 0, sizeof n3tHave);
-+  memset(n3tHaveHalf, 0, sizeof n3tHaveHalf);
++}
++
++/* chips3.pjs (optional, same folder as types.pjs, [typesPath] is that file's path): the Generation III icons, 'PJC1', u8 w, u8 h,
++ * u8 count, u8 0, u32 offsets[count + 1], each an icon like those of types.pjs (raw deflate of u8 n, n x RGB, w * h numbers). */
++static void n3t_real_open(const char *typesPath) {
++  char path[1100];
++  snprintf(path, sizeof path, "%s", typesPath);
++  char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++  if (b > s)
++    s = b;
++  snprintf(s ? s + 1 : path, sizeof path - (size_t)((s ? s + 1 : path) - path), "chips3.pjs");
++  FILE *f = fopen(path, "rb");
++  if (!f)
++    return;
++  fseek(f, 0, SEEK_END);
++  const long len = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  uint8_t *d = len > 8 + 4 * (N3T_REAL + 1) && len < (1L << 20) ? (uint8_t *)malloc((size_t)len) : NULL;
++  if (!d || fread(d, 1, (size_t)len, f) != (size_t)len) {
++    free(d);
++    fclose(f);
++    return;
++  }
++  fclose(f);
++  if (memcmp(d, "PJC1", 4) || d[4] != N3T_RW || d[5] != N3T_RH || d[6] != N3T_REAL) {
++    free(d);
++    return;
++  }
++  n3tReal = d;
++  n3tRealLen = (size_t)len;
++  fprintf(stderr, "3DS types: %d Generation III chips loaded from %s\n", N3T_REAL, path);
 +}
 +
 +/* Reads types.pjs: first from the folder of [beside] (any file path there, e.g. host.ini's), then from the folder [dir] (the
@@ -4769,6 +4810,7 @@ index 0000000..7c1d9a2
 +  n3tOffSpecies = os;
 +  n3tOffMoves = om;
 +  fprintf(stderr, "3DS types: %d species, %d moves, %d badges loaded (%ld bytes) from %s\n", sp, mv, N3T_COUNT, len, path);
++  n3t_real_open(path);
 +  return true;
 +}
 +
@@ -4817,38 +4859,13 @@ index 0000000..7c1d9a2
 +  return n3tPx[type];
 +}
 +
-+/* The badge halved (25 x 10): each pixel the average of the opaque ones of a 2 x 2 block, see-through when fewer than two are. */
-+static const uint32_t *n3t_badge_half(int type) {
++/* Draws a type badge (50 x 20) with its top left at (x, y). Clipped by the canvas's own clip.
++ * Returns false when there is no badge (the caller draws what it drew before). */
++static bool n3ds_ty_draw(struct pd_canvas *c, int x, int y, int type) {
 +  const uint32_t *p = n3t_badge(type);
 +  if (!p)
-+    return NULL;
-+  if (n3tHaveHalf[type])
-+    return n3tHalf[type];
-+  for (int y = 0; y < N3T_H / 2; y++)
-+    for (int x = 0; x < N3T_W / 2; x++) {
-+      int cnt = 0, r = 0, g = 0, b = 0;
-+      for (int k = 0; k < 4; k++) {
-+        const uint32_t v = p[(y * 2 + (k >> 1)) * N3T_W + x * 2 + (k & 1)];
-+        if (v) {
-+          cnt++;
-+          r += (v >> 16) & 255;
-+          g += (v >> 8) & 255;
-+          b += v & 255;
-+        }
-+      }
-+      n3tHalf[type][y * (N3T_W / 2) + x] = cnt >= 2 ? 0xFF000000u | ((uint32_t)(r / cnt) << 16) | ((uint32_t)(g / cnt) << 8) | (uint32_t)(b / cnt) : 0;
-+    }
-+  n3tHaveHalf[type] = 1;
-+  return n3tHalf[type];
-+}
-+
-+/* Draws a type badge with its top left at (x, y): [half] 25 x 10 instead of 50 x 20. Clipped by the canvas's own clip.
-+ * Returns false when there is no badge (the caller draws what it drew before). */
-+static bool n3ds_ty_draw(struct pd_canvas *c, int x, int y, int type, bool half) {
-+  const uint32_t *p = half ? n3t_badge_half(type) : n3t_badge(type);
-+  if (!p)
 +    return false;
-+  const int w = half ? N3T_W / 2 : N3T_W, h = half ? N3T_H / 2 : N3T_H;
++  const int w = N3T_W, h = N3T_H;
 +  for (int j = 0; j < h; j++) {
 +    const int py = y + j;
 +    if (py < c->cy0 || py >= c->cy1)
@@ -4864,6 +4881,96 @@ index 0000000..7c1d9a2
 +  }
 +  return true;
 +}
++
++static const uint32_t *n3t_real(int type) {
++  if (!n3tReal || type < 0 || type >= N3T_REAL)
++    return NULL;
++  if (n3tRealHave[type] == 1)
++    return n3tRealPx[type];
++  if (n3tRealHave[type] == 2)
++    return NULL;
++  n3tRealHave[type] = 2;
++  const uint32_t a = n3t_u32(n3tReal + 8 + 4 * (size_t)type), e = n3t_u32(n3tReal + 8 + 4 * (size_t)type + 4);
++  if (a > e || e > n3tRealLen || a < 8 + 4 * (N3T_REAL + 1))
++    return NULL;
++  static uint8_t raw[1 + 3 * 255 + N3T_RW * N3T_RH + 16];
++  unsigned long outLen = sizeof raw, inLen = e - a;
++  if (puff(raw, &outLen, n3tReal + a, &inLen) != 0 || outLen < 1 || outLen != (unsigned long)(1 + 3 * raw[0] + N3T_RW * N3T_RH))
++    return NULL;
++  const int n = raw[0];
++  for (int i = 0; i < N3T_RW * N3T_RH; i++) {
++    const int k = raw[1 + 3 * n + i];
++    n3tRealPx[type][i] = k == 0 || k > n ? 0u : 0xFF000000u | (uint32_t)raw[1 + 3 * (k - 1)] << 16 | (uint32_t)raw[2 + 3 * (k - 1)] << 8 | raw[3 + 3 * (k - 1)];
++  }
++  n3tRealHave[type] = 1;
++  return n3tRealPx[type];
++}
++
++/* The small form, for rows of text: the Generation III look. A chip N3T_CHIP_W x N3T_CHIP_H (32 x 14, the size of the GBA
++ * games' own type icons, times [scale]): a rounded box in the type's colour, a darker outline, the short name in a 3 x 5
++ * pixel font of its own (white with a shadow). The badge pictures do not stay readable when shrunk, a font this small does.
++ * Needs no file: a type number (0..17) is all it takes. */
++#define N3T_CHIP_W 32
++#define N3T_CHIP_H 14
++#define N3T_CHIP_STEP 34 /* chips side by side, at scale 1 */
++
++/* The tiny font: letters A..Y as 5 rows of 3 bits (bit 2 = the left column); M and W are 5 wide. 0 = not drawn. */
++static const uint16_t n3tF3[26][5] = {
++    {2, 5, 7, 5, 5}, {6, 5, 6, 5, 6}, {3, 4, 4, 4, 3}, {6, 5, 5, 5, 6}, {7, 4, 6, 4, 7}, {7, 4, 6, 4, 4}, {3, 4, 5, 5, 3},
++    {5, 5, 7, 5, 5}, {7, 2, 2, 2, 7}, {1, 1, 1, 5, 2}, {5, 5, 6, 5, 5}, {4, 4, 4, 4, 7}, {17, 27, 21, 17, 17}, {7, 5, 5, 5, 5},
++    {2, 5, 5, 5, 2}, {6, 5, 6, 4, 4}, {0, 0, 0, 0, 0}, {6, 5, 6, 5, 5}, {3, 4, 2, 1, 6}, {7, 2, 2, 2, 2}, {5, 5, 5, 5, 7},
++    {5, 5, 5, 5, 2}, {17, 17, 21, 27, 17}, {0, 0, 0, 0, 0}, {5, 5, 2, 2, 2}, {0, 0, 0, 0, 0}};
++
++static int n3t_f3_w(char ch) { return ch == 'M' || ch == 'W' ? 5 : 3; }
++
++static int n3t_f3_text_w(const char *t) {
++  int w = 0;
++  for (; *t; t++)
++    w += n3t_f3_w(*t) + (w ? 1 : 0);
++  return w;
++}
++
++static void n3t_f3_draw(struct pd_canvas *c, int x, int y, const char *t, uint32_t col, int sc) {
++  for (; *t; t++) {
++    if (*t >= 'A' && *t <= 'Z') {
++      const int w = n3t_f3_w(*t);
++      for (int r = 0; r < 5; r++)
++        for (int k = 0; k < w; k++)
++          if (n3tF3[*t - 'A'][r] & (1 << (w - 1 - k)))
++            pd_fill(c, x + k * sc, y + r * sc, sc, sc, col);
++    }
++    x += (n3t_f3_w(*t) + 1) * sc;
++  }
++}
++
++/* A chip with its top left at (x, y), [scale] times 32 x 14 (1, 2, ...). False for a type that does not exist. */
++static bool n3ds_ty_chip_s(struct pd_canvas *c, int x, int y, int type, int sc) {
++  static const uint32_t col[N3T_COUNT] = {0xA8A878, 0xC03028, 0xA890F0, 0xA040A0, 0xE0C068, 0xB8A038, 0xA8B820, 0x705898, 0xB8B8D0,
++                                          0xF08030, 0x6890F0, 0x78C850, 0xF8D030, 0xF85888, 0x98D8D8, 0x7038F8, 0x705848, 0xEE99AC};
++  static const char *const name[N3T_COUNT] = {"NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL",
++                                              "FIRE", "WATER", "GRASS", "ELECTR", "PSYCHC", "ICE", "DRAGON", "DARK", "FAIRY"};
++  if (type < 0 || type >= N3T_COUNT || sc < 1)
++    return false;
++  const uint32_t *real = n3t_real(type); /* the game's own picture when chips3.pjs is there */
++  if (real) {
++    for (int j = 0; j < N3T_RH; j++)
++      for (int i = 0; i < N3T_RW; i++)
++        if (real[j * N3T_RW + i])
++          pd_fill(c, x + i * sc, y + j * sc, sc, sc, real[j * N3T_RW + i] & 0xFFFFFFu);
++    return true;
++  }
++  const uint32_t k = col[type], dark = ((k >> 17) & 0x7F) << 16 | ((k >> 9) & 0x7F) << 8 | ((k >> 1) & 0x7F);
++  const int w = N3T_CHIP_W * sc, h = N3T_CHIP_H * sc;
++  pd_fill(c, x + sc, y, w - 2 * sc, h, dark); /* the outline, corners cut */
++  pd_fill(c, x, y + sc, w, h - 2 * sc, dark);
++  pd_fill(c, x + sc, y + sc, w - 2 * sc, h - 2 * sc, k);
++  const int tw = n3t_f3_text_w(name[type]) * sc, tx = x + (w - tw) / 2, ty = y + 4 * sc;
++  n3t_f3_draw(c, tx + sc, ty + sc, name[type], 0x303030u, sc); /* the shadow */
++  n3t_f3_draw(c, tx, ty, name[type], 0xFFFFFFu, sc);
++  return true;
++}
++
++static bool n3ds_ty_chip(struct pd_canvas *c, int x, int y, int type) { return n3ds_ty_chip_s(c, x, y, type, 1); }
 +
 +#endif
 diff --git a/linux/stb_image.h b/linux/stb_image.h
