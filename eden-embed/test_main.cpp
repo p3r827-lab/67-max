@@ -5,8 +5,25 @@
 #include <cstdio>
 #include "eden_embed.h"
 
+// Windows virtual key -> SDL scancode (only what is needed for Eden's default bindings and common keys)
+static int ToSdl(WPARAM vk, LPARAM l) {
+    if (vk >= 'A' && vk <= 'Z') return 4 + int(vk - 'A');
+    if (vk >= '1' && vk <= '9') return 30 + int(vk - '1');
+    if (vk == '0') return 39;
+    switch (vk) {
+    case VK_RETURN: return 40; case VK_ESCAPE: return 41; case VK_BACK: return 42; case VK_TAB: return 43; case VK_SPACE: return 44;
+    case VK_RIGHT: return 79; case VK_LEFT: return 80; case VK_DOWN: return 81; case VK_UP: return 82;
+    case VK_SHIFT: return ((l >> 16) & 0xFF) == 0x36 ? 229 : 225;
+    case VK_CONTROL: return (l & (1 << 24)) ? 228 : 224;
+    case VK_MENU: return (l & (1 << 24)) ? 230 : 226;
+    }
+    return -1;
+}
+
 static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: if (!(l & (1 << 30))) eden_key(ToSdl(w, l), 1); return 0;
+    case WM_KEYUP: case WM_SYSKEYUP: eden_key(ToSdl(w, l), 0); return 0;
     case WM_SIZE: eden_resize(LOWORD(l), HIWORD(l)); return 0;
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
