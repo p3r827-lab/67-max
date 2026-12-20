@@ -5873,7 +5873,7 @@ new file mode 100644
 index 0000000..010cde6
 --- /dev/null
 +++ b/linux/n3ds_scenes.h
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,303 @@
 +/* PokeJohn: scenery and weather for the 3DS companion screen.
 + *
 + * scenes.pjs (optional, beside types.pjs, made by make_scenes.py from pret/pokeemerald: LOCAL ONLY, never in the public repo)
@@ -6057,6 +6057,68 @@ index 0000000..010cde6
 +  return x ^ (x >> 15);
 +}
 +
++/* Sunny weather in the Gen 3 look: hard pixels, few colours, steps instead of fades. A pale sun with a white core and a yellow rim sits in the
++ * top-left corner (like the Gen 3 sun picture), 14 pointed rays around it swap long and short every 0.75 s, the light falls off in four
++ * bands, and three small 4-point sparkles blink. t = ticks (0 = one still frame). Loops every 180 ticks. */
++static void n3w_sun(struct pd_canvas *c, int x0, int y0, int w, int h, int t) {
++  static const float DIR[14][2] = {{0.9928f, 0.1197f},  {0.8425f, 0.5386f},  {0.5254f, 0.8508f},  {0.1042f, 0.9946f},
++                                   {-0.3376f, 0.9413f}, {-0.7126f, 0.7016f}, {-0.9464f, 0.3229f}, {-0.9928f, -0.1197f},
++                                   {-0.8425f, -0.5386f}, {-0.5254f, -0.8508f}, {-0.1042f, -0.9946f}, {0.3376f, -0.9413f},
++                                   {0.7126f, -0.7016f}, {0.9464f, -0.3229f}};
++  static const int STAR[3][2] = {{70, 12}, {34, 52}, {92, 44}};
++  const int swap = (t / 45) & 1, big = (t / 30) & 1; /* rays swap every 45 ticks, the disc breathes a pixel every 30 */
++  n3w_rect(c, x0, y0, w, h, 0xFFD070u, 22);
++  { /* the light in four bands, out from the corner (the sparkle is the only thing that moves fast) */
++    static const int RAD[4] = {230, 170, 120, 70}, AL[4] = {8, 13, 19, 28};
++    for (int j = 0; j < h; j++)
++      for (int i = 0; i < w; i++) {
++        const int d2 = i * i + 2 * j * j;
++        for (int b = 3; b >= 0; b--)
++          if (d2 < (RAD[b] + big * 4) * (RAD[b] + big * 4)) {
++            n3w_put(c, x0 + i, y0 + j, 0xFFF0B8u, AL[b]);
++            break;
++          }
++        if (i > 260)
++          break;
++      }
++  }
++  const int cx = 12, cy = -3, disc = 17 + big;
++  for (int j = 0; j < 80 && j < h; j++)
++    for (int i = 0; i < 100 && i < w; i++) {
++      const float dx = (float)(i - cx) + 0.5f, dy = (float)(j - cy) + 0.5f;
++      const float r2 = dx * dx + dy * dy;
++      if (r2 < (float)(disc * disc)) { /* the disc: white core, one pixel of yellow rim, like the Gen 3 sun */
++        if (r2 > (float)((disc - 2) * (disc - 2)))
++          n3w_put(c, x0 + i, y0 + j, 0xFFE838u, 190);
++        else
++          n3w_put(c, x0 + i, y0 + j, 0xFFFFF0u, 150);
++        continue;
++      }
++      for (int k = 0; k < 14; k++) {
++        const float s = dx * DIR[k][0] + dy * DIR[k][1];
++        const float p = dx * DIR[k][1] - dy * DIR[k][0];
++        const float len = (float)(disc + (((k & 1) ^ swap) ? 38 : 22)), r0 = (float)(disc + 4);
++        if (s < r0 || s > len)
++          continue;
++        const float taper = (len - s) / (len - r0), hw = 0.6f + 2.8f * taper;
++        if ((p < 0 ? -p : p) <= hw) {
++          n3w_put(c, x0 + i, y0 + j, 0xFFF4A0u, (p < 0 ? -p : p) < hw * 0.4f ? 130 : 84); /* a brighter middle line */
++          break;
++        }
++      }
++    }
++  for (int k = 0; k < 3; k++) { /* sparkles: a plus that grows and shrinks, each at its own time */
++    const int ph = (t + k * 30) % 90, arm = ph < 5 ? 1 + ph / 2 : ph < 10 ? 3 - (ph - 5) / 2 : ph < 14 ? 1 : 0;
++    if (!arm)
++      continue;
++    for (int a = -arm; a <= arm; a++) {
++      n3w_put(c, x0 + STAR[k][0] + a, y0 + STAR[k][1], 0xFFFFFFu, 120);
++      if (a)
++        n3w_put(c, x0 + STAR[k][0], y0 + STAR[k][1] + a, 0xFFFFFFu, 120);
++    }
++  }
++}
++
 +/* Weather over the rectangle (x0, y0, w, h) at clock [t] (0 = standing still). Drawn on top of everything, sparse so the text
 + * under it stays readable. Uses the Emerald pictures when scenes.pjs is there, plain dots and lines when not. */
 +static void n3ds_wx_draw(struct pd_canvas *c, int kind, int x0, int y0, int w, int h, int t) {
@@ -6109,12 +6171,7 @@ index 0000000..010cde6
 +               y0 + n3w_wrap((int)((hh >> 12) % (unsigned)h) + t * 6, h), 2, 2, 0xF4F8FFu, 230);
 +    }
 +  } else if (kind == N3W_SUN) {
-+    n3w_rect(c, x0, y0, w, h, 0xFFD070u, 34); /* a warm wash and a few slow bands of light from the top left */
-+    for (int i = 0; i < 4; i++) {
-+      const int off = (int)(((unsigned)(t / 3) + (unsigned)i * 90u) % 360u) - 40;
-+      for (int j = 0; j < h; j += 2)
-+        n3w_rect(c, x0 + off + j / 2, y0 + j, 10 + i * 3, 2, 0xFFF4C0u, 22);
-+    }
++    n3w_sun(c, x0, y0, w, h, t);
 +  }
 +  pd_unclip(c);
 +}
