@@ -1,0 +1,96 @@
+name: Eden embed build
+
+# Step 1 of the Switch work: prove that Eden at the user's tested commit builds on a GitHub Windows runner.
+# Builds eden-cli.exe only (no Qt, no tests). Nothing from Eden is committed to the repo: the source is
+# downloaded here. Runs by itself when this file or eden-embed/ changes on switch-test-1 (a manual
+# "Run workflow" button only appears for workflows that exist on the default branch, so the push trigger is the way).
+# Step 2 (later) adds the eden_embed.dll target from eden-embed/.
+
+on:
+  push:
+    branches: [switch-test-1]
+    paths: ['.github/workflows/eden-embed.yml', 'eden-embed/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  EDEN_COMMIT: 3726c5790d
+
+jobs:
+  eden:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the Eden source at the tested commit
+        run: |
+          set -x
+          ok=0
+          for url in https://git.eden-emu.dev/eden-emu/eden https://github.com/eden-emulator/mirror; do
+            rm -rf eden-src
+            if git clone --recursive "$url" eden-src && git -C eden-src checkout "$EDEN_COMMIT" && git -C eden-src submodule update --init --recursive; then
+              ok=1; echo "Eden source from $url"; break
+            fi
+          done
+          [ "$ok" = 1 ] || { echo "Could not get Eden $EDEN_COMMIT from any server"; exit 1; }
+          git -C eden-src log -1 --format='%H %s'
+
+      - name: Compiler and tools
+        run: |
+          clang-cl --version || echo "clang-cl not on PATH"
+          cmake --version
+          ninja --version || echo "ninja not on PATH yet (found after the MSVC environment step)"
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache downloaded dependencies (CPM)
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/cpm-cache
+          key: cpm-${{ hashFiles('eden-src/cpmfile.json') }}
+
+      - name: Configure
+        env:
+          CPM_SOURCE_CACHE: ${{ github.workspace }}/cpm-cache
+        run: |
+          cd eden-src
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl \
+            -DENABLE_QT=OFF -DYUZU_CMD=ON -DYUZU_TESTS=OFF \
+            2>&1 | tee ../configure.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Build eden-cli (CMake target yuzu-cmd)
+        env:
+          CPM_SOURCE_CACHE: ${{ github.workspace }}/cpm-cache
+        run: |
+          cd eden-src
+          cmake --build build --target yuzu-cmd 2>&1 | tee ../build.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Collect result
+        if: always()
+        run: |
+          mkdir -p out
+          cp configure.log out/ 2>/dev/null || true
+          # the log can be huge: keep the start and the last 3000 lines
+          if [ -f build.log ]; then head -n 200 build.log > out/build-head.log; tail -n 3000 build.log > out/build-tail.log; fi
+          find eden-src/build -name 'eden-cli.exe' -exec cp {} out/ \; 2>/dev/null || true
+          ls -la out
+
+      - name: Keep the result (download it from the run's Artifacts)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eden-embed-${{ github.run_number }}
+          path: out/
+          retention-days: 14
