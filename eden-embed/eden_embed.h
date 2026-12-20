@@ -25,6 +25,9 @@ EDEN_API void eden_resize(int width, int height);
 // If a gamepad is connected when the game starts, player 1 uses the gamepad and the keyboard is not mapped.
 EDEN_API void eden_key(int sdl_scancode, int down);
 
+// Diagnostic: writes player 1's connection state and pressed buttons into eden_embed.log.
+EDEN_API void eden_debug_input(void);
+
 // 1 while the game is running; 0 once it has quit, crashed back, or was never started.
 EDEN_API int eden_is_running(void);
 
