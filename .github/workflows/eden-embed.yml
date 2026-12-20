@@ -1,7 +1,7 @@
 name: Eden embed build
 
 # Step 1 of the Switch work: prove that Eden at the user's tested commit builds on a GitHub Windows runner.
-# Builds eden-cli.exe only (no Qt, no tests). Nothing from Eden is  committed to the repo: the source is
+# Builds eden-cli.exe only (no Qt, no tests). Nothing from Eden is committed to the repo: the source is
 # downloaded here. Runs by itself when this file or eden-embed/ changes on switch-test-1 (a manual
 # "Run workflow" button only appears for workflows that exist on the default branch, so the push trigger is the way).
 # Step 2 (later) adds the eden_embed.dll target from eden-embed/.
@@ -50,6 +50,14 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+
+      - name: Vulkan SDK (gives glslangValidator, needed by Eden's shaders)
+        run: |
+          VER=1.4.341.1
+          sh eden-src/tools/windows/install-vulkan-sdk.sh
+          ls "C:/VulkanSDK/$VER/Bin" | head -20
+          echo "VULKAN_SDK=C:/VulkanSDK/$VER" >> "$GITHUB_ENV"
+          echo "C:/VulkanSDK/$VER/Bin" >> "$GITHUB_PATH"
 
       - name: Cache downloaded dependencies (CPM)
         uses: actions/cache@v4
