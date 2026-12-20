@@ -1318,7 +1318,7 @@ index 65cd9db..8fc91c2 100644
 +  n3dsCompOn = !n3dsCompOn;
 +  if (!n3dsCompOn) {
 +    n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
-+    n3ds_spr_free(); n3ds_ty_free();
++    n3ds_spr_free(); n3ds_ty_free(); n3ds_dex_close();
 +    citraDrag = 0;
 +  } else {
 +    n3ds_spr_open(hostIni, exeDir); n3ds_ty_open(hostIni, exeDir);
@@ -2095,7 +2095,7 @@ new file mode 100644
 index 0000000..bd9d4a1
 --- /dev/null
 +++ b/linux/n3ds_cart.h
-@@ -0,0 +1,758 @@
+@@ -0,0 +1,759 @@
 +/* PokeJohn: reading the player's OWN 3DS cart (a decrypted .3ds / .cci / .cxi) from the host: its RomFS file tree, its GARC
 + * archives and LZ11 streams. A port of what the Android app does in Gen6Text.kt (RomFs, garcFile), which is checked on
 + * real carts. Nothing of the cart is bundled or copied: it is read when needed, for names, fonts, icons.
@@ -2851,6 +2851,7 @@ index 0000000..bd9d4a1
 +  return sc.fonts;
 +}
 +
++#include "n3ds_dex.h" /* the Pokedex screen's cart part */
 +#include "n3ds_font.h" /* the games' own font for the companion screen (reads through the functions above) */
 +
 +#endif
@@ -2859,7 +2860,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,480 @@
+@@ -0,0 +1,689 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -2874,6 +2875,7 @@ index 0000000..7c1d9a2
 +#include "n3ds_names2.h"
 +#include "n3ds_sprites.h"
 +#include "n3ds_types.h"
++#include "n3ds_dexdata.h"
 +#define N3DS_COMP_W 320
 +#define N3DS_COMP_H 240
 +
@@ -2900,8 +2902,15 @@ index 0000000..7c1d9a2
 + * Counted in drawn frames, so it needs nothing from the game; each lasts well under a second and then the icon is still. ---- */
 +enum { NA_NONE, NA_HOP, NA_LUNGE, NA_SHAKE };
 +#define NA_SLOTS 8
++static int n3dsCompScreen; /* 0 the party, 1 the Pokedex (tabs in the header) */
++static int n3dsDexScroll, n3dsDexSel; /* the Pokedex's first row shown, the one picked */
 +static bool n3dsAnimOn = true; /* the motion itself (the companion's own switch F9 still covers everything) */
 +static int n3dsAnimKind[NA_SLOTS], n3dsAnimAge[NA_SLOTS];
++static int n3dsAnimClock; /* drawn frames since the start: the idle bob and the panic shake run on it */
++static int n3dsFlash[NA_SLOTS]; /* party slot: frames of white flash left (level up / evolved / hatched) */
++static int n3dsHeart[NA_SLOTS]; /* party slot: frames of heart left (tapped, and fond of the trainer) */
++#define NA_FLASH 24
++#define NA_HEART 50
 +static void n3ds_anim_kick(int slot, int kind) {
 +  if (n3dsAnimOn && slot >= 0 && slot < NA_SLOTS) {
 +    n3dsAnimKind[slot] = kind;
@@ -2910,6 +2919,7 @@ index 0000000..7c1d9a2
 +}
 +/* Where slot [slot]'s picture is now, relative to rest, in canvas pixels ([forward] 1 = its forward is to the right, -1 = left). */
 +static void n3ds_anim_off(int slot, int forward, int *dx, int *dy) {
++  (void)forward; /* the jump is vertical now; kept so the callers say which way is forward */
 +  *dx = *dy = 0;
 +  if (!n3dsAnimOn || slot < 0 || slot >= NA_SLOTS || n3dsAnimKind[slot] == NA_NONE)
 +    return;
@@ -2927,6 +2937,13 @@ index 0000000..7c1d9a2
 +/* One step, once per drawn frame; every 2nd drawn frame moves the pose on (about 30 poses a second at 60 fps). */
 +static void n3ds_anim_tick(void) {
 +  static int half;
++  n3dsAnimClock++;
++  for (int i = 0; i < NA_SLOTS; i++) {
++    if (n3dsFlash[i] > 0)
++      n3dsFlash[i]--;
++    if (n3dsHeart[i] > 0)
++      n3dsHeart[i]--;
++  }
 +  half ^= 1;
 +  for (int i = 0; i < NA_SLOTS; i++) {
 +    if (n3dsAnimKind[i] == NA_NONE)
@@ -2935,15 +2952,78 @@ index 0000000..7c1d9a2
 +      n3dsAnimKind[i] = NA_NONE;
 +  }
 +}
++/* Low on HP (the bar is red) / out of HP. */
++static bool n3ds_low_hp(int hp, int maxHp, bool egg) { return !egg && maxHp > 0 && hp > 0 && hp * 5 <= maxHp; }
++static bool n3ds_fainted(int hp, int maxHp, bool egg) { return !egg && maxHp > 0 && hp <= 0; }
++
++/* The party looked at once per drawn frame: one Pokemon that gained a level, evolved or hatched gets a white flash and the
++ * higher jump. A reorder (two slots changed) or a different party size shows nothing. */
++static void n3ds_anim_party(void) {
++  static int sp[6], lv[6], n = -1;
++  static bool egg[6];
++  if (n3dsPartyCount != n) {
++    n = n3dsPartyCount;
++    for (int i = 0; i < 6; i++)
++      sp[i] = i < n ? n3dsParty[i].species : 0, lv[i] = i < n ? n3dsParty[i].level : 0, egg[i] = i < n ? n3dsParty[i].egg : false;
++    return;
++  }
++  int changed = 0;
++  for (int i = 0; i < n; i++)
++    changed += sp[i] != n3dsParty[i].species || lv[i] != n3dsParty[i].level || egg[i] != n3dsParty[i].egg;
++  for (int i = 0; i < n && changed; i++) {
++    const struct n3ds_mon *m = &n3dsParty[i];
++    const bool up = sp[i] == m->species && m->level > lv[i] && lv[i] > 0 && !m->egg,
++               evo = sp[i] != m->species && m->level >= lv[i] && lv[i] > 0 && changed == 1 && !m->egg && !egg[i],
++               hatch = egg[i] && !m->egg && sp[i] == m->species;
++    if ((up || evo || hatch) && n3dsAnimOn) {
++      n3dsFlash[i] = NA_FLASH;
++      n3ds_anim_kick(i, NA_LUNGE);
++    }
++  }
++  for (int i = 0; i < 6; i++)
++    sp[i] = i < n ? n3dsParty[i].species : 0, lv[i] = i < n ? n3dsParty[i].level : 0, egg[i] = i < n ? n3dsParty[i].egg : false;
++}
++
++/* An icon with all that moves or colours it: the slot's own jump / wobble (party slots 0..5, 6 yours and 7 the foe in a
++ * battle), else, with nothing playing, a nervous shake on low HP or a slow 1-pixel bob when [idle]; grey when out of HP, white
++ * while it flashes. [phase] keeps the bobs of several icons from moving together. False when there is no picture. */
++static bool n3ds_comp_pic(struct pd_canvas *c, int x, int y, int slot, int species, bool shiny, int hp, int maxHp, bool egg,
++                          int scale, int forward, bool idle, int phase) {
++  int dx, dy;
++  n3ds_anim_off(slot, forward, &dx, &dy);
++  if (n3dsAnimOn && slot >= 0 && slot < NA_SLOTS && n3dsAnimKind[slot] == NA_NONE) {
++    static const int8_t jit[8] = {1, -1, 1, -1, 1, -1, 0, 0};
++    const int t = n3dsAnimClock + phase;
++    if (n3ds_low_hp(hp, maxHp, egg)) {
++      if ((t / 2) % 40 < 8)
++        dx = jit[(t / 2) % 40] * (scale > 1 ? 2 : 1);
++    } else if (idle && (t / 45) % 2)
++      dy = -(scale > 1 ? 2 : 1);
++  }
++  n3dsSprGrey = n3ds_fainted(hp, maxHp, egg);
++  n3dsSprWhite = n3dsAnimOn && slot >= 0 && slot < 6 && n3dsFlash[slot] > 0 ? n3dsFlash[slot] * 255 / NA_FLASH : 0;
++  const bool ok = n3ds_spr_draw(c, x + dx, y + dy, species, shiny, scale);
++  n3dsSprGrey = n3dsSprWhite = 0;
++  return ok;
++}
++
++/* A little heart, 7 x 6, its top left at (x, y). */
++static void n3ds_heart(struct pd_canvas *c, int x, int y) {
++  static const char *const h[6] = {"0110110", "1111111", "1111111", "0111110", "0011100", "0001000"};
++  for (int j = 0; j < 6; j++)
++    for (int i = 0; i < 7; i++)
++      if (h[j][i] == '1')
++        pd_fill(c, x + i, y + j, 1, 1, i == 1 && j == 1 ? 0xFFC8D0u : 0xE83850u);
++}
++
 +/* The game's own A / B (the core's buttons, whatever keys or pad the player uses), once per drawn frame, from the host. In a
 + * battle the first A opens FIGHT and the second picks the move: that second A (within about 6 seconds, no B between) makes your
 + * Pokemon jump at once, which is earlier than the PP can say. Another A-A in the bag or a switch looks the same: it is only
 + * a little jump. A tap on the touch screen counts as an A (FIGHT, then the move). A press shown this way is not shown again when the PP drops a moment later. */
-+static int n3dsAnimClock, n3dsAnimLungeAt = -1000;
++static int n3dsAnimLungeAt = -1000;
 +static void n3ds_comp_input(bool a, bool b) {
 +  static bool wasA, wasB;
 +  static int presses, firstAt;
-+  n3dsAnimClock++;
 +  if (!n3dsBattleView || n3dsBattleParty) {
 +    presses = 0;
 +  } else {
@@ -2967,6 +3047,7 @@ index 0000000..7c1d9a2
 +/* What the game's numbers say happened (HP / PP are the live battler record, read about five times a second): a drop in HP is
 + * a hit, a drop in a move's PP is a move used. Slot 6 = yours, 7 = the foe. The frame-by-frame ones are the clicks below. */
 +static void n3ds_anim_watch(void) {
++  n3ds_anim_party();
 +  static int hp[2] = {-1, -1}, pp[2] = {-1, -1}, last = -1;
 +  const struct n3ds_mon *m = n3dsBattleView && n3dsBattleSlot >= 0 && n3dsBattleSlot < n3dsPartyCount ? &n3dsParty[n3dsBattleSlot] : NULL;
 +  if (!m || !n3dsFoe.ok) {
@@ -3061,7 +3142,9 @@ index 0000000..7c1d9a2
 +  int fill = (int)((long long)(w - 2) * (hp < 0 ? 0 : hp > max ? max : hp) / max);
 +  if (hp > 0 && fill < 1)
 +    fill = 1;
-+  const uint32_t col = hp * 5 <= max ? NC_RED : hp * 2 <= max ? NC_YELLOW : NC_GREEN;
++  uint32_t col = hp * 5 <= max ? NC_RED : hp * 2 <= max ? NC_YELLOW : NC_GREEN;
++  if (n3dsAnimOn && hp > 0 && hp * 5 <= max && (n3dsAnimClock / 20) % 2)
++    col = 0xFFFFFFu; /* low HP: the bar blinks */
 +  pd_fill(c, x + 1, y + 1, fill, h - 2, col);
 +}
 +
@@ -3084,16 +3167,39 @@ index 0000000..7c1d9a2
 +      return;
 +    }
 +  }
++  if (cy < 22) { /* the header's two tabs */
++    if (cx < 64)
++      n3dsCompScreen = 0;
++    else if (cx < 150)
++      n3dsCompScreen = 1;
++    return;
++  }
++  if (n3dsCompScreen == 1) { /* the Pokedex: a click picks a picture */
++    const int col = (cx - 4) / 52, r = (cy - 44) / 36;
++    if (cx >= 4 && cx < 316 && cy >= 44 && r < 4 && col < 6 && n3dsDexScroll * 6 + r * 6 + col < n3dsDexEncN)
++      n3dsDexSel = n3dsDexScroll * 6 + r * 6 + col;
++    return;
++  }
 +  const int row = n3ds_comp_row_at(cx, cy);
++  const int c3x = N3DS_COMP_W - 6 - N3S_W - 4; /* the detail icon's left edge (the panel's right edge less its margin) */
 +  if (row >= 0) {
 +    if (row != n3dsCompSel || !n3dsAnimKind[row])
 +      n3ds_anim_kick(row, NA_HOP);
 +    n3dsCompSel = row;
 +  }
-+  else if (cx >= NC_LIST_X + NC_LIST_W + 4 && n3dsPartyCount > 0)
++  else if (n3dsPartyCount > 0 && n3dsCompPage == 0 && !n3dsParty[n3dsCompSel].egg && cx >= c3x && cx < c3x + N3S_W + 4 && cy >= NC_LIST_Y && cy < NC_LIST_Y + N3S_H + 4) {
++    n3ds_anim_kick(n3dsCompSel, NA_HOP); /* a tap on its picture: it jumps, and a fond Pokemon shows a heart */
++    if (n3dsAnimOn && n3dsParty[n3dsCompSel].friendship >= 200)
++      n3dsHeart[n3dsCompSel] = NA_HEART;
++  } else if (cx >= NC_LIST_X + NC_LIST_W + 4 && n3dsPartyCount > 0)
 +    n3dsCompPage ^= 1; /* a click on the right-hand panel flips its page */
 +}
 +static void n3ds_comp_step(int dir) {
++  if (n3dsCompScreen == 1) { /* the Pokedex: the wheel scrolls its rows */
++    const int rows = (n3dsDexEncN + 5) / 6, most = rows > 4 ? rows - 4 : 0;
++    n3dsDexScroll = n3dsDexScroll + (dir > 0 ? 1 : -1) < 0 ? 0 : n3dsDexScroll + (dir > 0 ? 1 : -1) > most ? most : n3dsDexScroll + (dir > 0 ? 1 : -1);
++    return;
++  }
 +  if (n3dsPartyCount > 0) {
 +    n3dsCompSel = (n3dsCompSel + dir % n3dsPartyCount + n3dsPartyCount) % n3dsPartyCount;
 +    n3ds_anim_kick(n3dsCompSel, NA_HOP);
@@ -3186,9 +3292,8 @@ index 0000000..7c1d9a2
 +    ty += 14;
 +  }
 +  if (known) {
-+    int adx, ady;
-+    n3ds_anim_off(picLeft ? 6 : 7, picLeft ? 1 : -1, &adx, &ady);
-+    n3ds_spr_draw(c, pic + adx, (picLeft ? y + 4 : y + (h - N3S_H * 2) / 2) + ady, species, shiny, 2); /* the icon doubled; your side sits high: the moves are under it */
++    n3ds_comp_pic(c, pic, picLeft ? y + 4 : y + (h - N3S_H * 2) / 2, picLeft ? 6 : 7, species, shiny, hp, maxHp, false, 2,
++                  picLeft ? 1 : -1, true, picLeft ? 0 : 45); /* the icon doubled; your side sits high: the moves are under it */
 +    pd_text_fit(c, tx, ty, 150, n3ds_species_name(species, nb, sizeof nb), NC_ORANGE, PD_NO_SHADOW);
 +    snprintf(t, sizeof t, "Lv%d", level);
 +    pd_text(c, tx, ty + 16, t, NC_TEXT, PD_NO_SHADOW);
@@ -3226,6 +3331,91 @@ index 0000000..7c1d9a2
 +    }
 +}
 +
++/* ---- the Pokedex screen: the zone's wild Pokemon (a picture only once seen, else blacked out), a mark on the caught ones, and
++ * the completion bar. A click on a picture says how it is met. ---- */
++static void n3ds_comp_dex(struct pd_canvas *c) {
++  static int tick;
++  char t[96], nb[32];
++  if (!n3d_oras()) {
++    nc_message(c, "POKEDEX: OMEGA RUBY / ALPHA SAPPHIRE", "other games come later");
++    return;
++  }
++  if (tick++ % 30 == 0)
++    n3ds_dex_read();
++  if (!n3dsDexHave) {
++    nc_message(c, "WAITING FOR A SAVE", "the Pokedex is read from the game");
++    return;
++  }
++  if (n3dsDexZone != n3dsDexEncZone) {
++    n3ds_dex_zone(n3dsDexZone);
++    n3dsDexScroll = n3dsDexSel = 0;
++  }
++  /* where, and how many live here */
++  if (n3dsDexPlace[0])
++    snprintf(t, sizeof t, "%s", n3dsDexPlace);
++  else
++    snprintf(t, sizeof t, "ZONE %d", n3dsDexZone);
++  pd_text_fit(c, 6, 26, 200, t, NC_ORANGE, PD_NO_SHADOW);
++  snprintf(t, sizeof t, "%d WILD", n3dsDexEncN);
++  pd_text_right(c, c->w - 6, 26, t, NC_DIM, PD_NO_SHADOW);
++  if (n3dsDexEncN == 0)
++    pd_text(c, 6, 90, n3dsDexAreaOk || !n3dsDexAreaTried ? "NO WILD POKEMON HERE" : "AREA DATA NOT READ FROM THE CART", NC_DIM, PD_NO_SHADOW);
++  const int rows = (n3dsDexEncN + 5) / 6, most = rows > 4 ? rows - 4 : 0;
++  if (n3dsDexScroll > most)
++    n3dsDexScroll = most;
++  for (int r = 0; r < 4; r++)
++    for (int col = 0; col < 6; col++) {
++      const int i = (n3dsDexScroll + r) * 6 + col;
++      if (i >= n3dsDexEncN)
++        continue;
++      const struct n3d_enc *e = &n3dsDexEnc[i];
++      const int x = 4 + col * 52, y = 44 + r * 36;
++      const bool seen = n3dsDexSeen[e->species], own = n3dsDexOwn[e->species];
++      pd_fill(c, x, y, 50, 34, i == n3dsDexSel ? NC_ORANGE : NC_PANEL);
++      pd_fill(c, x + 1, y + 1, 48, 32, i == n3dsDexSel ? NC_PANEL_SEL : NC_PANEL);
++      n3dsSprBlack = !seen;
++      n3ds_spr_draw(c, x + 5, y + 2, e->species, false, 1);
++      n3dsSprBlack = 0;
++      if (own) { /* a little Poke Ball: caught */
++        pd_fill(c, x + 3, y + 3, 7, 7, 0x161616u);
++        pd_fill(c, x + 4, y + 4, 5, 2, 0xE0483Cu);
++        pd_fill(c, x + 4, y + 7, 5, 2, 0xF2F2F2u);
++        pd_fill(c, x + 4, y + 6, 5, 1, 0x161616u);
++      }
++    }
++  if (rows > 4) { /* more rows than fit: the wheel scrolls */
++    if (n3dsDexScroll > 0)
++      (void)0;
++    pd_text_right(c, c->w - 6, 190, n3dsDexScroll < most ? "wheel: more v" : "wheel: back ^", NC_DIM, PD_NO_SHADOW);
++  }
++  if (n3dsDexSel < n3dsDexEncN) { /* how the picked one is met */
++    const struct n3d_enc *e = &n3dsDexEnc[n3dsDexSel];
++    const bool seen = n3dsDexSeen[e->species];
++    snprintf(t, sizeof t, "%s  %s %d%%  Lv%d%s%d", seen ? n3ds_species_name(e->species, nb, sizeof nb) : "???", N3D_METHOD[e->method], e->pct,
++             e->lo, e->hi > e->lo ? "-" : "", e->hi > e->lo ? e->hi : 0);
++    if (e->hi <= e->lo)
++      snprintf(t, sizeof t, "%s  %s %d%%  Lv%d", seen ? n3ds_species_name(e->species, nb, sizeof nb) : "???", N3D_METHOD[e->method], e->pct, e->lo);
++    pd_text_fit(c, 6, 190, 200, t, NC_TEXT, PD_NO_SHADOW);
++  }
++  /* the completion bar: the seen part dim behind, the caught part in front */
++  const int bx = 6, by = 222, bw = c->w - 12, bh = 10;
++  snprintf(t, sizeof t, "CAUGHT %d / %d   SEEN %d", n3dsDexOwnN, N3D_SPECIES, n3dsDexSeenN);
++  pd_text(c, bx, 206, t, NC_TEXT, PD_NO_SHADOW);
++  pd_fill(c, bx, by, bw, bh, NC_BAR_BG);
++  pd_fill(c, bx + 1, by + 1, (bw - 2) * n3dsDexSeenN / N3D_SPECIES, bh - 2, 0x4A5A78u);
++  const int fill = (bw - 2) * n3dsDexOwnN / N3D_SPECIES;
++  pd_fill(c, bx + 1, by + 1, fill, bh - 2, n3dsDexBurst > 40 && n3dsAnimOn ? 0xFFFFFFu : NC_GREEN);
++  if (n3dsDexBurst > 0) { /* a new entry: a little burst of sparks from the end of the bar */
++    if (n3dsAnimOn) {
++      static const int8_t sx[8] = {0, 5, 8, 5, 0, -5, -8, -5}, sy[8] = {-8, -5, 0, 5, 8, 5, 0, -5};
++      const int grow = (60 - n3dsDexBurst) / 4 + 1;
++      for (int k = 0; k < 8; k++)
++        pd_fill(c, bx + 1 + fill + sx[k] * grow / 3, by + bh / 2 + sy[k] * grow / 3, 2, 2, k & 1 ? 0xFFE066u : 0xFFFFFFu);
++    }
++    n3dsDexBurst--;
++  }
++}
++
 +static void n3ds_comp_draw(struct pd_canvas *c) {
 +  n3ds_anim_tick();
 +  n3ds_anim_watch();
@@ -3233,9 +3423,18 @@ index 0000000..7c1d9a2
 +  pd_fill(c, 0, 0, c->w, 20, NC_PANEL);
 +  pd_fill(c, 0, 20, c->w, 2, NC_ORANGE);
 +  const bool battlePage = n3dsBattleView && !n3dsBattleParty && n3dsReadState >= 0;
-+  pd_text(c, 6, 4, battlePage ? "BATTLE" : "PARTY", NC_ORANGE, PD_NO_SHADOW);
++  if (battlePage)
++    pd_text(c, 6, 4, "BATTLE", NC_ORANGE, PD_NO_SHADOW);
++  else { /* the two tabs: PARTY, POKEDEX (a click on one) */
++    pd_text(c, 6, 4, "PARTY", n3dsCompScreen == 0 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
++    pd_text(c, 70, 4, "POKEDEX", n3dsCompScreen == 1 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
++  }
 +  if (battlePage) {
 +    n3ds_comp_battle(c);
++    return;
++  }
++  if (n3dsCompScreen == 1) {
++    n3ds_comp_dex(c);
 +    return;
 +  }
 +  if (n3dsBattleView && n3dsBattleParty)
@@ -3260,14 +3459,15 @@ index 0000000..7c1d9a2
 +    pd_fill(c, NC_LIST_X, y, NC_LIST_W, NC_ROW_H - 3, sel ? NC_ORANGE : NC_PANEL);
 +    pd_fill(c, NC_LIST_X + (sel ? 2 : 0), y + (sel ? 2 : 0), NC_LIST_W - (sel ? 4 : 0), NC_ROW_H - 3 - (sel ? 4 : 0),
 +            sel ? NC_PANEL_SEL : NC_PANEL);
++    int tys[2];
++    if (!m->egg && n3ds_ty_species(m->species, tys) > 0)
++      pd_fill(c, NC_LIST_X, y, 3, NC_ROW_H - 3, n3ds_ty_colour(tys[0])); /* the main type's colour down the row's edge */
 +    const char *sp = n3ds_species_name(m->species, nb, sizeof nb);
 +    const char *show = m->nick[0] && !n3ds_str_ieq(m->nick, sp) ? m->nick : sp;
 +    char lv[16];
 +    snprintf(lv, sizeof lv, "Lv%d", m->level);
 +    /* the game's own little icon on the left (none for an egg or without sprites.pjs: the row is drawn as before) */
-+    int adx, ady;
-+    n3ds_anim_off(i, 1, &adx, &ady);
-+    const int ix = !m->egg && n3ds_spr_draw(c, NC_LIST_X + 2 + adx, y + 1 + ady, m->species, m->shiny, 1) ? N3S_W : 0;
++    const int ix = !m->egg && n3ds_comp_pic(c, NC_LIST_X + 2, y + 1, i, m->species, m->shiny, m->hp, m->maxHp, m->egg, 1, 1, sel, i * 17) ? N3S_W : 0;
 +    pd_text(c, NC_LIST_X + 4, y + 2, m->egg ? "EGG" : "", NC_DIM, PD_NO_SHADOW);
 +    pd_text_fit(c, NC_LIST_X + 5 + ix + (m->egg ? 28 : 0), y + 2, NC_LIST_W - 52 - ix - (m->egg ? 28 : 0) + (ix ? 8 : 0), show,
 +                NC_TEXT, PD_NO_SHADOW);
@@ -3281,11 +3481,21 @@ index 0000000..7c1d9a2
 +  const struct n3ds_mon *m = &n3dsParty[n3dsCompSel];
 +  const int rx = NC_LIST_X + NC_LIST_W + 8, rw = c->w - rx - 6;
 +  pd_fill(c, rx - 2, NC_LIST_Y, rw + 4, c->h - NC_LIST_Y - 6, NC_PANEL);
++  {
++    int tys[2];
++    const int tn = m->egg ? 0 : n3ds_ty_species(m->species, tys);
++    if (tn > 0) /* the panel's top edge: the Pokemon's type colour(s), a half each */
++      pd_fill(c, rx - 2, NC_LIST_Y, tn > 1 ? (rw + 4) / 2 : rw + 4, 3, n3ds_ty_colour(tys[0]));
++    if (tn > 1)
++      pd_fill(c, rx - 2 + (rw + 4) / 2, NC_LIST_Y, (rw + 4) - (rw + 4) / 2, 3, n3ds_ty_colour(tys[1]));
++  }
 +  int y = NC_LIST_Y + 4;
 +  const char *sp = n3ds_species_name(m->species, nb, sizeof nb);
-+  int adx, ady;
-+  n3ds_anim_off(n3dsCompSel, 1, &adx, &ady);
-+  const bool pic = n3ds_spr_draw(c, rx + rw - N3S_W - 2 + adx, NC_LIST_Y + 2 + ady, m->species, m->shiny, 1); /* the icon, top right */
++  const bool pic = !m->egg ? n3ds_comp_pic(c, rx + rw - N3S_W - 2, NC_LIST_Y + 2, n3dsCompSel, m->species, m->shiny, m->hp, m->maxHp,
++                                           m->egg, 1, 1, true, 0)
++                           : n3ds_spr_draw(c, rx + rw - N3S_W - 2, NC_LIST_Y + 2, m->species, m->shiny, 1); /* the icon, top right */
++  if (n3dsHeart[n3dsCompSel] > 0 && n3dsAnimOn)
++    n3ds_heart(c, rx + rw - 12, NC_LIST_Y + 6 - (NA_HEART - n3dsHeart[n3dsCompSel]) / 8);
 +  pd_text_fit(c, rx + 2, y, rw - 4 - (pic ? N3S_W + 4 : 0), sp, NC_ORANGE, PD_NO_SHADOW);
 +  if (m->shiny && pd_text_width(sp) + 6 + pd_text_width("SHINY") <= rw - 4 - (pic ? N3S_W + 4 : 0))
 +    pd_text(c, rx + 2 + pd_text_width(sp) + 6, y, "SHINY", NC_YELLOW, PD_NO_SHADOW); /* after the name, if it fits */
@@ -3345,7 +3555,7 @@ new file mode 100644
 index 0000000..3c8ab23
 --- /dev/null
 +++ b/linux/n3ds_font.h
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,437 @@
 +/* 3DS companion: the games' OWN FONT on the companion screen.
 + *
 + * Nintendo's font cannot be bundled, so it is read from the player's own cart when the companion screen is first drawn
@@ -3749,6 +3959,7 @@ index 0000000..3c8ab23
 +
 +/* A 3DS game starts: remember its cart (the font is read when the companion screen is first drawn). */
 +static void n3ds_font_cart(const char *path) {
++  n3ds_dex_cart(path); /* the Pokedex screen's cart too (it opens it only when that screen is shown) */
 +  n3f_set_free(&n3fSet);
 +  n3fState = 0;
 +  snprintf(n3fCart, sizeof n3fCart, "%s", path ? path : "");
@@ -4610,7 +4821,7 @@ new file mode 100644
 index 0000000..507e6d2
 --- /dev/null
 +++ b/linux/n3ds_sprites.h
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,171 @@
 +/* PokeJohn: Pokemon pictures for the 3DS companion screen.
 + *
 + * They are the games' own little menu icons (the ones in the party list and the battle boxes), 40 x 30, species 1-807, taken
@@ -4742,6 +4953,9 @@ index 0000000..507e6d2
 +  return sl->px;
 +}
 +
++/* How the next icon is drawn (set by the caller, reset after): grey = a fainted Pokemon, white = 0..255 of a white flash. */
++static int n3dsSprGrey, n3dsSprWhite, n3dsSprBlack; /* black: the blacked-out picture of a Pokemon not seen yet */
++
 +/* Draws an icon with its top left at (x, y): [scale] 1 as it is (40 x 30), 2 doubled (80 x 60, whole pixels), clipped by the
 + * canvas's own clip. Returns false when there is no picture (the caller draws what it drew before). */
 +static bool n3ds_spr_draw(struct pd_canvas *c, int x, int y, int species, bool shiny, int scale) {
@@ -4759,8 +4973,20 @@ index 0000000..507e6d2
 +      if (px < c->cx0 || px >= c->cx1)
 +        continue;
 +      const uint32_t v = p[(j / scale) * N3S_W + i / scale];
-+      if (v)
-+        c->px[py * c->w + px] = v & 0xFFFFFFu;
++      if (v) {
++        unsigned r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
++        if (n3dsSprBlack)
++          r = 0x18, g = 0x18, b = 0x20;
++        else if (n3dsSprGrey) {
++          const unsigned l = (r * 30 + g * 59 + b * 11) / 100 * 3 / 5 + 40;
++          r = g = b = l;
++        }
++        if (n3dsSprWhite > 0) {
++          r += (255 - r) * (unsigned)n3dsSprWhite / 255, g += (255 - g) * (unsigned)n3dsSprWhite / 255,
++              b += (255 - b) * (unsigned)n3dsSprWhite / 255;
++        }
++        c->px[py * c->w + px] = r << 16 | g << 8 | b;
++      }
 +    }
 +  }
 +  return true;
@@ -4772,7 +4998,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_types.h
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,311 @@
 +/* PokeJohn: type badges for the 3DS companion screen.
 + *
 + * ONE data file, types.pjs, beside sprites.pjs / the exe (made by make_types.py from PokeAPI, 12 KB): the 18 type badges of
@@ -4990,6 +5216,11 @@ index 0000000..7c1d9a2
 +  return true;
 +}
 +
++/* A type's colour (0xRRGGBB), the same the chips are filled with; 0x808080 for a number that is no type. */
++static const uint32_t n3tCol[N3T_COUNT] = {0xA8A878, 0xC03028, 0xA890F0, 0xA040A0, 0xE0C068, 0xB8A038, 0xA8B820, 0x705898, 0xB8B8D0,
++    0xF08030, 0x6890F0, 0x78C850, 0xF8D030, 0xF85888, 0x98D8D8, 0x7038F8, 0x705848, 0xEE99AC};
++static uint32_t n3ds_ty_colour(int type) { return type >= 0 && type < N3T_COUNT ? n3tCol[type] : 0x808080u; }
++
 +static const uint32_t *n3t_real(int type) {
 +  if (!n3tReal || type < 0 || type >= N3T_REAL)
 +    return NULL;
@@ -5053,8 +5284,6 @@ index 0000000..7c1d9a2
 +
 +/* A chip with its top left at (x, y), [scale] times 32 x 14 (1, 2, ...). False for a type that does not exist. */
 +static bool n3ds_ty_chip_s(struct pd_canvas *c, int x, int y, int type, int sc) {
-+  static const uint32_t col[N3T_COUNT] = {0xA8A878, 0xC03028, 0xA890F0, 0xA040A0, 0xE0C068, 0xB8A038, 0xA8B820, 0x705898, 0xB8B8D0,
-+                                          0xF08030, 0x6890F0, 0x78C850, 0xF8D030, 0xF85888, 0x98D8D8, 0x7038F8, 0x705848, 0xEE99AC};
 +  static const char *const name[N3T_COUNT] = {"NORMAL", "FIGHT", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL",
 +                                              "FIRE", "WATER", "GRASS", "ELECTR", "PSYCHC", "ICE", "DRAGON", "DARK", "FAIRY"};
 +  if (type < 0 || type >= N3T_COUNT || sc < 1)
@@ -5067,7 +5296,7 @@ index 0000000..7c1d9a2
 +          pd_fill(c, x + i * sc, y + j * sc, sc, sc, real[j * N3T_RW + i] & 0xFFFFFFu);
 +    return true;
 +  }
-+  const uint32_t k = col[type], dark = ((k >> 17) & 0x7F) << 16 | ((k >> 9) & 0x7F) << 8 | ((k >> 1) & 0x7F);
++  const uint32_t k = n3tCol[type], dark = ((k >> 17) & 0x7F) << 16 | ((k >> 9) & 0x7F) << 8 | ((k >> 1) & 0x7F);
 +  const int w = N3T_CHIP_W * sc, h = N3T_CHIP_H * sc;
 +  pd_fill(c, x + sc, y, w - 2 * sc, h, dark); /* the outline, corners cut */
 +  pd_fill(c, x, y + sc, w, h - 2 * sc, dark);
@@ -5079,6 +5308,370 @@ index 0000000..7c1d9a2
 +}
 +
 +static bool n3ds_ty_chip(struct pd_canvas *c, int x, int y, int type) { return n3ds_ty_chip_s(c, x, y, type, 1); }
++
++#endif
+diff --git a/linux/n3ds_dexdata.h b/linux/n3ds_dexdata.h
+new file mode 100644
+index 0000000..3a1b2c4
+--- /dev/null
++++ b/linux/n3ds_dexdata.h
+@@ -0,0 +1,76 @@
++/* PokeJohn: the companion's Pokedex screen data (Omega Ruby / Alpha Sapphire): what is in memory, and the lists the cart part
++ * (n3ds_dex.h, included at the end of n3ds_cart.h) fills in.
++ *
++ * Three things, each from a place the Android app's Gen6Reader / Gen6Wild already know:
++ *  - which Pokemon are seen / caught: the game's save block in memory (the Pokedex: a bit a species from +8, then four sets of
++ *    0x60 bytes of "seen" bits: male, female, and the two shiny ones; seen = any of them or caught),
++ *  - where the player is: the live zone number (a u16 in memory),
++ *  - what lives in that zone: the cart's zone archive (a/0/1/3: an LZ11 "ZO" bundle a zone, its 4th section the wild
++ *    Pokemon: 12 grass, 12 tall grass, 3 hidden, 5 surf, 5 rock smash, 3 + 3 + 3 rods, then three hordes of five), and the
++ *    zone's place name (the zone records, the archive's second-to-last file, and the game's text file 90 of a/0/7/3).
++ * The cart is the player's own, read the way the game font is (n3ds_cart.h); nothing is bundled. Needs n3ds_mem.h before it.
++ * Only drawn when the Pokedex screen is shown, so nothing is read or opened otherwise. */
++#ifndef PD_N3DS_DEXDATA_H
++#define PD_N3DS_DEXDATA_H
++
++#define N3D_SPECIES 721
++#define N3D_ORAS_PARTY 0x08CF727Cu /* the config that says it is Omega Ruby / Alpha Sapphire */
++#define N3D_ORAS_ZONE 0x08C6A7B2u
++#define N3D_ORAS_DEX 0x08C7DFF4u
++#define N3D_FLAGS_AT 8u    /* the owned bits, from the block's start */
++#define N3D_SEEN_AT 0x60u  /* the seen sets, from the owned bits */
++#define N3D_SEEN_SET 0x60u /* each set's bytes */
++#define N3D_FLAGS_LEN 0x1E0u
++
++static bool n3dsDexOwn[N3D_SPECIES + 1], n3dsDexSeen[N3D_SPECIES + 1];
++static int n3dsDexOwnN, n3dsDexSeenN;
++static bool n3dsDexHave; /* the flags were read at least once */
++static int n3dsDexZone = -1;
++static int n3dsDexBurst; /* frames of burst left after a new entry */
++
++/* A zone's wild Pokemon, each species once. */
++struct n3d_enc {
++  uint16_t species;
++  uint8_t lo, hi, pct, method;
++};
++#define N3D_ENC_MAX 120
++static struct n3d_enc n3dsDexEnc[N3D_ENC_MAX];
++static int n3dsDexEncN;
++static int n3dsDexEncZone = -2;           /* the zone the list is of (-2 = none yet) */
++static char n3dsDexPlace[48];             /* its place name, "" when not known */
++static const char *const N3D_METHOD[] = {"GRASS", "TALL GRASS", "SURF", "ROCK SMASH", "OLD ROD", "GOOD ROD", "SUPER ROD", "HORDE"};
++
++static bool n3d_oras(void) { return n3dsCfg && n3dsCfg->party == N3D_ORAS_PARTY; }
++
++/* The flags and the zone, from the game's memory (cheap: 0x1E0 bytes). */
++static void n3ds_dex_read(void) {
++  if (!n3d_oras())
++    return;
++  uint8_t z[2], b[N3D_FLAGS_LEN];
++  if (n3ds_rd(N3D_ORAS_ZONE, z, 2))
++    n3dsDexZone = z[0] | (z[1] << 8);
++  if (!n3ds_rd(N3D_ORAS_DEX + N3D_FLAGS_AT, b, sizeof b))
++    return;
++  int own = 0, seen = 0;
++  for (int n = 0; n < N3D_SPECIES; n++) {
++    const unsigned byte = (unsigned)n >> 3, bit = 1u << (n & 7);
++    const bool o = (b[byte] & bit) != 0;
++    bool s = o;
++    for (unsigned k = 0; k < 4 && !s; k++)
++      s = (b[N3D_SEEN_AT + k * N3D_SEEN_SET + byte] & bit) != 0;
++    n3dsDexOwn[n + 1] = o, n3dsDexSeen[n + 1] = s;
++    own += o, seen += s;
++  }
++  if (n3dsDexHave && own > n3dsDexOwnN)
++    n3dsDexBurst = 60;
++  n3dsDexOwnN = own, n3dsDexSeenN = seen;
++  n3dsDexHave = true;
++}
++
++static bool n3dsDexAreaOk, n3dsDexAreaTried; /* the cart's zone archive was read / a try was made */
++/* Defined in n3ds_dex.h (after n3ds_cart.h): */
++static void n3ds_dex_zone(int zone);
++static void n3ds_dex_cart(const char *path);
++static void n3ds_dex_close(void);
++
++#endif
+diff --git a/linux/n3ds_dex.h b/linux/n3ds_dex.h
+new file mode 100644
+index 0000000..5d6e7f8
+--- /dev/null
++++ b/linux/n3ds_dex.h
+@@ -0,0 +1,276 @@
++/* PokeJohn: the Pokedex screen's cart part: the zone archive and the text, read like the game font (included at the end of
++ * n3ds_cart.h, after the Pokedex data in n3ds_dexdata.h which n3ds_comp.h includes). */
++#ifndef PD_N3DS_DEX_H
++#define PD_N3DS_DEX_H
++
++/* ---- the cart: kept open while the Pokedex screen is used ---- */
++
++static char n3dCart[1024];
++static struct n3ds_fs n3dFs;
++static bool n3dFsOpen, n3dTried;
++struct n3d_arc {
++  int64_t at, size;
++  struct n3c_garc g;
++  bool ok;
++};
++static struct n3d_arc n3dZones, n3dText;
++static uint32_t n3dZoneN; /* the zone archive's entries: the zones, and two other files after them */
++static uint8_t *n3dRecs; /* the zones' 0x38-byte records, unpacked */
++static size_t n3dRecsLen;
++static uint8_t *n3dPlaces; /* text file 90, as stored */
++static size_t n3dPlacesLen;
++
++static void n3ds_dex_close(void) {
++  free(n3dRecs);
++  free(n3dPlaces);
++  n3dRecs = n3dPlaces = NULL;
++  n3dRecsLen = n3dPlacesLen = 0;
++  n3dZoneN = 0;
++  n3c_garc_free(&n3dZones.g);
++  n3c_garc_free(&n3dText.g);
++  memset(&n3dZones, 0, sizeof n3dZones);
++  memset(&n3dText, 0, sizeof n3dText);
++  if (n3dFsOpen)
++    n3ds_fs_close(&n3dFs);
++  n3dFsOpen = n3dTried = false;
++  n3dsDexAreaOk = n3dsDexAreaTried = false;
++  n3dsDexEncZone = -2;
++  n3dsDexEncN = 0;
++  n3dsDexPlace[0] = 0;
++}
++
++/* A 3DS game starts. */
++static void n3ds_dex_cart(const char *path) {
++  n3ds_dex_close();
++  n3dsDexHave = false;
++  n3dsDexOwnN = n3dsDexSeenN = 0;
++  memset(n3dsDexOwn, 0, sizeof n3dsDexOwn);
++  memset(n3dsDexSeen, 0, sizeof n3dsDexSeen);
++  n3dsDexZone = -1;
++  snprintf(n3dCart, sizeof n3dCart, "%s", path ? path : "");
++}
++
++struct n3d_find {
++  const char *path;
++  int64_t at, size;
++};
++static void n3d_find_cb(const char *path, int64_t at, int64_t size, void *user) {
++  struct n3d_find *f = (struct n3d_find *)user;
++  if (f->at < 0 && !strcmp(path, f->path))
++    f->at = at, f->size = size;
++}
++
++static bool n3d_garc(const char *path, struct n3d_arc *z) {
++  struct n3d_find fd = {path, -1, 0};
++  n3ds_fs_walk(&n3dFs, n3d_find_cb, &fd);
++  char why[200];
++  if (fd.at < 0 || !n3c_garc_all(n3dFs.f, fd.at, fd.size, &z->g, why, sizeof why)) {
++    fprintf(stderr, "3DS dex: %s not read (%s)\n", path, fd.at < 0 ? "not in the cart" : why);
++    return false;
++  }
++  z->at = fd.at, z->size = fd.size, z->ok = true;
++  return true;
++}
++
++/* An entry's first sub-file, malloc'd (NULL when there is none). */
++static uint8_t *n3d_entry(struct n3d_arc *z, uint32_t entry, size_t *len) {
++  for (uint32_t s = 0; s < z->g.nsub; s++) {
++    const struct n3c_sub *sb = &z->g.sub[s];
++    if (sb->entry != entry)
++      continue;
++    const int64_t n = (int64_t)sb->end - (int64_t)sb->start;
++    if (n <= 0 || n > (8 << 20) || (int64_t)z->g.dataOff + sb->end > z->size)
++      return NULL;
++    uint8_t *b = (uint8_t *)malloc((size_t)n);
++    if (b && !n3c_read(n3dFs.f, z->at + z->g.dataOff + sb->start, b, (size_t)n)) {
++      free(b);
++      return NULL;
++    }
++    *len = (size_t)n;
++    return b;
++  }
++  return NULL;
++}
++
++/* [in] as the game stores it, unpacked when it is LZ11 (else a copy); malloc'd. */
++static uint8_t *n3d_unlz(const uint8_t *in, size_t n, size_t *out) {
++  if (n >= 4 && in[0] == 0x11) {
++    const size_t total = (size_t)in[1] | ((size_t)in[2] << 8) | ((size_t)in[3] << 16);
++    if (!total || total > (16u << 20))
++      return NULL;
++    uint8_t *b = (uint8_t *)calloc(1, total);
++    if (!b)
++      return NULL;
++    if (n3ds_lz11_head(in, n, b, total) != total) {
++      free(b);
++      return NULL;
++    }
++    *out = total;
++    return b;
++  }
++  uint8_t *b = (uint8_t *)malloc(n ? n : 1);
++  if (b)
++    memcpy(b, in, n), *out = n;
++  return b;
++}
++
++/* ---- a zone bundle's wild Pokemon ---- */
++
++static void n3d_add(uint16_t species, int lo, int hi, int pct, int method) {
++  if (species < 1 || species > N3D_SPECIES)
++    return;
++  for (int i = 0; i < n3dsDexEncN; i++) {
++    struct n3d_enc *e = &n3dsDexEnc[i];
++    if (e->species != species)
++      continue;
++    if (lo < e->lo)
++      e->lo = (uint8_t)lo;
++    if (hi > e->hi)
++      e->hi = (uint8_t)hi;
++    if (pct > e->pct)
++      e->pct = (uint8_t)pct, e->method = (uint8_t)method;
++    return;
++  }
++  if (n3dsDexEncN < N3D_ENC_MAX)
++    n3dsDexEnc[n3dsDexEncN++] = (struct n3d_enc){species, (uint8_t)lo, (uint8_t)hi, (uint8_t)pct, (uint8_t)method};
++}
++
++/* [zo]: an unpacked "ZO" bundle. Adds its Pokemon to the list; false when it has no encounter section. */
++static bool n3d_parse_zo(const uint8_t *zo, size_t n) {
++  if (n < 0x18 || zo[0] != 'Z' || zo[1] != 'O')
++    return false;
++  const unsigned sections = (unsigned)(zo[2] | (zo[3] << 8));
++  if (sections < 4)
++    return false;
++  const uint32_t start = n3c_u32(zo + 4 + 3 * 4), end = n3c_u32(zo + 4 + 4 * 4);
++  const uint32_t header = 0x0E;
++  if (end > n || start > end || end - start < header + 4)
++    return false;
++  static const uint8_t GRASS[12] = {20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1}, WATER[5] = {50, 30, 15, 4, 1}, ROD[3] = {60, 35, 5};
++  struct tbl {
++    int method, n;
++    const uint8_t *rates; /* NULL = read past (the DexNav's hidden ones) */
++  };
++  static const struct tbl T[] = {{0, 12, GRASS}, {1, 12, GRASS}, {-1, 3, NULL}, {2, 5, WATER}, {3, 5, WATER},
++                                 {4, 3, ROD},    {5, 3, ROD},    {6, 3, ROD}};
++  uint32_t at = start + header;
++  for (size_t t = 0; t < sizeof T / sizeof *T; t++)
++    for (int i = 0; i < T[t].n; i++, at += 4) {
++      if (at + 4 > end)
++        return true;
++      if (!T[t].rates)
++        continue;
++      const unsigned raw = (unsigned)(zo[at] | (zo[at + 1] << 8)), lo = zo[at + 2], hi = zo[at + 3];
++      if (raw & 0x7FF)
++        n3d_add((uint16_t)(raw & 0x7FF), (int)(lo < hi ? lo : hi), (int)(lo < hi ? hi : lo), T[t].rates[i], T[t].method);
++    }
++  for (int h = 0; h < 3; h++)
++    for (int i = 0; i < 5; i++, at += 4) {
++      if (at + 4 > end)
++        return true;
++      const unsigned raw = (unsigned)(zo[at] | (zo[at + 1] << 8)), lo = zo[at + 2], hi = zo[at + 3];
++      if (raw & 0x7FF)
++        n3d_add((uint16_t)(raw & 0x7FF), (int)(lo < hi ? lo : hi), (int)(lo < hi ? hi : lo), ROD[h], 7);
++    }
++  return true;
++}
++
++/* ---- the game's text: one line of a text file, and a zone's place ---- */
++
++/* Line [line] of a Gen 6 text file [f] ([n] bytes) as ASCII into [out]; false when it is not there. */
++static bool n3d_text_line(const uint8_t *f, size_t n, unsigned line, char *out, size_t outN) {
++  if (n < 0x10 || outN < 2)
++    return false;
++  const unsigned count = (unsigned)(f[2] | (f[3] << 8));
++  const uint32_t base = n3c_u32(f + 0x0C);
++  if (line >= count || (uint64_t)base + 4 + 8 * (uint64_t)(line + 1) > n)
++    return false;
++  const uint32_t off = n3c_u32(f + base + 4 + 8 * line);
++  const unsigned len = (unsigned)(f[base + 8 + 8 * line] | (f[base + 9 + 8 * line] << 8));
++  if ((uint64_t)base + off + 2 * (uint64_t)len > n || len > 400)
++    return false;
++  unsigned key = (0x7C89u + 0x2983u * line) & 0xFFFFu;
++  unsigned chars[400];
++  for (unsigned j = 0; j < len; j++) {
++    chars[j] = (unsigned)(f[base + off + 2 * j] | (f[base + off + 2 * j + 1] << 8)) ^ key;
++    key = ((key << 3) | (key >> 13)) & 0xFFFFu;
++  }
++  size_t k = 0;
++  for (unsigned j = 0; j < len && k + 1 < outN; j++) {
++    const unsigned c = chars[j];
++    if (c == 0)
++      break;
++    if (c == 0x10) { /* a variable: 0x10, a count, that many words */
++      j += 1 + (j + 1 < len ? chars[j + 1] : 0);
++      continue;
++    }
++    out[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
++  }
++  out[k] = 0;
++  return k > 0;
++}
++
++/* The wild Pokemon and the place name of [zone], from the cart. Opens it the first time; one try per game. */
++static void n3ds_dex_zone(int zone) {
++  n3dsDexEncZone = zone;
++  n3dsDexEncN = 0;
++  n3dsDexPlace[0] = 0;
++  if (zone < 0 || !n3dCart[0] || !n3d_oras())
++    return;
++  if (!n3dFsOpen) {
++    if (n3dTried)
++      return;
++    n3dTried = true;
++    n3dsDexAreaTried = true;
++    if (!n3ds_fs_open(&n3dFs, n3dCart)) {
++      fprintf(stderr, "3DS dex: the cart could not be opened\n");
++      return;
++    }
++    n3dFsOpen = true;
++    if (n3d_garc("a/0/1/3", &n3dZones)) {
++      uint32_t entries = 0;
++      for (uint32_t s = 0; s < n3dZones.g.nsub; s++)
++        if (n3dZones.g.sub[s].entry + 1 > entries)
++          entries = n3dZones.g.sub[s].entry + 1;
++      size_t len = 0;
++      uint8_t *raw = entries >= 2 ? n3d_entry(&n3dZones, entries - 2, &len) : NULL;
++      if (raw) {
++        n3dRecs = n3d_unlz(raw, len, &n3dRecsLen);
++        free(raw);
++      }
++      n3dZoneN = entries;
++    }
++    if (n3d_garc("a/0/7/3", &n3dText)) {
++      size_t len = 0;
++      n3dPlaces = n3d_entry(&n3dText, 90, &len);
++      n3dPlacesLen = n3dPlaces ? len : 0;
++    }
++  }
++  n3dsDexAreaOk = n3dZones.ok;
++  if (!n3dZones.ok)
++    return;
++  if (n3dRecs && n3dRecsLen >= (size_t)(zone + 1) * 0x38) {
++    const unsigned line = (unsigned)(n3dRecs[zone * 0x38 + 0x1C] | (n3dRecs[zone * 0x38 + 0x1D] << 8)) & 0x1FF;
++    if (n3dPlaces)
++      n3d_text_line(n3dPlaces, n3dPlacesLen, line, n3dsDexPlace, sizeof n3dsDexPlace);
++  }
++  if ((uint32_t)zone + 2 < n3dZoneN) {
++    size_t len = 0, zn = 0;
++    uint8_t *raw = n3d_entry(&n3dZones, (uint32_t)zone, &len);
++    uint8_t *zo = raw ? n3d_unlz(raw, len, &zn) : NULL;
++    free(raw);
++    if (zo)
++      n3d_parse_zo(zo, zn);
++    free(zo);
++  }
++  /* the most likely first */
++  for (int i = 1; i < n3dsDexEncN; i++)
++    for (int j = i; j > 0 && n3dsDexEnc[j].pct > n3dsDexEnc[j - 1].pct; j--) {
++      const struct n3d_enc t = n3dsDexEnc[j];
++      n3dsDexEnc[j] = n3dsDexEnc[j - 1], n3dsDexEnc[j - 1] = t;
++    }
++  fprintf(stderr, "3DS dex: zone %d \"%s\": %d wild species; %d caught, %d seen\n", zone, n3dsDexPlace, n3dsDexEncN, n3dsDexOwnN,
++          n3dsDexSeenN);
++}
 +
 +#endif
 diff --git a/linux/stb_image.h b/linux/stb_image.h
