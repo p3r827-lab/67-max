@@ -47,6 +47,14 @@ jobs:
           cmake --version
           ninja --version || echo "ninja not on PATH yet (found after the MSVC environment step)"
 
+      - name: Newer LLVM (the runner's Visual Studio STL needs Clang 22+, the runner has 20)
+        run: |
+          choco upgrade llvm -y --no-progress || true
+          "C:/Program Files/LLVM/bin/clang-cl.exe" --version
+          ver=$("C:/Program Files/LLVM/bin/clang-cl.exe" --version | sed -n 's/.*clang version \([0-9]*\).*/\1/p' | head -n1)
+          echo "clang major: $ver"
+          [ "${ver:-0}" -ge 22 ] || { echo "LLVM is still older than 22 after choco; need another way to get Clang 22+"; exit 1; }
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
