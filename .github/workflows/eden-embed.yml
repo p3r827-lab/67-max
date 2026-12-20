@@ -54,7 +54,7 @@ jobs:
       - name: Vulkan SDK (gives glslangValidator, needed by Eden's shaders)
         run: |
           VER=1.4.341.1
-          sh eden-src/tools/windows/install-vulkan-sdk.sh
+          GITHUB_ACTIONS=false sh eden-src/tools/windows/install-vulkan-sdk.sh
           ls "C:/VulkanSDK/$VER/Bin" | head -20
           echo "VULKAN_SDK=C:/VulkanSDK/$VER" >> "$GITHUB_ENV"
           echo "C:/VulkanSDK/$VER/Bin" >> "$GITHUB_PATH"
