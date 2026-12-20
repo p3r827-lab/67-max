@@ -55,6 +55,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
             if (msg.message == WM_QUIT) { eden_stop(); return 0; }
             TranslateMessage(&msg); DispatchMessageW(&msg);
         }
+        static ULONGLONG last = 0; if (GetTickCount64() - last > 2000) { last = GetTickCount64(); eden_debug_input(); }
         if (!eden_is_running()) { eden_stop(); return 0; }
         Sleep(10);
     }
