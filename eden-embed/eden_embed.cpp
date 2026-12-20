@@ -12,9 +12,11 @@
 #include <ctime>
 #include <exception>
 #include <filesystem>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #include "common/logging.h"
 #include "core/core.h"
@@ -163,6 +165,42 @@ struct State {
 std::unique_ptr<State> g_state;
 std::atomic<bool> g_exit_requested{false};
 
+// Eden's SDL config only binds KEYBOARD keys by default, so a plugged-in controller would do nothing.
+// If a gamepad is present, map player 1 to it using Eden's own default mapping for that device.
+// Otherwise the keyboard bindings from the config stay (default: A S Z X, arrow keys, Q W, M N, 1 2).
+void ApplyControllerMapping(State& s) {
+    Common::ParamPackage pad;
+    bool found = false;
+    // SDL reports gamepads from its own thread shortly after start: wait up to about 1.5 s.
+    for (int i = 0; i < 30 && !found; ++i) {
+        for (const auto& dev : s.input_subsystem.GetInputDevices()) {
+            if (dev.Get("engine", "") == "sdl") {
+                pad = dev;
+                found = true;
+                break;
+            }
+        }
+        if (!found) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (!found) {
+        Trace("no controller found: keyboard mapping is used");
+        return;
+    }
+    Trace("controller found: %s", pad.Serialize().c_str());
+    auto& player = Settings::values.players.GetValue()[0];
+    int nb = 0, na = 0;
+    for (const auto& [id, param] : s.input_subsystem.GetButtonMappingForDevice(pad)) {
+        player.buttons[static_cast<size_t>(id)] = param.Serialize();
+        ++nb;
+    }
+    for (const auto& [id, param] : s.input_subsystem.GetAnalogMappingForDevice(pad)) {
+        player.analogs[static_cast<size_t>(id)] = param.Serialize();
+        ++na;
+    }
+    Trace("controller mapped: %d buttons, %d sticks", nb, na);
+}
+
+
 void SetErr(char* err, int err_len, const std::string& text) {
     Trace("ERROR returned to host: %s", text.c_str());
     if (err == nullptr || err_len <= 0) return;
@@ -206,6 +244,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
 
     Trace("input.Initialize");
     s.input_subsystem.Initialize();
+    ApplyControllerMapping(s);
     Trace("create embed window");
     s.window = std::make_unique<EmbedWindow>(hwnd, width, height);
 
@@ -302,6 +341,14 @@ EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int h
         eden_stop();
     }
     return rc;
+}
+
+EDEN_API void eden_key(int sdl_scancode, int down) {
+    if (!g_state || sdl_scancode < 0) return;
+    auto* kb = g_state->input_subsystem.GetKeyboard();
+    if (kb == nullptr) return;
+    if (down) kb->PressKey(static_cast<std::size_t>(sdl_scancode));
+    else kb->ReleaseKey(static_cast<std::size_t>(sdl_scancode));
 }
 
 EDEN_API void eden_resize(int width, int height) {
