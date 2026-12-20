@@ -43,7 +43,20 @@ jobs:
 
       - name: Add our eden_embed target to the Eden tree
         run: |
-          cp -r eden-embed eden-src/src/eden_embed
+          # find our files wherever they were uploaded (normally eden-embed/ at the repo root)
+          f=$(find . -name eden_embed.cpp -not -path './eden-src/*' | head -n 1)
+          if [ -z "$f" ]; then
+            echo "eden_embed.cpp is not in the repo. Repo files (top 3 levels):"
+            find . -maxdepth 3 -not -path './.git/*' -not -path './eden-src/*' | sort | head -80
+            echo "ERROR: upload the eden-embed folder (4 files) to the root of this branch."
+            exit 1
+          fi
+          d=$(dirname "$f"); echo "Using $d"
+          for need in eden_embed.cpp eden_embed.h test_main.cpp CMakeLists.txt; do
+            [ -f "$d/$need" ] || { echo "ERROR: $d/$need is missing"; exit 1; }
+          done
+          mkdir -p eden-src/src/eden_embed
+          cp "$d"/eden_embed.cpp "$d"/eden_embed.h "$d"/test_main.cpp "$d"/CMakeLists.txt eden-src/src/eden_embed/
           printf '\nif (YUZU_CMD)\n    add_subdirectory(eden_embed)\nendif()\n' >> eden-src/src/CMakeLists.txt
           tail -5 eden-src/src/CMakeLists.txt
 
