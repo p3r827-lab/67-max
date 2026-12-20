@@ -12,4 +12,4 @@ target_link_libraries(eden_embed PRIVATE SDL3::SDL3 OpenSSL::SSL OpenSSL::Crypto
 target_link_libraries(eden_embed PRIVATE ${PLATFORM_LIBRARIES} Threads::Threads)
 
 add_executable(eden_embed_test WIN32 test_main.cpp)
-target_link_libraries(eden_embed_test PRIVATE eden_embed)
+target_link_libraries(eden_embed_test PRIVATE eden_embed shell32)
