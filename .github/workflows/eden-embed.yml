@@ -4,7 +4,7 @@ name: Eden embed build
 # Builds eden-cli.exe only (no Qt, no tests). Nothing from Eden is committed to the repo: the source is
 # downloaded here. Runs by itself when this file or eden-embed/ changes on switch-test-1 (a manual
 # "Run workflow" button only appears for workflows that exist on the default branch, so the push trigger is the way).
-# Step 2 (later) adds the eden_embed.dll target from eden-embed/.
+# Step 2: also builds eden_embed.dll + eden_embed_test.exe from eden-embed/ (copied into the Eden tree).
 
 on:
   push:
@@ -41,6 +41,12 @@ jobs:
           [ "$ok" = 1 ] || { echo "Could not get Eden $EDEN_COMMIT from any server"; exit 1; }
           git -C eden-src log -1 --format='%H %s'
 
+      - name: Add our eden_embed target to the Eden tree
+        run: |
+          cp -r eden-embed eden-src/src/eden_embed
+          printf '\nif (YUZU_CMD)\n    add_subdirectory(eden_embed)\nendif()\n' >> eden-src/src/CMakeLists.txt
+          tail -5 eden-src/src/CMakeLists.txt
+
       - name: Compiler and tools
         run: |
           clang-cl --version || echo "clang-cl not on PATH"
@@ -67,6 +73,12 @@ jobs:
           echo "VULKAN_SDK=C:/VulkanSDK/$VER" >> "$GITHUB_ENV"
           echo "C:/VulkanSDK/$VER/Bin" >> "$GITHUB_PATH"
 
+      - name: ccache (makes repeat builds much faster)
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: eden-${{ env.EDEN_COMMIT }}
+          max-size: 2G
+
       - name: Cache downloaded dependencies (CPM)
         uses: actions/cache@v4
         with:
@@ -82,15 +94,16 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl \
             -DENABLE_QT=OFF -DYUZU_CMD=ON -DYUZU_TESTS=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             2>&1 | tee ../configure.log
           exit ${PIPESTATUS[0]}
 
-      - name: Build eden-cli (CMake target yuzu-cmd)
+      - name: Build eden_embed.dll and the test program
         env:
           CPM_SOURCE_CACHE: ${{ github.workspace }}/cpm-cache
         run: |
           cd eden-src
-          cmake --build build --target yuzu-cmd 2>&1 | tee ../build.log
+          cmake --build build --target eden_embed eden_embed_test 2>&1 | tee ../build.log
           exit ${PIPESTATUS[0]}
 
       - name: Collect result
@@ -100,7 +113,9 @@ jobs:
           cp configure.log out/ 2>/dev/null || true
           # the log can be huge: keep the start and the last 3000 lines
           if [ -f build.log ]; then head -n 200 build.log > out/build-head.log; tail -n 3000 build.log > out/build-tail.log; fi
-          find eden-src/build -name 'eden-cli.exe' -exec cp {} out/ \; 2>/dev/null || true
+          for f in eden_embed.dll eden_embed.lib eden_embed_test.exe; do find eden-src/build -name "$f" -exec cp {} out/ \; 2>/dev/null || true; done
+          # any other DLL the build produced next to them (e.g. SDL3)
+          d=$(dirname "$(find eden-src/build -name eden_embed.dll | head -n1)" 2>/dev/null); [ -d "$d" ] && cp "$d"/*.dll out/ 2>/dev/null || true
           ls -la out
 
       - name: Keep the result (download it from the run's Artifacts)
