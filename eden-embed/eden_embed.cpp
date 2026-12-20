@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// eden_embed: runs Eden inside the calling process and draws into a window the caller owns.
+// Modelled on src/yuzu_cmd/yuzu.cpp (the SDL frontend) at Eden commit 3726c5790d.
+// This file is copied into the Eden source tree (src/eden_embed/) by the build; it is not part of PokeJohn's own sources.
+
+#include <atomic>
+#include <cstdio>
+#include <exception>
+#include <memory>
+#include <mutex>
+#include <string>
+
+#include "common/logging.h"
+#include "core/core.h"
+#include "core/core_timing.h"
+#include "core/cpu_manager.h"
+#include "core/crypto/key_manager.h"
+#include "core/file_sys/registered_cache.h"
+#include "core/file_sys/vfs/vfs_real.h"
+#include "core/hle/service/am/applet_manager.h"
+#include "core/hle/service/filesystem/filesystem.h"
+#include "core/launch_params.h"
+#include "core/loader/loader.h"
+#include "frontend_common/config.h"
+#include "input_common/main.h"
+#include "video_core/gpu.h"
+#include "video_core/rasterizer_interface.h"
+#include "video_core/renderer_base.h"
+#include "yuzu_cmd/sdl_config.h"
+
+#ifdef _WIN32
+#include <windows.h>
+import common.windows;
+#endif
+
+import common;
+import common.settings;
+import common.frontend;
+
+#include "eden_embed.h"
+
+namespace {
+
+class DummyContext final : public Core::Frontend::GraphicsContext {};
+
+// A window that is not ours: the host gives us its HWND and tells us its size.
+class EmbedWindow final : public Core::Frontend::EmuWindow {
+public:
+    EmbedWindow(void* hwnd, int w, int h) {
+        window_info.type = Core::Frontend::WindowSystemType::Windows;
+        window_info.render_surface = hwnd;
+        window_info.render_surface_scale = 1.0f;
+        Resize(w, h);
+    }
+    void Resize(int w, int h) {
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+        NotifyClientAreaSizeChanged({static_cast<u32>(w), static_cast<u32>(h)});
+        UpdateCurrentFramebufferLayout(static_cast<u32>(w), static_cast<u32>(h));
+    }
+    std::unique_ptr<Core::Frontend::GraphicsContext> CreateSharedContext() const override {
+        return std::make_unique<DummyContext>();
+    }
+    bool IsShown() const override {
+        return true;
+    }
+};
+
+struct State {
+    Core::System system{};
+    InputCommon::InputSubsystem input_subsystem{};
+    std::unique_ptr<EmbedWindow> window;
+};
+
+std::unique_ptr<State> g_state;
+std::atomic<bool> g_exit_requested{false};
+
+void SetErr(char* err, int err_len, const std::string& text) {
+    if (err == nullptr || err_len <= 0) return;
+    std::snprintf(err, static_cast<size_t>(err_len), "%s", text.c_str());
+}
+
+int StartImpl(const char* game_path, void* hwnd, int width, int height, char* err, int err_len) {
+    if (g_state) {
+        SetErr(err, err_len, "Eden is already running");
+        return 1;
+    }
+    if (game_path == nullptr || game_path[0] == '\0' || hwnd == nullptr) {
+        SetErr(err, err_len, "No game or no window given to Eden");
+        return 2;
+    }
+    g_exit_requested = false;
+    g_state = std::make_unique<State>();
+    State& s = *g_state;
+
+    Common::Log::Initialize();
+    Common::Log::Start();
+
+    Core::LaunchParams lp{};
+    lp.filepath = game_path;
+    SdlConfig config{lp.config_path}; // reads Eden's own config file (created with defaults if missing)
+    Core::ApplyLaunchParams(lp);
+
+    s.system.Initialize();
+    s.system.ApplySettings();
+
+    // The embedded window only supports Vulkan (the tested renderer).
+    Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
+
+    s.input_subsystem.Initialize();
+    s.window = std::make_unique<EmbedWindow>(hwnd, width, height);
+
+#ifdef _WIN32
+    Common::Windows::SetCurrentTimerResolutionToMaximum();
+    s.system.CoreTiming().SetTimerResolutionNs(Common::Windows::GetCurrentTimerResolution());
+#endif
+
+    s.system.SetContentProvider(std::make_unique<FileSys::ContentProviderUnion>());
+    s.system.SetFilesystem(std::make_shared<FileSys::RealVfsFilesystem>());
+    s.system.GetFileSystemController().CreateFactories(*s.system.GetFilesystem());
+    s.system.GetUserChannel().clear();
+
+    Service::AM::FrontendAppletParameters load_parameters{
+        .applet_id = Service::AM::AppletId::Application,
+    };
+    const Core::SystemResultStatus result = s.system.Load(*s.window, lp.filepath, load_parameters);
+    switch (result) {
+    case Core::SystemResultStatus::Success:
+        break;
+    case Core::SystemResultStatus::ErrorGetLoader:
+        SetErr(err, err_len, "Eden could not recognise this game file");
+        return 10;
+    case Core::SystemResultStatus::ErrorLoader:
+        SetErr(err, err_len, "Eden could not load the game (check keys and firmware)");
+        return 11;
+    case Core::SystemResultStatus::ErrorNotInitialized:
+        SetErr(err, err_len, "Eden CPU core is not initialised");
+        return 12;
+    case Core::SystemResultStatus::ErrorVideoCore:
+        SetErr(err, err_len, "Eden could not start the Vulkan renderer");
+        return 13;
+    default: {
+        const u16 loader_id = u16(Core::SystemResultStatus::ErrorLoader);
+        const u16 error_id = u16(result) - loader_id;
+        char buf[200];
+        std::snprintf(buf, sizeof buf, "Eden error %04X-%04X: %s", loader_id, error_id,
+                      std::string(Loader::GetResultStatusString(Loader::ResultStatus(error_id))).c_str());
+        SetErr(err, err_len, buf);
+        return 14;
+    }
+    }
+
+    s.system.GPU().Start();
+    s.system.GetCpuManager().OnGpuReady();
+
+    if (Settings::values.use_disk_shader_cache.GetValue()) {
+        s.system.Renderer().ReadRasterizer()->LoadDiskResources(
+            s.system.GetApplicationProcessProgramID(), std::stop_token{},
+            [](VideoCore::LoadCallbackStage, size_t, size_t) {});
+    }
+
+    s.system.RegisterExitCallback([] { g_exit_requested = true; });
+
+    // QLaunch-launched applications reload the shader cache, as eden-cli does.
+    static std::mutex shader_cache_reload_mutex;
+    s.system.RegisterApplicationChangedCallback([&s](u64 changed_program_id) {
+        if (!Settings::values.use_disk_shader_cache.GetValue()) return;
+        std::scoped_lock lk{shader_cache_reload_mutex};
+        s.system.Pause();
+        s.system.GPU().WaitForIdle();
+        s.system.GPU().ObtainContext();
+        s.system.Renderer().ReadRasterizer()->LoadDiskResources(
+            changed_program_id, std::stop_token{}, [](VideoCore::LoadCallbackStage, size_t, size_t) {});
+        s.system.GPU().ReleaseContext();
+        s.system.Run();
+    });
+
+    void(s.system.Run());
+    return 0;
+}
+
+} // namespace
+
+extern "C" {
+
+EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int height, char* err, int err_len) {
+    int rc;
+    try {
+        rc = StartImpl(game_path_utf8, hwnd, width, height, err, err_len);
+    } catch (const std::exception& e) {
+        SetErr(err, err_len, std::string("Eden threw an exception: ") + e.what());
+        rc = 90;
+    } catch (...) {
+        SetErr(err, err_len, "Eden threw an unknown exception");
+        rc = 91;
+    }
+    if (rc != 0) {
+        eden_stop();
+    }
+    return rc;
+}
+
+EDEN_API void eden_resize(int width, int height) {
+    if (g_state && g_state->window) g_state->window->Resize(width, height);
+}
+
+EDEN_API int eden_is_running(void) {
+    return (g_state && g_state->system.IsPoweredOn() && !g_exit_requested) ? 1 : 0;
+}
+
+EDEN_API void eden_stop(void) {
+    if (!g_state) return;
+    try {
+        State& s = *g_state;
+        s.system.DetachDebugger();
+        if (s.system.IsPoweredOn()) {
+            s.system.Pause();
+            s.system.ShutdownMainProcess();
+        }
+        s.system.HIDCore().UnloadInputDevices();
+        s.input_subsystem.Shutdown();
+    } catch (...) {
+    }
+    g_state.reset();
+}
+
+} // extern "C"
+
+#define VMA_IMPLEMENTATION
+#include "video_core/vulkan_common/vma.h"

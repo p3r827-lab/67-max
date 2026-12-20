@@ -1,0 +1,30 @@
+// eden_embed: a small C interface around Eden's emulation core, for PokeJohn.
+// Built from the Eden source (GPL-3.0-or-later) as eden_embed.dll; this header is the only thing the host needs.
+#pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifdef EDEN_EMBED_BUILD
+#define EDEN_API __declspec(dllexport)
+#else
+#define EDEN_API __declspec(dllimport)
+#endif
+
+// Starts a Switch game and draws it (Vulkan) into the window `hwnd` (a Win32 HWND, client area width x height).
+// Returns 0 on success. On failure returns non-zero and writes a short reason into err (may be NULL).
+// Call from the thread that will also call eden_stop.
+EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int height, char* err, int err_len);
+
+// Tell Eden the window's client area changed size.
+EDEN_API void eden_resize(int width, int height);
+
+// 1 while the game is running; 0 once it has quit, crashed back, or was never started.
+EDEN_API int eden_is_running(void);
+
+// Stops the game and frees everything. Safe to call when nothing runs.
+EDEN_API void eden_stop(void);
+
+#ifdef __cplusplus
+}
+#endif
