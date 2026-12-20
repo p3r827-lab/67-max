@@ -22,6 +22,7 @@
 #include "core/launch_params.h"
 #include "core/loader/loader.h"
 #include "frontend_common/config.h"
+#include "hid_core/hid_core.h"
 #include "input_common/main.h"
 #include "video_core/gpu.h"
 #include "video_core/rasterizer_interface.h"
