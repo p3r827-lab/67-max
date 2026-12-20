@@ -30,6 +30,7 @@
 #include "core/launch_params.h"
 #include "core/loader/loader.h"
 #include "frontend_common/config.h"
+#include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "input_common/drivers/keyboard.h"
 #include "input_common/main.h"
@@ -165,6 +166,7 @@ struct State {
 
 std::unique_ptr<State> g_state;
 std::atomic<bool> g_exit_requested{false};
+std::atomic<int> g_key_calls{0};
 
 // Eden's SDL config only binds KEYBOARD keys by default, so a plugged-in controller would do nothing.
 // If a gamepad is present, map player 1 to it using Eden's own default mapping for that device.
@@ -348,8 +350,19 @@ EDEN_API void eden_key(int sdl_scancode, int down) {
     if (!g_state || sdl_scancode < 0) return;
     auto* kb = g_state->input_subsystem.GetKeyboard();
     if (kb == nullptr) return;
+    if (g_key_calls.fetch_add(1) < 12) Trace("key %d %s", sdl_scancode, down ? "down" : "up");
     if (down) kb->PressKey(static_cast<std::size_t>(sdl_scancode));
     else kb->ReleaseKey(static_cast<std::size_t>(sdl_scancode));
+}
+
+// Writes what Eden currently sees for player 1 into eden_embed.log (for finding input problems).
+EDEN_API void eden_debug_input(void) {
+    if (!g_state) return;
+    auto* c = g_state->system.HIDCore().GetEmulatedController(Core::HID::NpadIdType::Player1);
+    if (c == nullptr) { Trace("input debug: no player 1 controller object"); return; }
+    Trace("input debug: p1 connected=%d style=%d buttons=0x%llX keycalls=%d",
+          c->IsConnected() ? 1 : 0, static_cast<int>(c->GetNpadStyleIndex()),
+          static_cast<unsigned long long>(c->GetNpadButtons().raw), g_key_calls.load());
 }
 
 EDEN_API void eden_resize(int width, int height) {
