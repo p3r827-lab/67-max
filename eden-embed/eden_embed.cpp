@@ -4,8 +4,14 @@
 // This file is copied into the Eden source tree (src/eden_embed/) by the build; it is not part of PokeJohn's own sources.
 
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <csignal>
+#include <ctime>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -36,6 +42,7 @@ import common.windows;
 
 import common;
 import common.settings;
+import common.fs;
 import common.frontend;
 
 #include "eden_embed.h"
@@ -67,6 +74,86 @@ public:
     }
 };
 
+
+// ---- our own log, written next to eden_embed.dll (eden_embed.log) and used by the crash catcher ----
+std::filesystem::path ModuleDir() {
+#ifdef _WIN32
+    HMODULE mod = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&ModuleDir), &mod);
+    wchar_t buf[MAX_PATH * 2] = {};
+    GetModuleFileNameW(mod, buf, static_cast<DWORD>(std::size(buf)));
+    return std::filesystem::path(buf).parent_path();
+#else
+    return std::filesystem::current_path();
+#endif
+}
+
+void Trace(const char* fmt, ...) {
+    char msg[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    static std::mutex m;
+    std::scoped_lock lk{m};
+    FILE* f = nullptr;
+#ifdef _WIN32
+    _wfopen_s(&f, (ModuleDir() / L"eden_embed.log").c_str(), L"ab");
+#endif
+    if (!f) return;
+    const std::time_t t = std::time(nullptr);
+    char ts[32] = {};
+    std::strftime(ts, sizeof ts, "%H:%M:%S", std::localtime(&t));
+    std::fprintf(f, "[%s] %s\r\n", ts, msg);
+    std::fflush(f);
+    std::fclose(f);
+}
+
+#ifdef _WIN32
+LONG WINAPI CrashFilter(EXCEPTION_POINTERS* ep) {
+    Trace("CRASH: exception code 0x%08lX at %p (thread %lu)", ep->ExceptionRecord->ExceptionCode,
+          ep->ExceptionRecord->ExceptionAddress, GetCurrentThreadId());
+    if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
+        ep->ExceptionRecord->NumberParameters >= 2) {
+        Trace("  access violation: %s address %p",
+              ep->ExceptionRecord->ExceptionInformation[0] == 0 ? "reading" : "writing",
+              reinterpret_cast<void*>(ep->ExceptionRecord->ExceptionInformation[1]));
+    }
+    void* frames[32] = {};
+    const USHORT n = RtlCaptureStackBackTrace(0, 32, frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) {
+        HMODULE mod = nullptr;
+        wchar_t name[MAX_PATH] = {};
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCWSTR>(frames[i]), &mod) && mod) {
+            GetModuleFileNameW(mod, name, MAX_PATH);
+            const wchar_t* base = wcsrchr(name, L'\\');
+            Trace("  frame %u: %ls + 0x%llX", i, base ? base + 1 : name,
+                  static_cast<unsigned long long>(reinterpret_cast<char*>(frames[i]) - reinterpret_cast<char*>(mod)));
+        } else {
+            Trace("  frame %u: %p", i, frames[i]);
+        }
+    }
+    Common::Log::Stop(); // flush Eden's own log file too
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
+void TerminateHandler() {
+    Trace("CRASH: std::terminate called (an uncaught C++ exception or abort)");
+    Common::Log::Stop();
+    std::abort();
+}
+
+void InstallCrashCatchers() {
+#ifdef _WIN32
+    SetUnhandledExceptionFilter(CrashFilter);
+#endif
+    std::set_terminate(TerminateHandler);
+    std::signal(SIGABRT, [](int) { Trace("CRASH: abort() called"); Common::Log::Stop(); });
+}
+
 struct State {
     Core::System system{};
     InputCommon::InputSubsystem input_subsystem{};
@@ -77,6 +164,7 @@ std::unique_ptr<State> g_state;
 std::atomic<bool> g_exit_requested{false};
 
 void SetErr(char* err, int err_len, const std::string& text) {
+    Trace("ERROR returned to host: %s", text.c_str());
     if (err == nullptr || err_len <= 0) return;
     std::snprintf(err, static_cast<size_t>(err_len), "%s", text.c_str());
 }
@@ -94,21 +182,31 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     g_state = std::make_unique<State>();
     State& s = *g_state;
 
+    InstallCrashCatchers();
+    Trace("eden_embed start: game=%s hwnd=%p size=%dx%d", game_path, hwnd, width, height);
+
+    // Eden's own log goes next to this DLL (folder eden_logs), so it is easy to find.
+    Common::FS::SetEdenPath(Common::FS::EdenPath::LogDir, ModuleDir() / "eden_logs");
     Common::Log::Initialize();
     Common::Log::Start();
+    Trace("log started; Eden log folder = %s", (ModuleDir() / "eden_logs").string().c_str());
 
     Core::LaunchParams lp{};
     lp.filepath = game_path;
+    Trace("reading config");
     SdlConfig config{lp.config_path}; // reads Eden's own config file (created with defaults if missing)
     Core::ApplyLaunchParams(lp);
 
+    Trace("system.Initialize");
     s.system.Initialize();
     s.system.ApplySettings();
 
     // The embedded window only supports Vulkan (the tested renderer).
     Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
 
+    Trace("input.Initialize");
     s.input_subsystem.Initialize();
+    Trace("create embed window");
     s.window = std::make_unique<EmbedWindow>(hwnd, width, height);
 
 #ifdef _WIN32
@@ -116,6 +214,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     s.system.CoreTiming().SetTimerResolutionNs(Common::Windows::GetCurrentTimerResolution());
 #endif
 
+    Trace("set up filesystem");
     s.system.SetContentProvider(std::make_unique<FileSys::ContentProviderUnion>());
     s.system.SetFilesystem(std::make_shared<FileSys::RealVfsFilesystem>());
     s.system.GetFileSystemController().CreateFactories(*s.system.GetFilesystem());
@@ -124,6 +223,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Service::AM::FrontendAppletParameters load_parameters{
         .applet_id = Service::AM::AppletId::Application,
     };
+    Trace("system.Load (starts the renderer and the game)");
     const Core::SystemResultStatus result = s.system.Load(*s.window, lp.filepath, load_parameters);
     switch (result) {
     case Core::SystemResultStatus::Success:
@@ -151,6 +251,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     }
     }
 
+    Trace("Load result = %d; GPU start", static_cast<int>(result));
     s.system.GPU().Start();
     s.system.GetCpuManager().OnGpuReady();
 
@@ -160,7 +261,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
             [](VideoCore::LoadCallbackStage, size_t, size_t) {});
     }
 
-    s.system.RegisterExitCallback([] { g_exit_requested = true; });
+    s.system.RegisterExitCallback([] { Trace("game requested exit"); g_exit_requested = true; });
 
     // QLaunch-launched applications reload the shader cache, as eden-cli does.
     static std::mutex shader_cache_reload_mutex;
@@ -176,7 +277,9 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         s.system.Run();
     });
 
+    Trace("system.Run");
     void(s.system.Run());
+    Trace("started OK");
     return 0;
 }
 
@@ -211,6 +314,7 @@ EDEN_API int eden_is_running(void) {
 
 EDEN_API void eden_stop(void) {
     if (!g_state) return;
+    Trace("eden_stop");
     try {
         State& s = *g_state;
         s.system.DetachDebugger();
