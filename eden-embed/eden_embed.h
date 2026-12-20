@@ -19,6 +19,12 @@ EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int h
 // Tell Eden the window's client area changed size.
 EDEN_API void eden_resize(int width, int height);
 
+// Keyboard: pass SDL scancodes (USB HID usage numbers, e.g. A=4 .. Z=29, 1=30 .. 0=39, Enter=40, Esc=41, Space=44,
+// Right=79, Left=80, Down=81, Up=82, LShift=225). SDL2 and SDL3 use the same numbers. down = 1 pressed, 0 released.
+// Default bindings: A=A, B=S, X=Z, Y=X, L=Q, R=W, ZL=1, ZR=2, Plus=M, Minus=N, left stick=arrow keys, right stick=I J K L.
+// If a gamepad is connected when the game starts, player 1 uses the gamepad and the keyboard is not mapped.
+EDEN_API void eden_key(int sdl_scancode, int down);
+
 // 1 while the game is running; 0 once it has quit, crashed back, or was never started.
 EDEN_API int eden_is_running(void);
 
