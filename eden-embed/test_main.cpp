@@ -1,6 +1,7 @@
 // Tiny test program: opens a window and runs a game through eden_embed.dll.  Usage: eden_embed_test.exe <game.nsp|xci>
 // Only Win32 + eden_embed.h. Used to prove the DLL works before PokeJohn's host is touched.
 #include <windows.h>
+#include <shellapi.h>
 #include <cstdio>
 #include "eden_embed.h"
 
@@ -13,12 +14,12 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
-int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR cmd, int) {
-    // game path is the whole command line, quotes allowed
-    char path[1024] = {};
-    const char* c = cmd;
-    if (*c == '"') { ++c; size_t n = 0; while (*c && *c != '"' && n < sizeof path - 1) path[n++] = *c++; }
-    else { size_t n = 0; while (*c && n < sizeof path - 1) path[n++] = *c++; }
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
+    // Game path: first argument, read as UTF-16 and converted to UTF-8 (Eden wants UTF-8; the ANSI command line mangles characters like the curly apostrophe or e-acute).
+    char path[2048] = {};
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv && argc >= 2) WideCharToMultiByte(CP_UTF8, 0, argv[1], -1, path, sizeof path - 1, nullptr, nullptr);
     if (!path[0]) { MessageBoxA(nullptr, "Usage: eden_embed_test.exe <game file>", "eden_embed_test", MB_OK); return 1; }
 
     WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = inst; wc.lpszClassName = L"EdenEmbedTest";
