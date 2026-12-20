@@ -2,8 +2,8 @@ name: Build PokeJohn
 
 on:
   push:
-    branches: ['**']   # every branch builds by itself on each push
-    paths-ignore: ['**.md']
+    branches: ['**']
+    paths: ['build.sh']   # builds ONLY when build.sh is edited (add a space to it to force a build)
   workflow_dispatch:
 
 permissions:
