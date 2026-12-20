@@ -172,6 +172,14 @@ std::atomic<int> g_key_calls{0};
 // If a gamepad is present, map player 1 to it using Eden's own default mapping for that device.
 // Otherwise the keyboard bindings from the config stay (default: A S Z X, arrow keys, Q W, M N, 1 2).
 void ApplyControllerMapping(State& s) {
+    // Pokemon: Let's Go says "Pro Controller not supported" (Eden log: "Controller type 3 is not supported.
+    // Disconnecting controller"), so player 1 is a pair of Joy-Cons: accepted by all the Switch Pokemon games.
+    {
+        auto& p1 = Settings::values.players.GetValue()[0];
+        p1.controller_type = Settings::ControllerType::DualJoyconDetached;
+        p1.connected = true;
+        Trace("player 1 controller type = dual Joy-Con");
+    }
     Common::ParamPackage pad;
     bool found = false;
     // SDL reports gamepads from its own thread shortly after start: wait up to about 1.5 s.
