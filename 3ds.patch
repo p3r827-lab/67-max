@@ -2860,7 +2860,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,714 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -3177,7 +3177,10 @@ index 0000000..7c1d9a2
 +  if (n3dsCompScreen == 1) { /* the Pokedex: a click picks a picture */
 +    const int col = (cx - 4) / 52, r = (cy - 44) / 36;
 +    if (cx >= 4 && cx < 316 && cy >= 44 && r < 4 && col < 6 && n3dsDexScroll * 6 + r * 6 + col < n3dsDexEncN)
++    {
 +      n3dsDexSel = n3dsDexScroll * 6 + r * 6 + col;
++      n3ds_anim_kick(7, NA_HOP);
++    }
 +    return;
 +  }
 +  const int row = n3ds_comp_row_at(cx, cy);
@@ -3355,9 +3358,24 @@ index 0000000..7c1d9a2
 +    snprintf(t, sizeof t, "%s", n3dsDexPlace);
 +  else
 +    snprintf(t, sizeof t, "ZONE %d", n3dsDexZone);
-+  pd_text_fit(c, 6, 26, 200, t, NC_ORANGE, PD_NO_SHADOW);
-+  snprintf(t, sizeof t, "%d WILD", n3dsDexEncN);
-+  pd_text_right(c, c->w - 6, 26, t, NC_DIM, PD_NO_SHADOW);
++  pd_text_fit(c, 6, 26, 160, t, NC_ORANGE, PD_NO_SHADOW);
++  {
++    /* this route's own progress: the wild species here, caught (green) over seen (blue-grey), a tick between species */
++    int own = 0, seen = 0;
++    for (int i = 0; i < n3dsDexEncN; i++)
++      own += n3dsDexOwn[n3dsDexEnc[i].species], seen += n3dsDexSeen[n3dsDexEnc[i].species];
++    const int bx = 206, by = 29, bw = 108, bh = 8, n = n3dsDexEncN;
++    if (n > 0) {
++      snprintf(t, sizeof t, "%d/%d", own, n);
++      n3t_f3_draw(c, bx - 4 - n3t_f3_text_w(t), by + 2, t, own == n ? NC_YELLOW : NC_DIM, 1); /* small: the 3 x 5 font */
++      pd_fill(c, bx, by, bw, bh, NC_BAR_BG);
++      pd_fill(c, bx + 1, by + 1, (bw - 2) * seen / n, bh - 2, 0x4A5A78u);
++      pd_fill(c, bx + 1, by + 1, (bw - 2) * own / n, bh - 2, own == n ? NC_YELLOW : NC_GREEN);
++      if (n <= 24)
++        for (int k = 1; k < n; k++)
++          pd_fill(c, bx + 1 + (bw - 2) * k / n, by + 1, 1, bh - 2, NC_BAR_BG);
++    }
++  }
 +  if (n3dsDexEncN == 0)
 +    pd_text(c, 6, 90, n3dsDexAreaOk || !n3dsDexAreaTried ? "NO WILD POKEMON HERE" : "AREA DATA NOT READ FROM THE CART", NC_DIM, PD_NO_SHADOW);
 +  const int rows = (n3dsDexEncN + 5) / 6, most = rows > 4 ? rows - 4 : 0;
@@ -3373,8 +3391,15 @@ index 0000000..7c1d9a2
 +      const bool seen = n3dsDexSeen[e->species], own = n3dsDexOwn[e->species];
 +      pd_fill(c, x, y, 50, 34, i == n3dsDexSel ? NC_ORANGE : NC_PANEL);
 +      pd_fill(c, x + 1, y + 1, 48, 32, i == n3dsDexSel ? NC_PANEL_SEL : NC_PANEL);
++      int dx = 0, dy = 0;
++      if (n3dsAnimOn && seen) {
++        if (i == n3dsDexSel && n3dsAnimKind[7] != NA_NONE)
++          n3ds_anim_off(7, 1, &dx, &dy); /* picked: a hop */
++        else
++          dy = ((n3dsAnimClock + i * 13) / 45) % 2 ? -1 : 0; /* the seen ones bob, each at its own time */
++      }
 +      n3dsSprBlack = !seen;
-+      n3ds_spr_draw(c, x + 5, y + 2, e->species, false, 1);
++      n3ds_spr_draw(c, x + 5 + dx, y + 2 + dy, e->species, false, 1);
 +      n3dsSprBlack = 0;
 +      if (own) { /* a little Poke Ball: caught */
 +        pd_fill(c, x + 3, y + 3, 7, 7, 0x161616u);
@@ -4998,7 +5023,7 @@ new file mode 100644
 index 0000000..7c1d9a2
 --- /dev/null
 +++ b/linux/n3ds_types.h
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,321 @@
 +/* PokeJohn: type badges for the 3DS companion screen.
 + *
 + * ONE data file, types.pjs, beside sprites.pjs / the exe (made by make_types.py from PokeAPI, 12 KB): the 18 type badges of
@@ -5260,6 +5285,10 @@ index 0000000..7c1d9a2
 +    {2, 5, 5, 5, 2}, {6, 5, 6, 4, 4}, {0, 0, 0, 0, 0}, {6, 5, 6, 5, 5}, {3, 4, 2, 1, 6}, {7, 2, 2, 2, 2}, {5, 5, 5, 5, 7},
 +    {5, 5, 5, 5, 2}, {17, 17, 21, 27, 17}, {0, 0, 0, 0, 0}, {5, 5, 2, 2, 2}, {0, 0, 0, 0, 0}};
 +
++/* Digits and "/" in the same 3 x 5 font (for small counts). */
++static const uint8_t n3tFD[11][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
++                                      {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 2, 2}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}, {1, 1, 2, 4, 4}};
++
 +static int n3t_f3_w(char ch) { return ch == 'M' || ch == 'W' ? 5 : 3; }
 +
 +static int n3t_f3_text_w(const char *t) {
@@ -5271,7 +5300,13 @@ index 0000000..7c1d9a2
 +
 +static void n3t_f3_draw(struct pd_canvas *c, int x, int y, const char *t, uint32_t col, int sc) {
 +  for (; *t; t++) {
-+    if (*t >= 'A' && *t <= 'Z') {
++    if ((*t >= '0' && *t <= '9') || *t == '/') {
++      const uint8_t *g = n3tFD[*t == '/' ? 10 : *t - '0'];
++      for (int r = 0; r < 5; r++)
++        for (int k = 0; k < 3; k++)
++          if (g[r] & (1 << (2 - k)))
++            pd_fill(c, x + k * sc, y + r * sc, sc, sc, col);
++    } else if (*t >= 'A' && *t <= 'Z') {
 +      const int w = n3t_f3_w(*t);
 +      for (int r = 0; r < 5; r++)
 +        for (int k = 0; k < w; k++)
