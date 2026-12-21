@@ -20,7 +20,7 @@ EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int h
 EDEN_API void eden_resize(int width, int height);
 
 // Optional, call BEFORE eden_start: force player 1's controller type. 0 = automatic (default: Pro Controller, but a
-// single right Joy-Con for Pokemon Let's Go Pikachu/Eevee, which refuse Pro and dual Joy-Cons), 1 = Pro,
+// the Handheld controller for Pokemon Let's Go Pikachu/Eevee, which refuse Pro and dual Joy-Cons), 1 = Pro,
 // 2 = dual Joy-Con, 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
 EDEN_API void eden_set_controller_type(int type);
 
