@@ -19,6 +19,11 @@ EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int h
 // Tell Eden the window's client area changed size.
 EDEN_API void eden_resize(int width, int height);
 
+// Optional, call BEFORE eden_start: force player 1's controller type. 0 = automatic (default: Pro Controller, but a
+// single right Joy-Con for Pokemon Let's Go Pikachu/Eevee, which refuse Pro and dual Joy-Cons), 1 = Pro,
+// 2 = dual Joy-Con, 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
+EDEN_API void eden_set_controller_type(int type);
+
 // Keyboard: pass SDL scancodes (USB HID usage numbers, e.g. A=4 .. Z=29, 1=30 .. 0=39, Enter=40, Esc=41, Space=44,
 // Right=79, Left=80, Down=81, Up=82, LShift=225). SDL2 and SDL3 use the same numbers. down = 1 pressed, 0 released.
 // Default bindings: A=A, B=S, X=Z, Y=X, L=Q, R=W, ZL=1, ZR=2, Plus=M, Minus=N, left stick=arrow keys, right stick=I J K L.
