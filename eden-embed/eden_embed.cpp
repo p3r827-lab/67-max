@@ -424,8 +424,8 @@ EDEN_API void eden_key(int sdl_scancode, int down) {
     auto& hid = g_state->system.HIDCore();
     auto* p1 = hid.GetEmulatedController(Core::HID::NpadIdType::Player1);
     auto* hh = hid.GetEmulatedController(Core::HID::NpadIdType::Handheld);
-    const unsigned long long b1 = p1 ? p1->GetNpadButtons().raw : 0ULL;
-    const unsigned long long bh = hh ? hh->GetNpadButtons().raw : 0ULL;
+    const unsigned long long b1 = p1 ? static_cast<unsigned long long>(p1->GetNpadButtons().raw) : 0ULL;
+    const unsigned long long bh = hh ? static_cast<unsigned long long>(hh->GetNpadButtons().raw) : 0ULL;
     g_seen_buttons |= (b1 | bh);
     if (n < 60) Trace("key %d %s -> p1 buttons=0x%llX handheld buttons=0x%llX", sdl_scancode, down ? "down" : "up", b1, bh);
 }
