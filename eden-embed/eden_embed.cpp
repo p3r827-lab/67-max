@@ -197,19 +197,37 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
     case 5: type = Settings::ControllerType::RightJoycon; why = "set by host: right Joy-Con"; break;
     default:
         if (IsLetsGoPath(game_path)) {
-            type = Settings::ControllerType::RightJoycon;
-            why = "Let's Go detected: single right Joy-Con";
+            // Tried a single right Joy-Con first: Eden still disconnected it a moment after start (see handoff v25).
+            // Eden's own Qt screen handles such games by connecting the HANDHELD controller and disconnecting P1.
+            type = Settings::ControllerType::Handheld;
+            why = "Let's Go detected: Handheld controller (the game takes no Pro / dual Joy-Con)";
         }
         break;
     }
     {
         auto& p1 = Settings::values.players.GetValue()[0];
-        p1.controller_type = type;
-        p1.connected = true;
+        if (type == Settings::ControllerType::Handheld) {
+            p1.controller_type = Settings::ControllerType::ProController;
+            p1.connected = false; // the Handheld slot plays instead of player 1
+        } else {
+            p1.controller_type = type;
+            p1.connected = true;
+        }
         Trace("player 1 controller type: %s", why);
     }
     // A single upright right Joy-Con has only ONE stick (its right stick slot): feed it from the pad's LEFT stick.
     const auto finish = [type] {
+        if (type == Settings::ControllerType::Handheld) {
+            // Same as choosing "Handheld" for player 1 in Eden's controls: the Handheld slot (settings index 8)
+            // gets the bindings and is connected; the console is in handheld (not docked) mode.
+            auto& players = Settings::values.players.GetValue();
+            players[8].buttons = players[0].buttons;
+            players[8].analogs = players[0].analogs;
+            players[8].controller_type = Settings::ControllerType::Handheld;
+            players[8].connected = true;
+            Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Handheld);
+            Trace("Handheld slot configured with the same bindings; handheld mode on");
+        }
         if (type == Settings::ControllerType::RightJoycon) {
             auto& p1 = Settings::values.players.GetValue()[0];
             p1.analogs[Settings::NativeAnalog::RStick] = p1.analogs[Settings::NativeAnalog::LStick];
