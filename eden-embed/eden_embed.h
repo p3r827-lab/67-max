@@ -19,6 +19,11 @@ EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int h
 // Tell Eden the window's client area changed size.
 EDEN_API void eden_resize(int width, int height);
 
+// Optional, call BEFORE eden_start: folder (UTF-8) for the embed own Eden settings (sdl2-config.ini, per-game custom
+// configs). Default: folder "eden_settings" next to eden_embed.dll. The real Eden config is never touched.
+// (Keys, firmware, NAND and shader cache still come from the normal Eden data folder.)
+EDEN_API void eden_set_settings_dir(const char* dir_utf8);
+
 // Optional, call BEFORE eden_start: force player 1's controller type. 0 = automatic (default: Pro Controller, but a
 // the Handheld controller for Pokemon Let's Go Pikachu/Eevee, which refuse Pro and dual Joy-Cons), 1 = Pro,
 // 2 = dual Joy-Con, 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
