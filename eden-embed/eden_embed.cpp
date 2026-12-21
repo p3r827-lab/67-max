@@ -168,6 +168,7 @@ struct State {
 std::unique_ptr<State> g_state;
 std::atomic<bool> g_exit_requested{false};
 std::atomic<int> g_key_calls{0};
+std::atomic<unsigned long long> g_seen_buttons{0};
 
 // Controller type override set by the host before eden_start: 0 = automatic, 1 = Pro, 2 = dual Joy-Con,
 // 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
@@ -227,6 +228,8 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
             players[8].connected = true;
             Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Handheld);
             Trace("Handheld slot configured with the same bindings; handheld mode on");
+            Trace("  handheld A binding = %s", players[8].buttons[Settings::NativeButton::A].c_str());
+            Trace("  handheld LStick binding = %s", players[8].analogs[Settings::NativeAnalog::LStick].c_str());
         }
         if (type == Settings::ControllerType::RightJoycon) {
             auto& p1 = Settings::values.players.GetValue()[0];
@@ -414,9 +417,17 @@ EDEN_API void eden_key(int sdl_scancode, int down) {
     if (!g_state || sdl_scancode < 0) return;
     auto* kb = g_state->input_subsystem.GetKeyboard();
     if (kb == nullptr) return;
-    if (g_key_calls.fetch_add(1) < 12) Trace("key %d %s", sdl_scancode, down ? "down" : "up");
+    const int n = g_key_calls.fetch_add(1);
     if (down) kb->PressKey(static_cast<std::size_t>(sdl_scancode));
     else kb->ReleaseKey(static_cast<std::size_t>(sdl_scancode));
+    // Read back right away what Eden registered (the keyboard callback is synchronous).
+    auto& hid = g_state->system.HIDCore();
+    auto* p1 = hid.GetEmulatedController(Core::HID::NpadIdType::Player1);
+    auto* hh = hid.GetEmulatedController(Core::HID::NpadIdType::Handheld);
+    const unsigned long long b1 = p1 ? p1->GetNpadButtons().raw : 0ULL;
+    const unsigned long long bh = hh ? hh->GetNpadButtons().raw : 0ULL;
+    g_seen_buttons |= (b1 | bh);
+    if (n < 60) Trace("key %d %s -> p1 buttons=0x%llX handheld buttons=0x%llX", sdl_scancode, down ? "down" : "up", b1, bh);
 }
 
 // Writes what Eden currently sees for player 1 into eden_embed.log (for finding input problems).
@@ -430,6 +441,7 @@ EDEN_API void eden_debug_input(void) {
           static_cast<unsigned long long>(c->GetNpadButtons().raw),
           h && h->IsConnected() ? 1 : 0, h ? static_cast<int>(h->GetNpadStyleIndex()) : -1,
           h ? static_cast<unsigned long long>(h->GetNpadButtons().raw) : 0ULL, g_key_calls.load());
+    Trace("  buttons seen pressed since last line: 0x%llX", g_seen_buttons.exchange(0));
 }
 
 EDEN_API void eden_set_controller_type(int type) {
