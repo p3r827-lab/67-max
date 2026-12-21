@@ -168,6 +168,8 @@ struct State {
 std::unique_ptr<State> g_state;
 std::atomic<bool> g_exit_requested{false};
 std::atomic<int> g_key_calls{0};
+std::filesystem::path g_settings_dir; // set by the host (eden_set_settings_dir); empty = folder "eden_settings" next to the DLL
+std::unique_ptr<SdlConfig> g_config;
 std::atomic<unsigned long long> g_seen_buttons{0};
 
 // Controller type override set by the host before eden_start: 0 = automatic, 1 = Pro, 2 = dual Joy-Con,
@@ -215,6 +217,20 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
             p1.connected = true;
         }
         Trace("player 1 controller type: %s", why);
+    }
+    // Always start from the KEYBOARD defaults: whatever the config file holds (e.g. an old controller mapping) is replaced.
+    {
+        auto& p1 = Settings::values.players.GetValue()[0];
+        for (int i = 0; i < Settings::NativeButton::NumButtons; ++i) {
+            p1.buttons[i] = InputCommon::GenerateKeyboardParam(SdlConfig::default_buttons[i]);
+        }
+        for (int i = 0; i < Settings::NativeAnalog::NumAnalogs; ++i) {
+            p1.analogs[i] = InputCommon::GenerateAnalogParamFromKeys(
+                SdlConfig::default_analogs[i][0], SdlConfig::default_analogs[i][1],
+                SdlConfig::default_analogs[i][2], SdlConfig::default_analogs[i][3],
+                SdlConfig::default_stick_mod[i], 0.5f);
+        }
+        Trace("keyboard defaults applied to player 1");
     }
     // A single upright right Joy-Con has only ONE stick (its right stick slot): feed it from the pad's LEFT stick.
     const auto finish = [type] {
@@ -302,7 +318,17 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Core::LaunchParams lp{};
     lp.filepath = game_path;
     Trace("reading config");
-    SdlConfig config{lp.config_path}; // reads Eden's own config file (created with defaults if missing)
+    // Eden SDL-frontend settings (sdl2-config.ini) live in OUR OWN folder, not in the real Eden config folder
+    // (%APPDATA%\eden\config), so the embed never touches the settings of the normal Eden. Keys, firmware, NAND and
+    // the shader cache stay in the normal Eden folders. Created with defaults on the first start.
+    {
+        std::filesystem::path sd = g_settings_dir.empty() ? (ModuleDir() / "eden_settings") : g_settings_dir;
+        std::error_code ec;
+        std::filesystem::create_directories(sd, ec);
+        Common::FS::SetEdenPath(Common::FS::EdenPath::ConfigDir, sd);
+        Trace("settings folder = %s", sd.string().c_str());
+    }
+    g_config = std::make_unique<SdlConfig>(lp.config_path); // saved back into that folder by eden_stop
     Core::ApplyLaunchParams(lp);
 
     Trace("system.Initialize");
@@ -444,6 +470,14 @@ EDEN_API void eden_debug_input(void) {
     Trace("  buttons seen pressed since last line: 0x%llX", g_seen_buttons.exchange(0));
 }
 
+EDEN_API void eden_set_settings_dir(const char* dir_utf8) {
+    if (dir_utf8 == nullptr || dir_utf8[0] == 0) {
+        g_settings_dir.clear();
+    } else {
+        g_settings_dir = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(dir_utf8)));
+    }
+}
+
 EDEN_API void eden_set_controller_type(int type) {
     g_controller_override = type;
 }
@@ -471,6 +505,7 @@ EDEN_API void eden_stop(void) {
     } catch (...) {
     }
     g_state.reset();
+    g_config.reset(); // writes the settings into the embed settings folder
 }
 
 } // extern "C"
