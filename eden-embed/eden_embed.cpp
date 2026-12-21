@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <cctype>
 #include <cstring>
 #include <cwchar>
 #include <csignal>
@@ -168,18 +169,53 @@ std::unique_ptr<State> g_state;
 std::atomic<bool> g_exit_requested{false};
 std::atomic<int> g_key_calls{0};
 
+// Controller type override set by the host before eden_start: 0 = automatic, 1 = Pro, 2 = dual Joy-Con,
+// 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
+std::atomic<int> g_controller_override{0};
+
+// Pokemon: Let's Go Pikachu / Eevee (title ids 010003F003A34000 / 0100187003A36000; updates end in ...800) refuse a
+// Pro Controller and dual Joy-Cons ("Controller type N is not supported. Disconnecting controller"): they take the
+// Handheld controller or single Joy-Cons only (Eden PR #4808 says the same). Matches the 13-digit id prefix in the
+// game's file name (the usual "[010003F003A34000]" tag).
+bool IsLetsGoPath(const std::string& path) {
+    std::string up = path;
+    for (char& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return up.find("010003F003A34") != std::string::npos || up.find("0100187003A36") != std::string::npos;
+}
+
 // Eden's SDL config only binds KEYBOARD keys by default, so a plugged-in controller would do nothing.
 // If a gamepad is present, map player 1 to it using Eden's own default mapping for that device.
 // Otherwise the keyboard bindings from the config stay (default: A S Z X, arrow keys, Q W, M N, 1 2).
-void ApplyControllerMapping(State& s) {
-    // Pokemon: Let's Go says "Pro Controller not supported" (Eden log: "Controller type 3 is not supported.
-    // Disconnecting controller"), so player 1 is a pair of Joy-Cons: accepted by all the Switch Pokemon games.
+void ApplyControllerMapping(State& s, const std::string& game_path) {
+    Settings::ControllerType type = Settings::ControllerType::ProController;
+    const char* why = "default (Pro Controller)";
+    switch (g_controller_override.load()) {
+    case 1: type = Settings::ControllerType::ProController; why = "set by host: Pro"; break;
+    case 2: type = Settings::ControllerType::DualJoyconDetached; why = "set by host: dual Joy-Con"; break;
+    case 3: type = Settings::ControllerType::Handheld; why = "set by host: Handheld"; break;
+    case 4: type = Settings::ControllerType::LeftJoycon; why = "set by host: left Joy-Con"; break;
+    case 5: type = Settings::ControllerType::RightJoycon; why = "set by host: right Joy-Con"; break;
+    default:
+        if (IsLetsGoPath(game_path)) {
+            type = Settings::ControllerType::RightJoycon;
+            why = "Let's Go detected: single right Joy-Con";
+        }
+        break;
+    }
     {
         auto& p1 = Settings::values.players.GetValue()[0];
-        p1.controller_type = Settings::ControllerType::DualJoyconDetached;
+        p1.controller_type = type;
         p1.connected = true;
-        Trace("player 1 controller type = dual Joy-Con");
+        Trace("player 1 controller type: %s", why);
     }
+    // A single upright right Joy-Con has only ONE stick (its right stick slot): feed it from the pad's LEFT stick.
+    const auto finish = [type] {
+        if (type == Settings::ControllerType::RightJoycon) {
+            auto& p1 = Settings::values.players.GetValue()[0];
+            p1.analogs[Settings::NativeAnalog::RStick] = p1.analogs[Settings::NativeAnalog::LStick];
+            Trace("right Joy-Con: stick follows the left stick / arrow keys");
+        }
+    };
     Common::ParamPackage pad;
     bool found = false;
     // SDL reports gamepads from its own thread shortly after start: wait up to about 1.5 s.
@@ -195,6 +231,7 @@ void ApplyControllerMapping(State& s) {
     }
     if (!found) {
         Trace("no controller found: keyboard mapping is used");
+        finish();
         return;
     }
     Trace("controller found: %s", pad.Serialize().c_str());
@@ -209,6 +246,7 @@ void ApplyControllerMapping(State& s) {
         ++na;
     }
     Trace("controller mapped: %d buttons, %d sticks", nb, na);
+    finish();
 }
 
 
@@ -255,7 +293,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
 
     Trace("input.Initialize");
     s.input_subsystem.Initialize();
-    ApplyControllerMapping(s);
+    ApplyControllerMapping(s, game_path);
     Trace("create embed window");
     s.window = std::make_unique<EmbedWindow>(hwnd, width, height);
 
@@ -368,9 +406,16 @@ EDEN_API void eden_debug_input(void) {
     if (!g_state) return;
     auto* c = g_state->system.HIDCore().GetEmulatedController(Core::HID::NpadIdType::Player1);
     if (c == nullptr) { Trace("input debug: no player 1 controller object"); return; }
-    Trace("input debug: p1 connected=%d style=%d buttons=0x%llX keycalls=%d",
+    auto* h = g_state->system.HIDCore().GetEmulatedController(Core::HID::NpadIdType::Handheld);
+    Trace("input debug: p1 connected=%d style=%d buttons=0x%llX | handheld connected=%d style=%d buttons=0x%llX | keycalls=%d",
           c->IsConnected() ? 1 : 0, static_cast<int>(c->GetNpadStyleIndex()),
-          static_cast<unsigned long long>(c->GetNpadButtons().raw), g_key_calls.load());
+          static_cast<unsigned long long>(c->GetNpadButtons().raw),
+          h && h->IsConnected() ? 1 : 0, h ? static_cast<int>(h->GetNpadStyleIndex()) : -1,
+          h ? static_cast<unsigned long long>(h->GetNpadButtons().raw) : 0ULL, g_key_calls.load());
+}
+
+EDEN_API void eden_set_controller_type(int type) {
+    g_controller_override = type;
 }
 
 EDEN_API void eden_resize(int width, int height) {
