@@ -14,6 +14,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -175,6 +176,7 @@ std::atomic<int> g_key_calls{0};
 std::filesystem::path g_settings_dir; // set by the host (eden_set_settings_dir); empty = folder "eden_settings" next to the DLL
 std::unique_ptr<SdlConfig> g_config;
 std::atomic<unsigned long long> g_seen_buttons{0};
+std::filesystem::path g_custom_dir; // normal Eden's per-game settings (read only); empty = not used
 
 // Controller type override set by the host before eden_start: 0 = automatic, 1 = Pro, 2 = dual Joy-Con,
 // 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
@@ -364,7 +366,61 @@ bool CopyEdenSettings(const std::filesystem::path& from, const std::filesystem::
     std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, ec);
     return !ec;
 }
+// A game's own settings (config/custom/<title id>.ini, read only): the keys it takes over from the global settings,
+// marked "<key>\use_global=false". An empty value means Eden's default.
+std::map<std::string, std::string> ReadGameSettings(const std::filesystem::path& ini) {
+    std::map<std::string, std::string> keys, own;
+    std::ifstream in(ini, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string value = line.substr(eq + 1);
+        std::erase(value, '"');
+        keys[line.substr(0, eq)] = value;
+    }
+    const std::string marker = "\\use_global";
+    for (const auto& [key, value] : keys) {
+        if (!key.ends_with(marker) || value != "false") continue;
+        const std::string name = key.substr(0, key.size() - marker.size());
+        const auto is_default = keys.find(name + "\\default");
+        const auto set = keys.find(name);
+        const bool use_default = (is_default != keys.end() && is_default->second == "true") || set == keys.end();
+        own[name] = use_default ? std::string{} : set->second;
+    }
+    return own;
+}
 // EDEN-FOLDERS-END
+
+// Puts the game's own settings from normal Eden over the global ones. Call after the filesystem is set up and before
+// system.Load. The docked mode and the renderer stay ours.
+void ApplyGameSettings(State& s, const std::filesystem::path& custom_dir, const std::string& game_path) {
+    const auto file = s.system.GetFilesystem()->OpenFile(game_path, FileSys::OpenMode::Read);
+    if (!file) return;
+    const auto loader = Loader::GetLoader(s.system, file);
+    u64 title_id = 0;
+    if (!loader || loader->ReadProgramId(title_id) != Loader::ResultStatus::Success) {
+        Trace("game settings: could not read the title id");
+        return;
+    }
+    char name[32];
+    std::snprintf(name, sizeof name, "%016llX.ini", static_cast<unsigned long long>(title_id));
+    const auto own = ReadGameSettings(custom_dir / name);
+    if (own.empty()) {
+        Trace("game settings: none in normal Eden for %s", name);
+        return;
+    }
+    for (const auto& [category, settings] : Settings::values.linkage.by_category) {
+        for (auto* setting : settings) {
+            if (!setting->Switchable()) continue;
+            const std::string label = setting->GetLabel();
+            const auto found = own.find(label);
+            if (found == own.end() || label == "use_docked_mode" || label == "backend") continue;
+            setting->LoadString(found->second);
+            Trace("game setting from %s: %s = %s", name, label.c_str(), setting->ToString().c_str());
+        }
+    }
+}
 
 void SetErr(char* err, int err_len, const std::string& text) {
     Trace("ERROR returned to host: %s", text.c_str());
@@ -391,6 +447,11 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Trace("eden_embed start: game=%s hwnd=%p size=%dx%d", game_path, hwnd, width, height);
 
     // Eden's own log goes next to this DLL (folder eden_logs), so it is easy to find.
+    // Eden only takes a log folder that already exists.
+    {
+        std::error_code log_ec;
+        std::filesystem::create_directories(ModuleDir() / "eden_logs", log_ec);
+    }
     Common::FS::SetEdenPath(Common::FS::EdenPath::LogDir, ModuleDir() / "eden_logs");
     Common::Log::Initialize();
     Common::Log::Start();
@@ -414,9 +475,11 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         const std::filesystem::path copy = sd / "eden_copy.ini";
         Settings::values.external_content_dirs.clear();
         Settings::values.disabled_addons.clear();
+        g_custom_dir.clear();
         if (CopyEdenSettings(source, copy)) {
             Trace("copied normal Eden settings: %s", source.string().c_str());
             Settings::values.external_content_dirs = ReadContentDirs(copy);
+            g_custom_dir = normal_config / "custom";
             g_config = std::make_unique<SdlConfig>(Common::FS::PathToUTF8String(copy));
         } else {
             Trace("normal Eden settings not copied (looked for %s): using our own", source.string().c_str());
@@ -479,6 +542,12 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     s.system.SetFilesystem(std::make_shared<FileSys::RealVfsFilesystem>());
     s.system.GetFileSystemController().CreateFactories(*s.system.GetFilesystem());
     s.system.GetUserChannel().clear();
+
+    if (!g_custom_dir.empty()) {
+        ApplyGameSettings(s, g_custom_dir, lp.filepath);
+        s.system.ApplySettings();
+        Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
+    }
 
     Service::AM::FrontendAppletParameters load_parameters{
         .applet_id = Service::AM::AppletId::Application,
