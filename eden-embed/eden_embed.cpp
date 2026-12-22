@@ -188,6 +188,74 @@ bool IsLetsGoPath(const std::string& path) {
     return up.find("010003F003A34") != std::string::npos || up.find("0100187003A36") != std::string::npos;
 }
 
+// Applies the console mode / slot arrangement that goes with the player 1 controller type (called at start
+// and again when a pad is plugged in later).
+void ArrangeForType(Settings::ControllerType type) {
+    if (type == Settings::ControllerType::Handheld) {
+        // Same as choosing "Handheld" for player 1 in Eden's controls: the Handheld slot (settings index 8)
+        // gets the bindings and is connected; the console is in handheld (not docked) mode.
+        auto& players = Settings::values.players.GetValue();
+        players[8].buttons = players[0].buttons;
+        players[8].analogs = players[0].analogs;
+        players[8].controller_type = Settings::ControllerType::Handheld;
+        players[8].connected = true;
+        Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Handheld);
+        Trace("Handheld slot configured with the same bindings; handheld mode on");
+        Trace("  handheld A binding = %s", players[8].buttons[Settings::NativeButton::A].c_str());
+        Trace("  handheld LStick binding = %s", players[8].analogs[Settings::NativeAnalog::LStick].c_str());
+    }
+    if (type == Settings::ControllerType::RightJoycon || type == Settings::ControllerType::LeftJoycon) {
+        // DOCKED mode with ONE upright Joy-Con (the way Eden PR #4808 plays Let's Go docked): no Handheld controller.
+        auto& players = Settings::values.players.GetValue();
+        auto& p1 = players[0];
+        players[8].connected = false;
+        p1.connected = true;
+        Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Docked);
+        if (type == Settings::ControllerType::RightJoycon) {
+            // A right Joy-Con has one stick (its right stick slot): feed it from the pad's left stick / arrow keys.
+            p1.analogs[Settings::NativeAnalog::RStick] = p1.analogs[Settings::NativeAnalog::LStick];
+            Trace("docked, right Joy-Con: its stick follows the left stick / arrow keys");
+        } else {
+            // A left Joy-Con has a D-pad of four buttons: they become the pad face buttons BY POSITION (right = A).
+            p1.buttons[Settings::NativeButton::DUp] = p1.buttons[Settings::NativeButton::X];
+            p1.buttons[Settings::NativeButton::DRight] = p1.buttons[Settings::NativeButton::A];
+            p1.buttons[Settings::NativeButton::DDown] = p1.buttons[Settings::NativeButton::B];
+            p1.buttons[Settings::NativeButton::DLeft] = p1.buttons[Settings::NativeButton::Y];
+            Trace("docked, left Joy-Con: its four buttons are the face buttons by position");
+        }
+    }
+}
+
+std::atomic<bool> g_pad_mapped{false};
+std::atomic<bool> g_hotplug_ready{false};
+std::atomic<int> g_pad_type{1}; // Settings::ControllerType of player 1, as int
+
+// Finds the first SDL gamepad; returns false when none is connected (yet).
+bool FindPad(State& s, Common::ParamPackage& pad) {
+    for (const auto& dev : s.input_subsystem.GetInputDevices()) {
+        if (dev.Get("engine", "") == "sdl") {
+            pad = dev;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Writes Eden's default mapping for this pad into player 1.
+void AssignPadMapping(State& s, const Common::ParamPackage& pad) {
+    auto& player = Settings::values.players.GetValue()[0];
+    int nb = 0, na = 0;
+    for (const auto& [id, param] : s.input_subsystem.GetButtonMappingForDevice(pad)) {
+        player.buttons[static_cast<size_t>(id)] = param.Serialize();
+        ++nb;
+    }
+    for (const auto& [id, param] : s.input_subsystem.GetAnalogMappingForDevice(pad)) {
+        player.analogs[static_cast<size_t>(id)] = param.Serialize();
+        ++na;
+    }
+    Trace("controller mapped: %d buttons, %d sticks", nb, na);
+}
+
 // Eden's SDL config only binds KEYBOARD keys by default, so a plugged-in controller would do nothing.
 // If a gamepad is present, map player 1 to it using Eden's own default mapping for that device.
 // Otherwise the keyboard bindings from the config stay (default: A S Z X, arrow keys, Q W, M N, 1 2).
@@ -234,72 +302,23 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
         }
         Trace("keyboard defaults applied to player 1");
     }
-    // A single upright right Joy-Con has only ONE stick (its right stick slot): feed it from the pad's LEFT stick.
-    const auto finish = [type] {
-        if (type == Settings::ControllerType::Handheld) {
-            // Same as choosing "Handheld" for player 1 in Eden's controls: the Handheld slot (settings index 8)
-            // gets the bindings and is connected; the console is in handheld (not docked) mode.
-            auto& players = Settings::values.players.GetValue();
-            players[8].buttons = players[0].buttons;
-            players[8].analogs = players[0].analogs;
-            players[8].controller_type = Settings::ControllerType::Handheld;
-            players[8].connected = true;
-            Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Handheld);
-            Trace("Handheld slot configured with the same bindings; handheld mode on");
-            Trace("  handheld A binding = %s", players[8].buttons[Settings::NativeButton::A].c_str());
-            Trace("  handheld LStick binding = %s", players[8].analogs[Settings::NativeAnalog::LStick].c_str());
-        }
-        if (type == Settings::ControllerType::RightJoycon || type == Settings::ControllerType::LeftJoycon) {
-            // DOCKED mode with ONE upright Joy-Con (the way Eden PR #4808 plays Let's Go docked): no Handheld controller.
-            auto& players = Settings::values.players.GetValue();
-            auto& p1 = players[0];
-            players[8].connected = false;
-            p1.connected = true;
-            Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Docked);
-            if (type == Settings::ControllerType::RightJoycon) {
-                // A right Joy-Con has one stick (its right stick slot): feed it from the pad's left stick / arrow keys.
-                p1.analogs[Settings::NativeAnalog::RStick] = p1.analogs[Settings::NativeAnalog::LStick];
-                Trace("docked, right Joy-Con: its stick follows the left stick / arrow keys");
-            } else {
-                // A left Joy-Con has a D-pad of four buttons: they become the pad face buttons BY POSITION (right = A).
-                p1.buttons[Settings::NativeButton::DUp] = p1.buttons[Settings::NativeButton::X];
-                p1.buttons[Settings::NativeButton::DRight] = p1.buttons[Settings::NativeButton::A];
-                p1.buttons[Settings::NativeButton::DDown] = p1.buttons[Settings::NativeButton::B];
-                p1.buttons[Settings::NativeButton::DLeft] = p1.buttons[Settings::NativeButton::Y];
-                Trace("docked, left Joy-Con: its four buttons are the face buttons by position");
-            }
-        }
-    };
+    const auto finish = [type] { ArrangeForType(type); };
+    g_pad_type = static_cast<int>(type);
     Common::ParamPackage pad;
     bool found = false;
     // SDL reports gamepads from its own thread shortly after start: wait up to about 1.5 s.
     for (int i = 0; i < 30 && !found; ++i) {
-        for (const auto& dev : s.input_subsystem.GetInputDevices()) {
-            if (dev.Get("engine", "") == "sdl") {
-                pad = dev;
-                found = true;
-                break;
-            }
-        }
+        found = FindPad(s, pad);
         if (!found) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     if (!found) {
-        Trace("no controller found: keyboard mapping is used");
+        Trace("no controller found at start: keyboard mapping is used (a pad plugged in later is picked up)");
         finish();
         return;
     }
     Trace("controller found: %s", pad.Serialize().c_str());
-    auto& player = Settings::values.players.GetValue()[0];
-    int nb = 0, na = 0;
-    for (const auto& [id, param] : s.input_subsystem.GetButtonMappingForDevice(pad)) {
-        player.buttons[static_cast<size_t>(id)] = param.Serialize();
-        ++nb;
-    }
-    for (const auto& [id, param] : s.input_subsystem.GetAnalogMappingForDevice(pad)) {
-        player.analogs[static_cast<size_t>(id)] = param.Serialize();
-        ++na;
-    }
-    Trace("controller mapped: %d buttons, %d sticks", nb, na);
+    AssignPadMapping(s, pad);
+    g_pad_mapped = true;
     finish();
 }
 
@@ -320,6 +339,8 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         return 2;
     }
     g_exit_requested = false;
+    g_pad_mapped = false;
+    g_hotplug_ready = false;
     g_state = std::make_unique<State>();
     State& s = *g_state;
 
@@ -362,9 +383,23 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     // found at start but never delivered a single press. Also remembers which Handheld buttons were seen pressed.
     s.input_pump = std::jthread([&s](std::stop_token st) {
         auto* hh = s.system.HIDCore().GetEmulatedController(Core::HID::NpadIdType::Handheld);
+        int hotplug_tick = 0;
         while (!st.stop_requested()) {
             s.input_subsystem.PumpEvents();
             if (hh != nullptr) g_seen_buttons |= static_cast<unsigned long long>(hh->GetNpadButtons().raw);
+            // A pad that appears after the game started (plugged in / woken up late): map it and reload the controllers.
+            if (g_hotplug_ready && !g_pad_mapped && ++hotplug_tick >= 125) { // about every 0.5 s
+                hotplug_tick = 0;
+                Common::ParamPackage pad;
+                if (FindPad(s, pad)) {
+                    Trace("controller found later: %s", pad.Serialize().c_str());
+                    AssignPadMapping(s, pad);
+                    ArrangeForType(static_cast<Settings::ControllerType>(g_pad_type.load()));
+                    s.system.HIDCore().ReloadInputDevices();
+                    g_pad_mapped = true;
+                    Trace("controllers reloaded with the new pad");
+                }
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(4));
         }
     });
@@ -443,6 +478,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
 
     Trace("system.Run");
     void(s.system.Run());
+    g_hotplug_ready = true;
     Trace("started OK");
     return 0;
 }
