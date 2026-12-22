@@ -191,6 +191,12 @@ bool IsLetsGoPath(const std::string& path) {
 // Applies the console mode / slot arrangement that goes with the player 1 controller type (called at start
 // and again when a pad is plugged in later).
 void ArrangeForType(Settings::ControllerType type) {
+    if (type != Settings::ControllerType::Handheld) {
+        // Docked is the default; this also undoes a "handheld" value saved in the settings file by an earlier run.
+        Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Docked);
+        Settings::values.players.GetValue()[8].connected = false;
+        Trace("console mode: docked");
+    }
     if (type == Settings::ControllerType::Handheld) {
         // Same as choosing "Handheld" for player 1 in Eden's controls: the Handheld slot (settings index 8)
         // gets the bindings and is connected; the console is in handheld (not docked) mode.
@@ -270,10 +276,9 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
     case 5: type = Settings::ControllerType::RightJoycon; why = "set by host: right Joy-Con"; break;
     default:
         if (IsLetsGoPath(game_path)) {
-            // Tried a single right Joy-Con first: Eden still disconnected it a moment after start (see handoff v25).
-            // Eden's own Qt screen handles such games by connecting the HANDHELD controller and disconnecting P1.
-            type = Settings::ControllerType::Handheld;
-            why = "Let's Go detected: Handheld controller (the game takes no Pro / dual Joy-Con)";
+            // Docked with one upright right Joy-Con (tested: keyboard and pad work). Handheld stays available (type 3).
+            type = Settings::ControllerType::RightJoycon;
+            why = "Let's Go detected: docked, single right Joy-Con";
         }
         break;
     }
