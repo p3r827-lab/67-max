@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <stop_token>
 #include <thread>
 
 #include "common/logging.h"
@@ -163,6 +164,7 @@ struct State {
     Core::System system{};
     InputCommon::InputSubsystem input_subsystem{};
     std::unique_ptr<EmbedWindow> window;
+    std::jthread input_pump; // declared last: stopped and joined before the rest is destroyed
 };
 
 std::unique_ptr<State> g_state;
@@ -340,6 +342,18 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
 
     Trace("input.Initialize");
     s.input_subsystem.Initialize();
+    // Eden SDL controller driver has NO thread of its own: its button events only arrive while somebody keeps
+    // calling PumpEvents() (eden-cli does it in its main loop, the Qt app on a timer). Without this the pad was
+    // found at start but never delivered a single press. Also remembers which Handheld buttons were seen pressed.
+    s.input_pump = std::jthread([&s](std::stop_token st) {
+        auto* hh = s.system.HIDCore().GetEmulatedController(Core::HID::NpadIdType::Handheld);
+        while (!st.stop_requested()) {
+            s.input_subsystem.PumpEvents();
+            if (hh != nullptr) g_seen_buttons |= static_cast<unsigned long long>(hh->GetNpadButtons().raw);
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
+    });
+    Trace("input event pump started");
     ApplyControllerMapping(s, game_path);
     Trace("create embed window");
     s.window = std::make_unique<EmbedWindow>(hwnd, width, height);
@@ -499,6 +513,10 @@ EDEN_API void eden_stop(void) {
         if (s.system.IsPoweredOn()) {
             s.system.Pause();
             s.system.ShutdownMainProcess();
+        }
+        if (s.input_pump.joinable()) {
+            s.input_pump.request_stop();
+            s.input_pump.join();
         }
         s.system.HIDCore().UnloadInputDevices();
         s.input_subsystem.Shutdown();
