@@ -138,3 +138,11 @@ jobs:
           name: eden-embed-${{ github.run_number }}
           path: out/
           retention-days: 14
+
+  # Build PokeJohn right away with the core that was just built.
+  package:
+    needs: eden
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/build.yml
