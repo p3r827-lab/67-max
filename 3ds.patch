@@ -2101,10 +2101,10 @@ index 65cd9db..84d02a2 100644
    if (audio)
 diff --git a/linux/n3ds_ach.h b/linux/n3ds_ach.h
 new file mode 100644
-index 0000000..aca63d5
+index 0000000..d6d567c
 --- /dev/null
 +++ b/linux/n3ds_ach.h
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,487 @@
 +/* PokeJohn: the companion's AWARDS screen: an achievements tree in the style of the old Minecraft screen (a scrolling tree of
 + * framed pictures, a tooltip, a counter). Each achievement unlocks a Gen III secret-base furniture piece (the base mini game comes
 + * later); the ones the companion can already see in the party / the Pokedex unlock by themselves, the rest show "NOT TRACKED YET".
@@ -2118,6 +2118,11 @@ index 0000000..aca63d5
 +
 +#include "n3ds_achdata.h"
 +#include "puff.h"
++
++static int n3ds_base_award(int i);                        /* the BASE screen (n3ds_base.h, included after this file) */
++static void n3ds_base_tick(void);
++static void n3ds_base_open(const char *beside, const char *dir);
++static void n3ds_base_free(void);
 +
 +#define N3A_TS 48    /* a picture: the frame with the furniture inside */
 +#define N3A_STEP 58  /* node spacing across */
@@ -2139,6 +2144,7 @@ index 0000000..aca63d5
 +static int n3aX[N3A_COUNT], n3aY[N3A_COUNT], n3aGY[N3A_GROUPS], n3aTotal;
 +
 +static void n3ds_ach_free(void) {
++  n3ds_base_free();
 +  for (int i = 0; i < N3A_COUNT; i++)
 +    free(n3aTile[i]), n3aTile[i] = NULL;
 +  free(n3aFr[0]), free(n3aFr[1]);
@@ -2187,6 +2193,7 @@ index 0000000..aca63d5
 +  if (n3aOpened)
 +    return;
 +  n3aOpened = true;
++  n3ds_base_open(beside, dir);
 +  n3a_layout();
 +  char path[1100];
 +  snprintf(path, sizeof path, "%s", beside ? beside : "");
@@ -2440,7 +2447,7 @@ index 0000000..aca63d5
 +  case 60: return s->dex && n3dsDexOwnN >= N3D_SPECIES;
 +  case 61: return n3a_own(377);
 +  case 62: return n3a_own(378);
-+  default: return -1;
++  default: return n3ds_base_award(i); /* the ones that need the BASE tab */
 +  }
 +}
 +
@@ -2458,6 +2465,7 @@ index 0000000..aca63d5
 +      n3aHave[i] = 1, n3aDone++, changed = true;
 +      n3aToast = i, n3aToastAge = 0;
 +    }
++  n3ds_base_tick();
 +  if (changed)
 +    n3a_save();
 +}
@@ -2586,7 +2594,7 @@ index 0000000..aca63d5
 +#endif
 diff --git a/linux/n3ds_achdata.h b/linux/n3ds_achdata.h
 new file mode 100644
-index 0000000..65a2d7f
+index 0000000..0e4b701
 --- /dev/null
 +++ b/linux/n3ds_achdata.h
 @@ -0,0 +1,135 @@
@@ -2602,7 +2610,7 @@ index 0000000..65a2d7f
 +  {"Welcome Home", "Place 3 pieces of furniture in the base", "Red Brick", 0},
 +  {"Interior Designer", "Place 10 pieces of furniture", "Yellow Brick", 0},
 +  {"Tidy Up", "Move or remove a piece 5 times", "Red Plant", 0},
-+  {"Style Icon", "Have 25 pieces placed at once", "Blue Brick", 1},
++  {"Style Icon", "Have 16 pieces placed at once (a full base)", "Blue Brick", 1},
 +  {"Level Up!", "See a party Pokemon level up 10 times", "Heavy Desk", 0},
 +  {"Evolution!", "Watch a party Pokemon evolve", "Pokemon Desk", 0},
 +  {"Rising Star", "A party Pokemon reaches level 30", "Heavy Chair", 0},
@@ -3492,10 +3500,10 @@ index 0000000..9bdc22e
 +#endif
 diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
 new file mode 100644
-index 0000000..ecb543a
+index 0000000..15bc49d
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,840 @@
+@@ -0,0 +1,858 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -3513,6 +3521,8 @@ index 0000000..ecb543a
 +#include "n3ds_dexdata.h"
 +static void n3ds_ach_click(int cx, int cy); /* the awards screen (n3ds_ach.h, included before the draw function) */
 +static void n3ds_ach_step(int dir);
++static void n3ds_base_click(int cx, int cy); /* the BASE screen (n3ds_base.h) */
++static void n3ds_base_step(int dir);
 +#define N3DS_COMP_W 320
 +#define N3DS_COMP_H 240
 +
@@ -3539,7 +3549,7 @@ index 0000000..ecb543a
 + * Counted in drawn frames, so it needs nothing from the game; each lasts well under a second and then the icon is still. ---- */
 +enum { NA_NONE, NA_HOP, NA_LUNGE, NA_SHAKE };
 +#define NA_SLOTS 8
-+static int n3dsCompScreen; /* 0 the party, 1 the Pokedex, 2 the awards (tabs in the header) */
++static int n3dsCompScreen; /* 0 the party, 1 the Pokedex, 2 the awards, 3 the base (tabs in the header) */
 +static int n3dsDexScroll, n3dsDexSel; /* the Pokedex's first row shown, the one picked */
 +static int n3dsWxForce;     /* weather preview: 0 = as the game / the place says, else an N3W_ kind (a click on the Pokedex's place name) */
 +static unsigned n3dsWxAddr; /* wxaddr= in 3ds_layout.ini: where the battle's weather byte is (0 = not known, no battle weather) */
@@ -3814,6 +3824,12 @@ index 0000000..ecb543a
 +      n3dsCompScreen = 1;
 +    else if (cx < 200)
 +      n3dsCompScreen = 2;
++    else
++      n3dsCompScreen = 3;
++    return;
++  }
++  if (n3dsCompScreen == 3) { /* the base */
++    n3ds_base_click(cx, cy);
 +    return;
 +  }
 +  if (n3dsCompScreen == 2) { /* the awards: a click picks a picture */
@@ -3848,6 +3864,10 @@ index 0000000..ecb543a
 +    n3dsCompPage ^= 1; /* a click on the right-hand panel flips its page */
 +}
 +static void n3ds_comp_step(int dir) {
++  if (n3dsCompScreen == 3) { /* the base: the wheel scrolls a tall room (or the item strip) */
++    n3ds_base_step(dir);
++    return;
++  }
 +  if (n3dsCompScreen == 2) { /* the awards: the wheel scrolls the tree */
 +    n3ds_ach_step(dir);
 +    return;
@@ -4187,6 +4207,7 @@ index 0000000..ecb543a
 +}
 +
 +#include "n3ds_ach.h" /* the awards screen (the achievements tree) */
++#include "n3ds_base.h" /* the base screen (the secret base mini game) */
 +
 +static void n3ds_comp_draw_body(struct pd_canvas *c) {
 +  n3ds_anim_tick();
@@ -4201,6 +4222,7 @@ index 0000000..ecb543a
 +    pd_text(c, 6, 4, "PARTY", n3dsCompScreen == 0 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
 +    pd_text(c, 70, 4, "POKEDEX", n3dsCompScreen == 1 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
 +    pd_text(c, 138, 4, "AWARDS", n3dsCompScreen == 2 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
++    pd_text(c, 205, 4, "BASE", n3dsCompScreen == 3 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
 +  }
 +  if (battlePage) {
 +    n3ds_comp_battle(c);
@@ -4214,6 +4236,10 @@ index 0000000..ecb543a
 +  if (n3dsCompScreen == 2) {
 +    n3ds_comp_ach(c);
 +    n3ds_ach_header(c);
++    return;
++  }
++  if (n3dsCompScreen == 3) {
++    n3ds_comp_base(c);
 +    return;
 +  }
 +  if (n3dsBattleView && n3dsBattleParty)
@@ -14673,3 +14699,1218 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
+diff --git a/linux/n3ds_base.h b/linux/n3ds_base.h
+new file mode 100644
+index 0000000..53802e9
+--- /dev/null
++++ b/linux/n3ds_base.h
+@@ -0,0 +1,1042 @@
++/* PokeJohn: the companion's BASE screen: a Gen III secret base as a small mini game. One active base (a room of the 24 secret-base
++ * layouts, unlocked by reaching the routes where it can be dug), furniture that comes only from the AWARDS (each piece once), a
++ * decorate menu in the style of the game's, and the party walking about. Part of the companion: nothing runs while the master
++ * switch (F9) is off; the walking follows ICON MOTION (n3dsAnimOn).
++ *
++ * base.pjs (optional, beside achievements.pjs, made by make_base_art.py from pret/pokeemerald: LOCAL ONLY, never in the public
++ * repo) holds the rooms and the furniture pictures. No file = plain tinted placeholder rooms. The tables are in n3ds_basedata.h
++ * (no art). What is placed is kept in base_save.ini beside host.ini. Included by n3ds_comp.h after n3ds_ach.h (it reads n3aHave). */
++#ifndef PD_N3DS_BASE_H
++#define PD_N3DS_BASE_H
++
++#include <time.h>
++
++#include "n3ds_basedata.h"
++
++#define N3B_VAR 6
++#define N3B_MAXPLACED 16 /* the Gen III limit */
++#define N3B_MAXCELLS 300
++#define N3B_TOP 22
++#define N3B_VIEWW 180 /* the room's visible width (the menu covers the rest) */
++#define N3B_VIEWH 192
++
++static uint8_t *n3bFile;
++static size_t n3bLen;
++static bool n3bOpened;
++static uint8_t n3bFloorC[N3B_TYPES][3];
++static const uint8_t *n3bOutside[N3B_TYPES]; /* 32 x 32 RGBA */
++static struct {
++  int w, h, type, pcx, pcy, exx, exy;
++  const uint8_t *kind; /* 0 blocked, 1 floor, 2 wall row, 3 PC, 4 exit, 5 walkable, not placeable */
++} n3bR[N3B_ROOMS];
++static size_t n3bOffs; /* where the u32 offset table starts */
++
++static char n3bSave[1100];
++static int n3bRoom = -1; /* the active base's room, -1 = none yet */
++static struct { uint8_t piece, x, y; } n3bPl[N3B_MAXPLACED];
++static int n3bPlN;
++static uint8_t n3bKnown[N3B_PIECES];  /* pieces the player was already told about */
++static uint8_t n3bRoutes[160];        /* routes reached */
++static unsigned n3bMoves, n3bSecs, n3bDayN;
++static long n3bDays[40];
++static int n3bMode;                   /* 0 menu, 1 decorate categories (and the item strip), 3 the room picker */
++static int n3bCat, n3bStrip, n3bHeld = -1, n3bHeldFromX = -1, n3bHeldFromY, n3bPick = -1, n3bConfirm = -1;
++static int n3bCamX, n3bCamY;
++static uint32_t *n3bImg;              /* the current room's picture, 0xFFRRGGBB */
++static int n3bImgRoom = -1;
++static uint32_t *n3bPic[N3B_PIECES];  /* the current type's pictures (sprites: the one picture) */
++static int n3bPicType = -1;
++static int n3bSeenSp[3], n3bSeenN;
++static char n3bQ[6][64];
++static int n3bQN, n3bQAge;
++static long n3bLastDraw;
++static bool n3bDirty, n3bKnownSet, n3bEverShown;
++static long n3bLastSave;
++
++/* the party walking about */
++static struct n3b_mon { int sp, x, y, tx, ty, t, wait; bool shiny; } n3bMon[6];
++static unsigned n3bRng = 12345;
++static int n3b_rand(int n) {
++  n3bRng = n3bRng * 1103515245u + 12345u;
++  return (int)((n3bRng >> 16) % (unsigned)n);
++}
++
++/* ---- file ---- */
++static void n3b_save(void);
++static void n3ds_base_free(void) {
++  if (n3bOpened && n3bEverShown)
++    n3b_save();
++  free(n3bImg), n3bImg = NULL, n3bImgRoom = -1;
++  for (int i = 0; i < N3B_PIECES; i++)
++    free(n3bPic[i]), n3bPic[i] = NULL;
++  n3bPicType = -1;
++  free(n3bFile);
++  n3bFile = NULL;
++  n3bLen = 0;
++  n3bOpened = false;
++}
++
++static void n3b_save(void) {
++  if (!n3bSave[0])
++    return;
++  FILE *f = fopen(n3bSave, "w");
++  if (!f)
++    return;
++  fprintf(f, "room=%d\nroutes=", n3bRoom);
++  for (int i = 0, first = 1; i < 160; i++)
++    if (n3bRoutes[i])
++      fprintf(f, "%s%d", first ? "" : ",", i), first = 0;
++  fputs("\nknown=", f); /* (always written: a missing line = the first run, nothing is announced) */
++  for (int i = 0, first = 1; i < N3B_PIECES; i++)
++    if (n3bKnown[i])
++      fprintf(f, "%s%d", first ? "" : ",", i), first = 0;
++  fprintf(f, "\nmoves=%u\nsecs=%u\ndays=", n3bMoves, n3bSecs);
++  for (unsigned i = 0; i < n3bDayN; i++)
++    fprintf(f, "%s%ld", i ? "," : "", n3bDays[i]);
++  fputc('\n', f);
++  for (int i = 0; i < n3bPlN; i++)
++    fprintf(f, "p=%d,%d,%d\n", n3bPl[i].piece, n3bPl[i].x, n3bPl[i].y);
++  fclose(f);
++  n3bDirty = false;
++}
++
++static const uint8_t *n3b_blob(int ix, size_t *len) {
++  if (!n3bFile)
++    return NULL;
++  const uint8_t *t = n3bFile + n3bOffs + 4 * (size_t)ix;
++  const uint32_t a = (uint32_t)t[0] | (uint32_t)t[1] << 8 | (uint32_t)t[2] << 16 | (uint32_t)t[3] << 24;
++  const uint32_t e = (uint32_t)t[4] | (uint32_t)t[5] << 8 | (uint32_t)t[6] << 16 | (uint32_t)t[7] << 24;
++  if (a > e || e > n3bLen)
++    return NULL;
++  *len = e - a;
++  return n3bFile + a;
++}
++/* The picture [ix] (raw deflate of RGBA, [w] x [h]) as 0xAARRGGBB with 0 = see-through, or NULL. */
++static uint32_t *n3b_decode(int ix, int w, int h) {
++  size_t len;
++  const uint8_t *b = n3b_blob(ix, &len);
++  if (!b || !len || w < 1 || h < 1)
++    return NULL;
++  const unsigned long want = (unsigned long)w * (unsigned long)h * 4;
++  uint8_t *raw = (uint8_t *)malloc(want);
++  unsigned long outLen = want, inLen = len;
++  if (!raw || puff(raw, &outLen, b, &inLen) != 0 || outLen != want) {
++    free(raw);
++    return NULL;
++  }
++  uint32_t *px = (uint32_t *)malloc((size_t)w * (size_t)h * 4);
++  if (px)
++    for (int i = 0; i < w * h; i++)
++      px[i] = raw[4 * i + 3] ? 0xFF000000u | (uint32_t)raw[4 * i] << 16 | (uint32_t)raw[4 * i + 1] << 8 | raw[4 * i + 2] : 0;
++  free(raw);
++  return px;
++}
++
++static bool n3b_unlocked(int r) {
++  for (const short *p = N3B_ROUTES[r]; *p; p++)
++    if (*p > 0 && *p < 160 && n3bRoutes[*p])
++      return true;
++  return false;
++}
++static int n3b_firstRoute(int r) {
++  const short *p = N3B_ROUTES[r];
++  /* the story order the routes are reached in (Emerald / ORAS) */
++  static const short order[] = {116, 110, 111, 113, 114, 115, 118, 119, 120, 123, 121, 125, 127};
++  for (int k = 0; k < (int)(sizeof order / sizeof *order); k++)
++    for (const short *q = p; *q; q++)
++      if (*q == order[k])
++        return *q;
++  return *p;
++}
++static bool n3b_owned(int p) { return N3B[p].award >= 1 && N3B[p].award <= N3A_COUNT && n3aHave[N3B[p].award - 1]; }
++static bool n3b_placed(int p) {
++  for (int i = 0; i < n3bPlN; i++)
++    if (n3bPl[i].piece == p)
++      return true;
++  return false;
++}
++
++static void n3b_parse_list(const char *s, void (*add)(long)) {
++  while (*s && *s != '\n') {
++    add(atol(s));
++    while (*s && *s != ',' && *s != '\n')
++      s++;
++    if (*s == ',')
++      s++;
++  }
++}
++static void n3b_add_route(long v) {
++  if (v > 0 && v < 160)
++    n3bRoutes[v] = 1;
++}
++static void n3b_add_known(long v) {
++  if (v >= 0 && v < N3B_PIECES)
++    n3bKnown[v] = 1;
++}
++static void n3b_add_day(long v) {
++  for (unsigned i = 0; i < n3bDayN; i++)
++    if (n3bDays[i] == v)
++      return;
++  if (v > 0 && n3bDayN < 40)
++    n3bDays[n3bDayN++] = v;
++}
++
++static FILE *n3b_find(const char *beside, const char *dir, const char *name, char *path, size_t pn) {
++  FILE *f = NULL;
++  for (int k = 0; k < 3 && !f; k++) {
++    if (k == 0) {
++      snprintf(path, pn, "%s", beside ? beside : "");
++      char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++      if (b > s)
++        s = b;
++      snprintf(s ? s + 1 : path, pn - (size_t)((s ? s + 1 : path) - path), "%s", name);
++    } else if (k == 1)
++      snprintf(path, pn, "%s%s%s", dir ? dir : "", dir && *dir ? "/" : "", name);
++    else
++      snprintf(path, pn, "%s", name);
++    f = fopen(path, "rb");
++  }
++  return f;
++}
++
++/* [beside] is host.ini's path, [dir] the program's folder, like the awards. */
++static void n3ds_base_open(const char *beside, const char *dir) {
++  if (n3bOpened)
++    return;
++  n3bOpened = true;
++  char path[1100];
++  snprintf(path, sizeof path, "%s", beside ? beside : "");
++  char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++  if (b > s)
++    s = b;
++  snprintf(n3bSave, sizeof n3bSave, "%.*sbase_save.ini", (int)(s ? s + 1 - path : 0), path);
++  FILE *sv = fopen(n3bSave, "r");
++  if (sv) {
++    char line[2048];
++    while (fgets(line, sizeof line, sv)) {
++      if (!strncmp(line, "room=", 5)) {
++        const int r = atoi(line + 5);
++        n3bRoom = r >= 0 && r < N3B_ROOMS ? r : -1;
++      } else if (!strncmp(line, "routes=", 7))
++        n3b_parse_list(line + 7, n3b_add_route);
++      else if (!strncmp(line, "known=", 6))
++        n3bKnownSet = true, n3b_parse_list(line + 6, n3b_add_known);
++      else if (!strncmp(line, "moves=", 6))
++        n3bMoves = (unsigned)atol(line + 6);
++      else if (!strncmp(line, "secs=", 5))
++        n3bSecs = (unsigned)atol(line + 5);
++      else if (!strncmp(line, "days=", 5))
++        n3b_parse_list(line + 5, n3b_add_day);
++      else if (!strncmp(line, "p=", 2) && n3bPlN < N3B_MAXPLACED) {
++        int p = -1, x = -1, y = -1;
++        if (sscanf(line + 2, "%d,%d,%d", &p, &x, &y) == 3 && p >= 0 && p < N3B_PIECES && x >= 0 && x < 40 && y >= 0 && y < 40 && !n3b_placed(p))
++          n3bPl[n3bPlN].piece = (uint8_t)p, n3bPl[n3bPlN].x = (uint8_t)x, n3bPl[n3bPlN].y = (uint8_t)y, n3bPlN++;
++      }
++    }
++    fclose(sv);
++  }
++  FILE *f = n3b_find(beside, dir, "base.pjs", path, sizeof path);
++  if (!f) {
++    fprintf(stderr, "3DS base: no base.pjs (looked beside host.ini, in the program's folder and here): plain rooms\n");
++    return;
++  }
++  fseek(f, 0, SEEK_END);
++  const long len = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  uint8_t *d = len > 64 && len < (8L << 20) ? (uint8_t *)malloc((size_t)len) : NULL;
++  if (!d || fread(d, 1, (size_t)len, f) != (size_t)len) {
++    free(d);
++    fclose(f);
++    return;
++  }
++  fclose(f);
++  /* 'PJB1', types, rooms, pieces, variants; floor colours; outside fills; 8 bytes per room; the cell kinds; the offsets */
++  size_t at = 8;
++  bool ok = !memcmp(d, "PJB1", 4) && d[4] == N3B_TYPES && d[5] == N3B_ROOMS && d[6] == N3B_PIECES && d[7] == N3B_VAR;
++  if (ok) {
++    const size_t need = at + 3 * N3B_TYPES + 4096 * N3B_TYPES + 8 * N3B_ROOMS;
++    ok = (size_t)len >= need;
++    if (ok) {
++      for (int t = 0; t < N3B_TYPES; t++)
++        memcpy(n3bFloorC[t], d + at + 3 * t, 3);
++      at += 3 * N3B_TYPES;
++      for (int t = 0; t < N3B_TYPES; t++)
++        n3bOutside[t] = d + at + 4096 * t;
++      at += 4096 * N3B_TYPES;
++      const uint8_t *ri = d + at;
++      at += 8 * N3B_ROOMS;
++      for (int r = 0; r < N3B_ROOMS && ok; r++) {
++        n3bR[r].w = ri[8 * r], n3bR[r].h = ri[8 * r + 1], n3bR[r].type = ri[8 * r + 2];
++        n3bR[r].pcx = ri[8 * r + 3], n3bR[r].pcy = ri[8 * r + 4], n3bR[r].exx = ri[8 * r + 5], n3bR[r].exy = ri[8 * r + 6];
++        const size_t n = (size_t)n3bR[r].w * (size_t)n3bR[r].h;
++        ok = n3bR[r].w >= 3 && n3bR[r].h >= 3 && n3bR[r].w <= 20 && n3bR[r].h <= 20 && n <= N3B_MAXCELLS && n3bR[r].type < N3B_TYPES && at + n <= (size_t)len;
++        n3bR[r].kind = d + at;
++        at += n;
++      }
++      n3bOffs = at;
++      ok = ok && at + 4 * (size_t)(N3B_ROOMS + N3B_PIECES * N3B_VAR + 1) <= (size_t)len;
++    }
++  }
++  if (!ok) {
++    free(d);
++    memset(n3bR, 0, sizeof n3bR);
++    fprintf(stderr, "3DS base: base.pjs is not the expected file: plain rooms\n");
++    return;
++  }
++  n3bFile = d, n3bLen = (size_t)len;
++  fprintf(stderr, "3DS base: rooms and furniture loaded from %s\n", path);
++}
++
++/* ---- tint (per room type, from its floor colour) ---- */
++struct n3b_theme { uint32_t bg, edge, hi, title, sel, dim, floor; };
++static uint32_t n3b_mix(const int a[3], const int b[3], int pct) {
++  int c[3];
++  for (int i = 0; i < 3; i++)
++    c[i] = (a[i] * (100 - pct) + b[i] * pct) / 100;
++  return (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | (uint32_t)c[2];
++}
++static struct n3b_theme n3b_theme(int type) {
++  static const int cl[3] = {30, 30, 34}, ed[3] = {14, 14, 18}, wh[3] = {255, 255, 255}, dm[3] = {150, 150, 150}, or_[3] = {255, 157, 0};
++  int fl[3] = {110, 100, 90};
++  if (n3bFile && type >= 0 && type < N3B_TYPES)
++    fl[0] = n3bFloorC[type][0], fl[1] = n3bFloorC[type][1], fl[2] = n3bFloorC[type][2];
++  int hi[3];
++  for (int i = 0; i < 3; i++)
++    hi[i] = (fl[i] * 65 + wh[i] * 35) / 100;
++  struct n3b_theme t;
++  t.bg = n3b_mix(cl, fl, 20), t.edge = n3b_mix(ed, fl, 35), t.hi = n3b_mix(cl, hi, 25), t.title = n3b_mix(or_, fl, 22);
++  t.sel = n3b_mix(cl, fl, 42), t.dim = n3b_mix(dm, fl, 35), t.floor = (uint32_t)fl[0] << 16 | (uint32_t)fl[1] << 8 | (uint32_t)fl[2];
++  return t;
++}
++
++/* ---- the room ---- */
++static int n3b_w(void) { return n3bRoom >= 0 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].w : 11; }
++static int n3b_h(void) { return n3bRoom >= 0 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].h : 9; }
++static int n3b_kind(int x, int y) {
++  if (x < 0 || y < 0 || x >= n3b_w() || y >= n3b_h())
++    return -1;
++  if (n3bRoom >= 0 && n3bR[n3bRoom].kind)
++    return n3bR[n3bRoom].kind[y * n3bR[n3bRoom].w + x];
++  /* no file: a plain room: a wall row on top, floor inside, a wall at the bottom */
++  return y == 0 ? 2 : y == n3b_h() - 1 || x == 0 || x == n3b_w() - 1 ? 0 : 1;
++}
++static void n3b_clamp(void) {
++  const int mx = n3b_w() * 16 > N3B_VIEWW ? n3b_w() * 16 - N3B_VIEWW : 0, my = n3b_h() * 16 > N3B_VIEWH ? n3b_h() * 16 - N3B_VIEWH : 0;
++  n3bCamX = n3bCamX < 0 ? 0 : n3bCamX > mx ? mx : n3bCamX;
++  n3bCamY = n3bCamY < 0 ? 0 : n3bCamY > my ? my : n3bCamY;
++}
++
++/* what stands on each cell: occ = a floor piece's index + 1, spr = a doll or cushion's; [skip] = a placed index to leave out */
++static void n3b_occupy(int *occ, int *spr, int skip) {
++  memset(occ, 0, sizeof(int) * N3B_MAXCELLS), memset(spr, 0, sizeof(int) * N3B_MAXCELLS);
++  const int w = n3b_w(), h = n3b_h();
++  for (int i = 0; i < n3bPlN; i++) {
++    if (i == skip)
++      continue;
++    const struct n3b_piece *p = &N3B[n3bPl[i].piece];
++    for (int y = 0; y < p->h; y++)
++      for (int x = 0; x < p->w; x++) {
++        const int cx = n3bPl[i].x + x, cy = n3bPl[i].y + y;
++        if (cx < w && cy < h)
++          (p->perm == N3B_SPRITE ? spr : occ)[cy * w + cx] = i + 1;
++      }
++  }
++}
++/* May piece [pc] stand with its top left cell at (ax, ay)? [skip]: ignore that placed piece (the one being moved). */
++static bool n3b_can(int pc, int ax, int ay, int skip) {
++  static int occ[N3B_MAXCELLS], spr[N3B_MAXCELLS];
++  const struct n3b_piece *p = &N3B[pc];
++  const int w = n3b_w();
++  n3b_occupy(occ, spr, skip);
++  for (int y = 0; y < p->h; y++)
++    for (int x = 0; x < p->w; x++) {
++      const int cx = ax + x, cy = ay + y, k = n3b_kind(cx, cy);
++      if (k < 0)
++        return false;
++      const int o = occ[cy * w + cx], sp = spr[cy * w + cx];
++      switch (p->perm) {
++      case N3B_NAWALL: /* posters: on the wall row */
++        if (k != 2 || o || sp)
++          return false;
++        break;
++      case N3B_BEHIND: /* tall pieces: the top may reach into the wall, the bottom stands on the floor */
++        if ((k != 1 && !(k == 2 && y < p->h - 1)) || o || sp || (y == p->h - 1 && k != 1))
++          return false;
++        break;
++      case N3B_SPRITE:
++        if (k != 1 || sp)
++          return false;
++        if (o && !(p->w == 1 && p->h == 1 && N3B[n3bPl[o - 1].piece].cat == N3B_DESK && N3B[n3bPl[o - 1].piece].perm == N3B_SOLID))
++          return false;
++        break;
++      default:
++        if (k != 1 || o || sp)
++          return false;
++      }
++    }
++  return true;
++}
++/* the placed piece standing on cell (x, y): its index, a sprite first, or -1 */
++static int n3b_at(int x, int y) {
++  int best = -1;
++  for (int i = 0; i < n3bPlN; i++) {
++    const struct n3b_piece *p = &N3B[n3bPl[i].piece];
++    if (x >= n3bPl[i].x && x < n3bPl[i].x + p->w && y >= n3bPl[i].y && y < n3bPl[i].y + p->h && (best < 0 || p->perm == N3B_SPRITE))
++      best = i;
++  }
++  return best;
++}
++
++static void n3b_say(const char *t) {
++  if (n3bQN < 6)
++    snprintf(n3bQ[n3bQN++], sizeof n3bQ[0], "%s", t);
++  if (n3bQN == 1)
++    n3bQAge = 0;
++}
++
++static void n3b_set_room(int r) {
++  n3bRoom = r, n3bPlN = 0, n3bHeld = -1, n3bHeldFromX = -1, n3bConfirm = -1, n3bCamX = n3bCamY = 0;
++  free(n3bImg), n3bImg = NULL, n3bImgRoom = -1;
++  memset(n3bMon, 0, sizeof n3bMon);
++  n3bDirty = true;
++  n3b_save();
++}
++
++/* ---- the party walking about ---- */
++static bool n3b_walk_ok(int x, int y, const int *occ, const int *spr) {
++  const int k = n3b_kind(x, y);
++  if (k != 1 && k != 4 && k != 5)
++    return false;
++  const int o = occ[y * n3b_w() + x], s = spr[y * n3b_w() + x];
++  if (o && N3B[n3bPl[o - 1].piece].perm != N3B_PASS)
++    return false;
++  if (s && N3B[n3bPl[s - 1].piece].cat != N3B_CUSHION)
++    return false;
++  return true;
++}
++static void n3b_mons(void) {
++  static int occ[N3B_MAXCELLS], spr[N3B_MAXCELLS];
++  n3b_occupy(occ, spr, -1);
++  const int w = n3b_w(), h = n3b_h();
++  for (int i = 0; i < 6; i++) {
++    struct n3b_mon *m = &n3bMon[i];
++    const bool has = n3dsReadState >= 0 && i < n3dsPartyCount && !n3dsParty[i].egg && n3dsParty[i].species > 0;
++    if (!has) {
++      m->sp = 0;
++      continue;
++    }
++    if (m->sp != n3dsParty[i].species || m->x < 0 || m->x >= w || m->y < 0 || m->y >= h || !n3b_walk_ok(m->x, m->y, occ, spr)) {
++      m->sp = n3dsParty[i].species, m->shiny = n3dsParty[i].shiny, m->t = 0, m->wait = n3b_rand(60);
++      m->tx = m->ty = -1;
++      for (int tries = 0; tries < 60; tries++) {
++        const int x = n3b_rand(w), y = n3b_rand(h);
++        bool taken = false;
++        for (int j = 0; j < i; j++)
++          taken |= n3bMon[j].sp && n3bMon[j].x == x && n3bMon[j].y == y;
++        if (n3b_walk_ok(x, y, occ, spr) && !taken) {
++          m->x = x, m->y = y;
++          break;
++        }
++      }
++    }
++    if (!n3dsAnimOn)
++      continue; /* ICON MOTION off: they stand still */
++    if (m->tx >= 0) {
++      if (++m->t >= 20)
++        m->x = m->tx, m->y = m->ty, m->tx = m->ty = -1, m->t = 0, m->wait = (spr[m->y * w + m->x] ? 90 : 10) + n3b_rand(80);
++    } else if (m->wait > 0)
++      m->wait--;
++    else {
++      static const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
++      const int d = n3b_rand(4), x = m->x + dx[d], y = m->y + dy[d];
++      bool taken = false;
++      for (int j = 0; j < 6; j++)
++        taken |= j != i && n3bMon[j].sp && ((n3bMon[j].x == x && n3bMon[j].y == y) || (n3bMon[j].tx == x && n3bMon[j].ty == y));
++      if (n3b_walk_ok(x, y, occ, spr) && !taken && n3b_rand(10) < 7)
++        m->tx = x, m->ty = y, m->t = 0;
++      else
++        m->wait = 12 + n3b_rand(60);
++    }
++  }
++}
++
++/* ---- drawing ---- */
++static void n3b_rrect(struct pd_canvas *c, int x, int y, int w, int h, uint32_t col) {
++  pd_fill(c, x + 1, y, w - 2, h, col);
++  pd_fill(c, x, y + 1, w, h - 2, col);
++}
++static void n3b_panel(struct pd_canvas *c, int x, int y, int w, int h, const struct n3b_theme *t) {
++  n3b_rrect(c, x, y, w, h, t->edge);
++  n3b_rrect(c, x + 2, y + 2, w - 4, h - 4, t->bg);
++  pd_fill(c, x + 4, y + 2, w - 8, 1, t->hi);
++}
++static void n3b_row(struct pd_canvas *c, int x, int y, int w, int h, bool sel, const struct n3b_theme *t) {
++  if (!sel)
++    return;
++  pd_fill(c, x, y, w, h, t->sel);
++  pd_fill(c, x, y, 3, h, NC_ORANGE);
++}
++static void n3b_blit(struct pd_canvas *c, int x, int y, const uint32_t *p, int w, int h, bool opaque) {
++  for (int j = 0; j < h; j++) {
++    const int py = y + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w; i++) {
++      const int px = x + i;
++      if (px < c->cx0 || px >= c->cx1)
++        continue;
++      const uint32_t v = p[j * w + i];
++      if (v || opaque)
++        c->px[py * c->w + px] = v & 0xFFFFFFu;
++    }
++  }
++}
++static void n3b_tintcell(struct pd_canvas *c, int x, int y, int w, int h, uint32_t col, int pct) {
++  for (int j = 0; j < h; j++) {
++    const int py = y + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w; i++) {
++      const int px = x + i;
++      if (px < c->cx0 || px >= c->cx1)
++        continue;
++      uint32_t *q = &c->px[py * c->w + px];
++      const unsigned r = (*q >> 16 & 255) * (100 - pct) / 100 + (col >> 16 & 255) * pct / 100, g = (*q >> 8 & 255) * (100 - pct) / 100 + (col >> 8 & 255) * pct / 100,
++                     b = (*q & 255) * (100 - pct) / 100 + (col & 255) * pct / 100;
++      *q = r << 16 | g << 8 | b;
++    }
++  }
++}
++static const uint32_t *n3b_piece_pic(int p) {
++  if (!n3bFile)
++    return NULL;
++  const int type = n3bRoom >= 0 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].type : 0, var = N3B[p].perm == N3B_SPRITE ? 0 : type;
++  if (n3bPicType != var && N3B[p].perm != N3B_SPRITE) { /* a new type: the floor pieces' pictures are redone */
++    for (int i = 0; i < N3B_PIECES; i++)
++      if (N3B[i].perm != N3B_SPRITE)
++        free(n3bPic[i]), n3bPic[i] = NULL;
++    n3bPicType = var;
++  }
++  if (!n3bPic[p])
++    n3bPic[p] = n3b_decode(N3B_ROOMS + p * N3B_VAR + var, N3B[p].pw, N3B[p].ph);
++  return n3bPic[p];
++}
++/* a piece in the room at screen (ox, oy) = cell (0, 0); [at]: its top left cell */
++static void n3b_draw_piece(struct pd_canvas *c, int p, int ax, int ay, int ox, int oy, int lift) {
++  const struct n3b_piece *q = &N3B[p];
++  const uint32_t *pic = n3b_piece_pic(p);
++  int x = ox + ax * 16, y = oy + ay * 16;
++  if (q->perm == N3B_SPRITE) {
++    x += (q->w * 16 - q->pw) / 2, y += q->h * 16 - q->ph - lift;
++  }
++  if (pic) {
++    n3b_blit(c, x, y, pic, q->pw, q->ph, q->perm != N3B_SPRITE);
++  } else { /* no pictures: a coloured block */
++    pd_fill(c, ox + ax * 16 + 1, oy + ay * 16 + 1, q->w * 16 - 2, q->h * 16 - 2, q->cat == N3B_POSTER ? 0xC8B070u : 0x7A5A3Cu);
++  }
++}
++
++/* a party Pokemon, scaled 3/5 (the sprites are 40 x 30, a room cell 16 px) */
++static void n3b_mon_draw(struct pd_canvas *c, int sp, bool shiny, int x, int y) {
++  const uint32_t *s = n3ds_spr_get(sp, shiny);
++  if (!s)
++    return;
++  for (int j = 0; j < 18; j++)
++    for (int i = 0; i < 24; i++) {
++      unsigned a = 0, r = 0, g = 0, b = 0, n = 0;
++      for (int v = 0; v < 5; v++)
++        for (int u = 0; u < 5; u++) {
++          const int sx = (i * 5 + u) / 3, sy = (j * 5 + v) / 3;
++          const uint32_t px = sx < N3S_W && sy < N3S_H ? s[sy * N3S_W + sx] : 0;
++          n++;
++          if (px)
++            a++, r += px >> 16 & 255, g += px >> 8 & 255, b += px & 255;
++        }
++      const int dx = x + i, dy = y + j;
++      if (a * 2 >= n && dx >= c->cx0 && dx < c->cx1 && dy >= c->cy0 && dy < c->cy1)
++        c->px[dy * c->w + dx] = (r / a) << 16 | (g / a) << 8 | (b / a);
++    }
++}
++
++static void n3b_unlock_hint(char *out, size_t n, int r) { snprintf(out, n, "Find it on ROUTE %d", n3b_firstRoute(r)); }
++
++static void n3b_strip_items(int *list, int *n) {
++  *n = 0;
++  for (int p = 0; p < N3B_PIECES; p++)
++    if (N3B[p].cat == n3bCat && n3b_owned(p) && !n3b_placed(p) && p != n3bHeld)
++      list[(*n)++] = p;
++}
++
++static void n3b_picker(struct pd_canvas *c) {
++  struct n3b_theme t = n3b_theme(-1); /* the picker is in the app's normal grey and orange, not tinted */
++  t.bg = 0x2C2C2Cu, t.edge = 0x141414u, t.hi = 0x606060u, t.title = NC_ORANGE, t.sel = 0x424242u, t.dim = 0x969696u;
++  pd_fill(c, 0, N3B_TOP, c->w, c->h - N3B_TOP, 0x1E1E1Eu);
++  n3b_panel(c, 4, 27, 312, 209, &t);
++  pd_fill(c, 8, 31, 304, 17, NC_ORANGE);
++  int found = 0;
++  for (int r = 0; r < N3B_ROOMS; r++)
++    found += n3b_unlocked(r);
++  char s[40];
++  pd_text(c, 13, 33, "CHOOSE YOUR BASE", 0xFFFFFFu, PD_NO_SHADOW);
++  snprintf(s, sizeof s, "%d/24 FOUND", found);
++  pd_text_right(c, 307, 33, s, 0xFFFFFFu, PD_NO_SHADOW);
++  for (int ty = 0; ty < N3B_TYPES; ty++) {
++    const int y = 50 + ty * 28;
++    const bool cur = n3bRoom >= 0 && n3bRoom / 4 == ty;
++    if (cur)
++      pd_fill(c, 8, y, 304, 27, 0x424242u), pd_fill(c, 8, y, 3, 27, NC_ORANGE);
++    pd_text(c, 15, y + 8, N3B_TYPENAME[ty], cur ? NC_ORANGE : 0xEBEBEBu, PD_NO_SHADOW);
++    for (int n = 0; n < 4; n++) {
++      const int r = ty * 4 + n, x = 96 + n * 56;
++      const bool open = n3b_unlocked(r);
++      if (n3bR[r].kind) { /* a thumbnail of the room: its cells in the floor / wall colours */
++        const int w = n3bR[r].w, h = n3bR[r].h;
++        const int cw = 50 / w > 0 ? 50 / w : 1, ch = 23 / h > 0 ? 23 / h : 1, cs = cw < ch ? cw : ch;
++        const int ox = x + (50 - cs * w) / 2, oy = y + 2 + (23 - cs * h) / 2;
++        for (int j = 0; j < h; j++)
++          for (int i = 0; i < w; i++) {
++            const int k = n3bR[r].kind[j * w + i];
++            const uint32_t fl = (uint32_t)n3bFloorC[ty][0] << 16 | (uint32_t)n3bFloorC[ty][1] << 8 | n3bFloorC[ty][2];
++            uint32_t col = k == 0 || k == 2 ? 0x3A2E26u : fl;
++            if (!open)
++              col = (col >> 2 & 0x3F3F3Fu) + 0x0C0C0Cu;
++            pd_fill(c, ox + i * cs, oy + j * cs, cs, cs, col);
++          }
++      }
++      if (!open) {
++        snprintf(s, sizeof s, "R%d", n3b_firstRoute(r));
++        pd_text(c, x + 14, y + 8, s, 0xE6C878u, PD_NO_SHADOW);
++      }
++      if (r == n3bRoom || r == n3bConfirm) {
++        const uint32_t oc = r == n3bConfirm ? 0xFFFFFFu : NC_ORANGE;
++        pd_fill(c, x - 2, y, 54, 1, oc), pd_fill(c, x - 2, y + 26, 54, 1, oc), pd_fill(c, x - 2, y, 1, 27, oc), pd_fill(c, x + 51, y, 1, 27, oc);
++      }
++    }
++  }
++  if (n3bRoom >= 0)
++    pd_text_right(c, 307, 224, "BACK", NC_ORANGE, PD_NO_SHADOW);
++  if (n3bQN > 0)
++    pd_text_fit(c, 13, 222, 230, n3bQ[0], 0xE6C878u, PD_NO_SHADOW);
++  else if (found == 0)
++    pd_text_fit(c, 13, 222, 290, "Reach a route with a secret base (110, 111, 113...)", 0xE6C878u, PD_NO_SHADOW);
++}
++
++static void n3ds_comp_base(struct pd_canvas *c) {
++  const time_t now = time(NULL);
++  if (n3bLastDraw && now - n3bLastDraw < 3)
++    n3bSecs += (unsigned)(now - n3bLastDraw);
++  n3bLastDraw = now;
++  n3bEverShown = true;
++  { /* the days the tab was opened */
++    const long day = (long)(now / 86400);
++    bool have = false;
++    for (unsigned i = 0; i < n3bDayN; i++)
++      have |= n3bDays[i] == day;
++    if (!have) {
++      if (n3bDayN >= 40)
++        memmove(n3bDays, n3bDays + 1, sizeof n3bDays - sizeof *n3bDays), n3bDayN--;
++      n3bDays[n3bDayN++] = day, n3bDirty = true;
++    }
++  }
++  if (now - n3bLastSave >= 30)
++    n3bLastSave = now, n3b_save();
++  for (int i = 0; i < 6; i++) { /* the species that were in the party while the tab was up (an award) */
++    if (n3dsReadState < 0 || i >= n3dsPartyCount || n3dsParty[i].egg)
++      continue;
++    bool have = false;
++    for (int k = 0; k < n3bSeenN; k++)
++      have |= n3bSeenSp[k] == n3dsParty[i].species;
++    if (!have && n3bSeenN < 3)
++      n3bSeenSp[n3bSeenN++] = n3dsParty[i].species;
++  }
++  if (n3bRoom < 0 || n3bMode == 3) {
++    n3b_picker(c);
++    if (n3bQN > 0 && n3bQAge++ > 200) {
++      memmove(n3bQ[0], n3bQ[1], sizeof n3bQ[0] * (size_t)(n3bQN - 1)), n3bQN--, n3bQAge = 0;
++    }
++    return;
++  }
++  const int type = n3bR[n3bRoom].kind ? n3bR[n3bRoom].type : 0;
++  const struct n3b_theme t = n3b_theme(type);
++  n3b_clamp();
++  n3b_mons();
++  pd_clip(c, 0, N3B_TOP, c->w, c->h - N3B_TOP);
++  const int ox = 8 - n3bCamX, oy = 26 - n3bCamY, w = n3b_w(), h = n3b_h();
++  /* outside the walls: the border tiles; then the room */
++  for (int y = N3B_TOP; y < c->h; y++)
++    for (int x = 0; x < c->w; x++) {
++      uint32_t col = t.bg;
++      if (n3bFile) {
++        const uint8_t *q = n3bOutside[type] + 4 * ((((y - oy) & 31) * 32) + ((x - ox) & 31));
++        col = (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2];
++      }
++      c->px[y * c->w + x] = col;
++    }
++  if (n3bFile && n3bImgRoom != n3bRoom) {
++    free(n3bImg);
++    n3bImg = n3b_decode(n3bRoom, w * 16, h * 16);
++    n3bImgRoom = n3bRoom;
++  }
++  if (n3bImg)
++    n3b_blit(c, ox, oy, n3bImg, w * 16, h * 16, true);
++  else
++    for (int y = 0; y < h; y++)
++      for (int x = 0; x < w; x++) {
++        const int k = n3b_kind(x, y);
++        pd_fill(c, ox + x * 16, oy + y * 16, 16, 16, k == 1 ? t.floor : k == 2 ? 0x6A5040u : 0x3A2E26u);
++      }
++  /* the pieces: floor ones first (mats under), by row, then dolls and cushions, then the party */
++  for (int pass = 0; pass < 3; pass++)
++    for (int row = 0; row < h; row++)
++      for (int i = 0; i < n3bPlN; i++) {
++        const struct n3b_piece *p = &N3B[n3bPl[i].piece];
++        const int layer = p->perm == N3B_PASS && p->cat == N3B_MAT ? 0 : p->perm == N3B_SPRITE ? 2 : 1;
++        if (layer == pass && n3bPl[i].y + p->h - 1 == row) {
++          int lift = 0;
++          if (p->perm == N3B_SPRITE) {
++            for (int k = 0; k < n3bPlN; k++) /* on a desk: a little higher */
++              if (k != i && N3B[n3bPl[k].piece].cat == N3B_DESK && n3bPl[i].x >= n3bPl[k].x && n3bPl[i].x < n3bPl[k].x + N3B[n3bPl[k].piece].w &&
++                  n3bPl[i].y >= n3bPl[k].y && n3bPl[i].y < n3bPl[k].y + N3B[n3bPl[k].piece].h)
++                lift = 6;
++          }
++          n3b_draw_piece(c, n3bPl[i].piece, n3bPl[i].x, n3bPl[i].y, ox, oy, lift);
++        }
++      }
++  for (int row = 0; row < h; row++)
++    for (int i = 0; i < 6; i++) {
++      const struct n3b_mon *m = &n3bMon[i];
++      if (!m->sp)
++        continue;
++      int fx = m->x * 16, fy = m->y * 16;
++      if (m->tx >= 0)
++        fx += (m->tx - m->x) * 16 * m->t / 20, fy += (m->ty - m->y) * 16 * m->t / 20;
++      if ((fy + 15) / 16 != row && !(m->tx >= 0 && (m->ty > m->y ? m->ty : m->y) == row))
++        continue;
++      const int bob = n3dsAnimOn && m->tx < 0 && (n3dsAnimClock / 20 + i) % 2;
++      n3b_mon_draw(c, m->sp, m->shiny, ox + fx + 8 - 12, oy + fy + 16 - 18 - bob);
++    }
++  /* a held piece: the cells it can go to */
++  if (n3bHeld >= 0 && n3bMode == 1)
++    for (int y = 0; y < h; y++)
++      for (int x = 0; x < w; x++)
++        if (n3b_can(n3bHeld, x, y, -1))
++          n3b_tintcell(c, ox + x * 16, oy + y * 16, 16, 16, 0x40FF60u, 28);
++  if (n3bPick >= 0 && n3bPick < n3bPlN) { /* the piece that was clicked */
++    const struct n3b_piece *p = &N3B[n3bPl[n3bPick].piece];
++    const int x = ox + n3bPl[n3bPick].x * 16, y = oy + n3bPl[n3bPick].y * 16;
++    pd_fill(c, x, y, p->w * 16, 1, 0xFFFFFFu), pd_fill(c, x, y + p->h * 16 - 1, p->w * 16, 1, 0xFFFFFFu);
++    pd_fill(c, x, y, 1, p->h * 16, 0xFFFFFFu), pd_fill(c, x + p->w * 16 - 1, y, 1, p->h * 16, 0xFFFFFFu);
++  }
++  pd_unclip(c);
++  /* the menu */
++  char s[80];
++  const bool deco = n3bMode == 1;
++  n3b_panel(c, 190, 27, 126, deco ? 164 : 148, &t);
++  pd_fill(c, 194, 31, 118, 17, t.title);
++  if (deco)
++    pd_text(c, 199, 33, "DECORATE", 0xFFFFFFu, PD_NO_SHADOW);
++  else {
++    snprintf(s, sizeof s, "%s%s%c", N3B_TYPENAME[type], n3bRoom % 4 ? " " : "", n3bRoom % 4 ? '1' + n3bRoom % 4 : 0);
++    pd_text_fit(c, 199, 33, 108, s, 0xFFFFFFu, PD_NO_SHADOW);
++  }
++  if (n3b_w() * 16 > N3B_VIEWW) { /* a wide room: pan buttons */
++    pd_text(c, 262, 33, "<", 0xFFFFFFu, PD_NO_SHADOW);
++    pd_text(c, 296, 33, ">", 0xFFFFFFu, PD_NO_SHADOW);
++  }
++  if (!deco) {
++    static const char *const rows[2] = {"DECORATE", "ROOM"};
++    for (int i = 0; i < 2; i++) {
++      n3b_row(c, 194, 52 + i * 18, 118, 16, i == 0, &t);
++      pd_text(c, 202, 54 + i * 18, rows[i], 0xEBEBEBu, PD_NO_SHADOW);
++    }
++    int own = 0;
++    for (int p = 0; p < N3B_PIECES; p++)
++      own += n3b_owned(p);
++    pd_text(c, 200, 116, "PLACED", t.dim, PD_NO_SHADOW);
++    snprintf(s, sizeof s, "%d/%d", n3bPlN, N3B_MAXPLACED);
++    pd_text_right(c, 308, 116, s, NC_ORANGE, PD_NO_SHADOW);
++    pd_text(c, 200, 134, "OWNED", t.dim, PD_NO_SHADOW);
++    snprintf(s, sizeof s, "%d/%d", own, N3B_PIECES);
++    pd_text_right(c, 308, 134, s, NC_ORANGE, PD_NO_SHADOW);
++    n3b_panel(c, 5, 181, 311, 56, &t);
++    if (n3bQN > 0) {
++      pd_text_fit(c, 17, 191, 290, n3bQ[0], NC_ORANGE, PD_NO_SHADOW);
++      if (n3bQAge++ > 200)
++        memmove(n3bQ[0], n3bQ[1], sizeof n3bQ[0] * (size_t)(n3bQN - 1)), n3bQN--, n3bQAge = 0;
++    } else if (n3bPick >= 0 && n3bPick < n3bPlN) {
++      pd_text_fit(c, 17, 191, 290, N3B[n3bPl[n3bPick].piece].name, NC_ORANGE, PD_NO_SHADOW);
++      pd_text(c, 17, 207, N3B_CATNAME[N3B[n3bPl[n3bPick].piece].cat], t.dim, PD_NO_SHADOW);
++    } else
++      pd_text_fit(c, 17, 191, 290, n3bPlN ? "Click a piece to see what it is" : "DECORATE: put your furniture in the room", 0xEBEBEBu, PD_NO_SHADOW);
++  } else {
++    for (int i = 0; i < 9; i++) {
++      const int y = 50 + i * 15;
++      n3b_row(c, 194, y, 118, 14, i == n3bCat && i < 8, &t);
++      pd_text(c, 202, y + 2, i < 8 ? N3B_CATNAME[i] : "CANCEL", 0xEBEBEBu, PD_NO_SHADOW);
++    }
++    n3b_panel(c, 5, 199, 311, 38, &t);
++    int list[N3B_PIECES], n;
++    n3b_strip_items(list, &n);
++    if (n3bStrip > n - 1)
++      n3bStrip = n > 1 ? n - 1 : 0;
++    if (n3bStrip < 0)
++      n3bStrip = 0;
++    if (!n && n3bHeld < 0)
++      pd_text(c, 13, 213, "Nothing to place here: earn some in AWARDS", t.dim, PD_NO_SHADOW);
++    const int per = n3bHeld >= 0 ? 5 : 10; /* while a piece is held, the right half shows it */
++    for (int k = 0; k < per && n3bStrip + k < n; k++) {
++      const int p = list[n3bStrip + k], x = 11 + k * 29;
++      pd_fill(c, x, 205, 26, 26, t.sel);
++      const struct n3b_piece *q = &N3B[p];
++      const uint32_t *pic = n3b_piece_pic(p);
++      if (pic) {
++        const int sw = q->pw > 22 ? 22 : q->pw, sh = q->ph > 22 ? 22 : q->ph; /* big ones are cut to the slot */
++        const int sx = (q->pw - sw) / 2, sy = (q->ph - sh) / 2;
++        pd_clip(c, x + 2, 207, 22, 22);
++        n3b_blit(c, x + 13 - sw / 2 - sx, 218 - sh / 2 - sy, pic, q->pw, q->ph, q->perm != N3B_SPRITE);
++        pd_unclip(c);
++      } else
++        pd_text(c, x + 8, 211, "?", NC_ORANGE, PD_NO_SHADOW);
++    }
++    if (n3bHeld >= 0) { /* the held piece: its picture, its name, and PUT AWAY */
++      pd_fill(c, 160, 205, 26, 26, NC_ORANGE);
++      pd_fill(c, 162, 207, 22, 22, t.sel);
++      const struct n3b_piece *q = &N3B[n3bHeld];
++      const uint32_t *pic = n3b_piece_pic(n3bHeld);
++      if (pic) {
++        pd_clip(c, 162, 207, 22, 22);
++        const int sw = q->pw > 22 ? 22 : q->pw, sh = q->ph > 22 ? 22 : q->ph;
++        n3b_blit(c, 173 - sw / 2 - (q->pw - sw) / 2, 218 - sh / 2 - (q->ph - sh) / 2, pic, q->pw, q->ph, q->perm != N3B_SPRITE);
++        pd_unclip(c);
++      }
++      pd_text_fit(c, 192, 206, 114, q->name, 0xFFFFFFu, PD_NO_SHADOW);
++      pd_fill(c, 192, 219, 66, 12, t.sel);
++      pd_text(c, 198, 218, "PUT AWAY", 0xFFFFFFu, PD_NO_SHADOW);
++    }
++    if (n > per) {
++      const int ax = n3bHeld >= 0 ? 146 : 306;
++      pd_text(c, ax, 205, n3bStrip > 0 ? "<" : " ", NC_ORANGE, PD_NO_SHADOW);
++      pd_text(c, ax, 221, n3bStrip + per < n ? ">" : " ", NC_ORANGE, PD_NO_SHADOW);
++    }
++  }
++}
++
++/* ---- input ---- */
++static void n3b_drop_held(bool restore) {
++  if (n3bHeld >= 0 && restore && n3bHeldFromX >= 0 && n3bPlN < N3B_MAXPLACED)
++    n3bPl[n3bPlN].piece = (uint8_t)n3bHeld, n3bPl[n3bPlN].x = (uint8_t)n3bHeldFromX, n3bPl[n3bPlN].y = (uint8_t)n3bHeldFromY, n3bPlN++;
++  n3bHeld = -1, n3bHeldFromX = -1;
++  n3b_save();
++}
++
++static void n3ds_base_step(int dir) {
++  if (n3bRoom >= 0 && n3bMode == 1) {
++    n3bStrip += dir > 0 ? 3 : -3;
++    return;
++  }
++  n3bCamY += dir > 0 ? 32 : -32;
++  n3b_clamp();
++}
++
++static void n3ds_base_click(int cx, int cy) {
++  if (n3bRoom < 0 || n3bMode == 3) { /* the room picker */
++    if (n3bRoom >= 0 && cx >= 270 && cy >= 218) {
++      n3bMode = 0;
++      return;
++    }
++    for (int ty = 0; ty < N3B_TYPES; ty++)
++      for (int n = 0; n < 4; n++) {
++        const int r = ty * 4 + n, x = 96 + n * 56, y = 50 + ty * 28;
++        if (cx < x - 2 || cx > x + 52 || cy < y || cy > y + 27)
++          continue;
++        if (!n3b_unlocked(r)) {
++          char s[64];
++          n3b_unlock_hint(s, sizeof s, r);
++          n3bQN = 0;
++          n3b_say(s);
++        } else if (r == n3bRoom)
++          n3bMode = 0;
++        else if (n3bPlN > 0 && n3bConfirm != r) {
++          n3bConfirm = r;
++          n3bQN = 0;
++          n3b_say("Click again: the furniture goes back in the bag");
++        } else {
++          n3b_set_room(r);
++          n3bMode = 0;
++          n3bQN = 0;
++        }
++        return;
++      }
++    return;
++  }
++  const int w = n3b_w(), h = n3b_h();
++  if (cx >= 190 && cy >= 27 && cy < 191) { /* the menu */
++    if (n3b_w() * 16 > N3B_VIEWW && cy < 48 && cx >= 256) {
++      n3bCamX += cx >= 290 ? 32 : -32;
++      n3b_clamp();
++      return;
++    }
++    if (n3bMode == 0) {
++      if (cy >= 52 && cy < 68)
++        n3bMode = 1, n3bPick = -1;
++      else if (cy >= 70 && cy < 86)
++        n3bMode = 3, n3bConfirm = -1;
++      return;
++    }
++    const int i = (cy - 50) / 15;
++    if (cy >= 50 && i >= 0 && i < 9) {
++      if (i == 8) {
++        n3b_drop_held(true);
++        n3bMode = 0;
++      } else
++        n3bCat = i, n3bStrip = 0;
++    }
++    return;
++  }
++  if (n3bMode == 1 && cy >= 199) { /* the item strip */
++    if (n3bHeld >= 0 && cx >= 192 && cx < 258 && cy >= 218 && cy < 232) { /* PUT AWAY */
++      n3bHeld = -1, n3bHeldFromX = -1;
++      n3bDirty = true;
++      n3b_save();
++      return;
++    }
++    int list[N3B_PIECES], n;
++    n3b_strip_items(list, &n);
++    const int per = n3bHeld >= 0 ? 5 : 10, ax = n3bHeld >= 0 ? 144 : 302;
++    if (cx >= ax && cx < ax + 14 && n > per) {
++      n3bStrip += cy < 218 ? -3 : 3;
++      return;
++    }
++    const int k = (cx - 11) / 29;
++    if (cx >= 11 && k >= 0 && k < per && n3bStrip + k < n && cy >= 205 && cy < 231) {
++      if (n3bHeld >= 0)
++        n3b_drop_held(true);
++      n3bHeld = list[n3bStrip + k], n3bHeldFromX = -1;
++    }
++    return;
++  }
++  if (cy < N3B_TOP || cy >= (n3bMode == 0 ? 181 : 199))
++    return;
++  /* a click in the room */
++  const int gx = (cx - (8 - n3bCamX) + 16 * 64) / 16 - 64, gy = (cy - (26 - n3bCamY) + 16 * 64) / 16 - 64;
++  if (n3bMode == 0) {
++    n3bPick = gx >= 0 && gy >= 0 && gx < w && gy < h ? n3b_at(gx, gy) : -1;
++    return;
++  }
++  if (gx < 0 || gy < 0 || gx >= w || gy >= h)
++    return;
++  if (n3bHeld >= 0) {
++    if (n3b_can(n3bHeld, gx, gy, -1) && (n3bPlN < N3B_MAXPLACED)) {
++      if (n3bHeldFromX >= 0)
++        n3bMoves++;
++      n3bPl[n3bPlN].piece = (uint8_t)n3bHeld, n3bPl[n3bPlN].x = (uint8_t)gx, n3bPl[n3bPlN].y = (uint8_t)gy, n3bPlN++;
++      n3bHeld = -1, n3bHeldFromX = -1;
++      n3bDirty = true;
++      n3b_save();
++    } else {
++      n3bQN = 0;
++      n3b_say(n3bPlN >= N3B_MAXPLACED ? "The base is full (16 pieces)" : "It does not fit there");
++    }
++    return;
++  }
++  const int at = n3b_at(gx, gy); /* pick a placed piece up to move it */
++  if (at >= 0) {
++    n3bHeld = n3bPl[at].piece, n3bHeldFromX = n3bPl[at].x, n3bHeldFromY = n3bPl[at].y;
++    n3bCat = N3B[n3bHeld].cat;
++    n3bMoves++;
++    memmove(&n3bPl[at], &n3bPl[at + 1], sizeof n3bPl[0] * (size_t)(n3bPlN - at - 1)), n3bPlN--;
++    n3bDirty = true;
++    n3b_save();
++  }
++}
++
++/* ---- the awards that need this tab (index = the achievement, 0-based): 1 yes, 0 not yet, -1 not one of ours ---- */
++static int n3b_placed_name(const char *name) {
++  for (int i = 0; i < n3bPlN; i++)
++    if (!strcmp(N3B[n3bPl[i].piece].name, name))
++      return 1;
++  return 0;
++}
++static int n3b_placed_cat(int cat) {
++  int n = 0;
++  for (int i = 0; i < n3bPlN; i++)
++    n += N3B[n3bPl[i].piece].cat == cat;
++  return n;
++}
++static int n3ds_base_award(int i) {
++  switch (i) {
++  case 0: return n3bEverShown;
++  case 1: return n3bSeenN >= 3;
++  case 3: return n3bPlN >= 3;
++  case 4: return n3bPlN >= 10;
++  case 5: return n3bMoves >= 5;
++  case 6: return n3bPlN >= N3B_MAXPLACED;
++  case 100: return n3bDayN >= 7;
++  case 101: return n3bDayN >= 30;
++  case 102: { /* a piece against every wall: top, bottom, left and right */
++    int sides = 0;
++    for (int k = 0; k < n3bPlN; k++) {
++      const struct n3b_piece *p = &N3B[n3bPl[k].piece];
++      for (int y = n3bPl[k].y; y < n3bPl[k].y + p->h; y++)
++        for (int x = n3bPl[k].x; x < n3bPl[k].x + p->w; x++) {
++          sides |= n3b_kind(x, y - 1) == 2 || n3b_kind(x, y - 1) == 0 ? 1 : 0;
++          sides |= n3b_kind(x, y + 1) == 0 ? 2 : 0;
++          sides |= n3b_kind(x - 1, y) == 0 ? 4 : 0;
++          sides |= n3b_kind(x + 1, y) == 0 ? 8 : 0;
++        }
++    }
++    return sides == 15;
++  }
++  case 103: return n3b_placed_cat(N3B_POSTER) >= 3;
++  case 104: return n3b_placed_cat(N3B_POSTER) >= 10;
++  case 105: return n3b_placed_name("RED BALLOON") && n3b_placed_name("BLUE BALLOON") && n3b_placed_name("YELLOW BALLOON");
++  case 106: return n3b_placed_cat(N3B_DESK) && n3b_placed_cat(N3B_CHAIR) && n3b_placed_cat(N3B_CUSHION);
++  case 107: return n3b_placed_name("SEA POSTER") && n3b_placed_name("SKY POSTER");
++  case 108: return n3bSecs >= 3600;
++  default: return -1;
++  }
++}
++
++/* Called by the awards' check (twice a second): the routes reached, new pieces, the unlocks. */
++static void n3ds_base_tick(void) {
++  if (!n3bOpened)
++    return;
++  if (n3d_oras() && n3dsDexHave) {
++    if (n3dsDexZone != n3dsDexEncZone) { /* the same step the Pokedex page takes when the zone changes */
++      n3ds_dex_zone(n3dsDexZone);
++      n3dsDexScroll = n3dsDexSel = 0;
++    }
++    const char *r = strstr(n3dsDexPlace, "Route ");
++    const int n = r ? atoi(r + 6) : 0;
++    if (n >= 101 && n <= 134 && !n3bRoutes[n]) {
++      n3bRoutes[n] = 1;
++      n3bDirty = true;
++      for (int k = 0; k < N3B_ROOMS; k++) {
++        bool here = false, was = false;
++        for (const short *p = N3B_ROUTES[k]; *p; p++)
++          here |= *p == n, was |= *p != n && *p < 160 && n3bRoutes[*p];
++        if (here && !was) {
++          char s[64];
++          snprintf(s, sizeof s, "Found a %s base on ROUTE %d!", N3B_TYPENAME[k / 4], n);
++          n3b_say(s);
++          break;
++        }
++      }
++    }
++  }
++  const bool first = !n3bKnownSet;
++  n3bKnownSet = true;
++  for (int p = 0; p < N3B_PIECES; p++)
++    if (n3b_owned(p) && !n3bKnown[p]) {
++      n3bKnown[p] = 1, n3bDirty = true;
++      if (!first) {
++        char s[64];
++        snprintf(s, sizeof s, "%s arrived from AWARDS!", N3B[p].name);
++        n3b_say(s);
++      }
++    }
++  if (n3bDirty && !n3bEverShown)
++    n3b_save();
++}
++
++#endif
+diff --git a/linux/n3ds_basedata.h b/linux/n3ds_basedata.h
+new file mode 100644
+index 0000000..6f14c83
+--- /dev/null
++++ b/linux/n3ds_basedata.h
+@@ -0,0 +1,161 @@
++/* PokeJohn: the BASE tab's tables (no art): made by make_base_art.py. */
++#ifndef PD_N3DS_BASEDATA_H
++#define PD_N3DS_BASEDATA_H
++#define N3B_PIECES 120
++#define N3B_ROOMS 24
++#define N3B_TYPES 6
++enum { N3B_DESK, N3B_CHAIR, N3B_PLANT, N3B_ORNAMENT, N3B_MAT, N3B_POSTER, N3B_DOLL, N3B_CUSHION, N3B_CATS };
++enum { N3B_SOLID, N3B_PASS, N3B_BEHIND, N3B_NAWALL, N3B_SPRITE };
++struct n3b_piece { const char *name; unsigned char cat, perm, w, h, pw, ph, award; }; /* w x h in cells; pw x ph the picture in pixels; award = the achievement (1-based) that gives it */
++static const struct n3b_piece N3B[N3B_PIECES] = {
++  {"SMALL DESK", 0, 0, 1, 1, 16, 16, 1},
++  {"POKeMON DESK", 0, 0, 1, 1, 16, 16, 9},
++  {"HEAVY DESK", 0, 0, 3, 2, 48, 32, 8},
++  {"RAGGED DESK", 0, 0, 3, 2, 48, 32, 11},
++  {"COMFORT DESK", 0, 0, 3, 2, 48, 32, 40},
++  {"PRETTY DESK", 0, 0, 3, 3, 48, 48, 99},
++  {"BRICK DESK", 0, 0, 3, 3, 48, 48, 33},
++  {"CAMP DESK", 0, 0, 3, 3, 48, 48, 69},
++  {"HARD DESK", 0, 0, 3, 3, 48, 48, 96},
++  {"SMALL CHAIR", 1, 1, 1, 1, 16, 16, 2},
++  {"POKeMON CHAIR", 1, 1, 1, 1, 16, 16, 3},
++  {"HEAVY CHAIR", 1, 1, 1, 1, 16, 16, 10},
++  {"PRETTY CHAIR", 1, 1, 1, 1, 16, 16, 14},
++  {"COMFORT CHAIR", 1, 1, 1, 1, 16, 16, 107},
++  {"RAGGED CHAIR", 1, 1, 1, 1, 16, 16, 98},
++  {"BRICK CHAIR", 1, 1, 1, 1, 16, 16, 35},
++  {"CAMP CHAIR", 1, 1, 1, 1, 16, 16, 28},
++  {"HARD CHAIR", 1, 1, 1, 1, 16, 16, 97},
++  {"RED PLANT", 2, 2, 1, 2, 16, 32, 6},
++  {"TROPICAL PLANT", 2, 2, 1, 2, 16, 32, 12},
++  {"PRETTY FLOWERS", 2, 2, 1, 2, 16, 32, 101},
++  {"COLORFUL PLANT", 2, 2, 2, 2, 32, 32, 57},
++  {"BIG PLANT", 2, 2, 2, 2, 32, 32, 102},
++  {"GORGEOUS PLANT", 2, 2, 2, 2, 32, 32, 59},
++  {"RED BRICK", 3, 0, 1, 2, 16, 32, 4},
++  {"YELLOW BRICK", 3, 0, 1, 2, 16, 32, 5},
++  {"BLUE BRICK", 3, 0, 1, 2, 16, 32, 7},
++  {"RED BALLOON", 3, 1, 1, 1, 16, 16, 106},
++  {"BLUE BALLOON", 3, 1, 1, 1, 16, 16, 106},
++  {"YELLOW BALLOON", 3, 1, 1, 1, 16, 16, 106},
++  {"RED TENT", 3, 1, 3, 3, 48, 48, 71},
++  {"BLUE TENT", 3, 1, 3, 3, 48, 48, 68},
++  {"SOLID BOARD", 3, 1, 1, 2, 16, 32, 67},
++  {"SLIDE", 3, 1, 2, 4, 32, 64, 53},
++  {"FENCE LENGTH", 3, 0, 1, 1, 16, 16, 64},
++  {"FENCE WIDTH", 3, 0, 1, 1, 16, 16, 66},
++  {"TIRE", 3, 0, 2, 2, 32, 32, 72},
++  {"STAND", 3, 1, 4, 2, 64, 32, 65},
++  {"MUD BALL", 3, 1, 1, 1, 16, 16, 100},
++  {"BREAKABLE DOOR", 3, 1, 1, 2, 16, 32, 100},
++  {"SAND ORNAMENT", 3, 2, 1, 2, 16, 32, 100},
++  {"SILVER SHIELD", 3, 2, 1, 2, 16, 32, 16},
++  {"GOLD SHIELD", 3, 2, 1, 2, 16, 32, 17},
++  {"GLASS ORNAMENT", 3, 2, 1, 2, 16, 32, 18},
++  {"TV", 3, 0, 1, 1, 16, 16, 55},
++  {"ROUND TV", 3, 0, 1, 1, 16, 16, 60},
++  {"CUTE TV", 3, 0, 1, 1, 16, 16, 52},
++  {"GLITTER MAT", 4, 1, 1, 1, 16, 16, 31},
++  {"JUMP MAT", 4, 1, 1, 1, 16, 16, 70},
++  {"SPIN MAT", 4, 1, 1, 1, 16, 16, 39},
++  {"C Low NOTE MAT", 4, 1, 1, 1, 16, 16, 19},
++  {"D NOTE MAT", 4, 1, 1, 1, 16, 16, 20},
++  {"E NOTE MAT", 4, 1, 1, 1, 16, 16, 21},
++  {"F NOTE MAT", 4, 1, 1, 1, 16, 16, 22},
++  {"G NOTE MAT", 4, 1, 1, 1, 16, 16, 23},
++  {"A NOTE MAT", 4, 1, 1, 1, 16, 16, 24},
++  {"B NOTE MAT", 4, 1, 1, 1, 16, 16, 25},
++  {"C High NOTE MAT", 4, 1, 1, 1, 16, 16, 26},
++  {"SURF MAT", 4, 1, 3, 3, 48, 48, 48},
++  {"THUNDER MAT", 4, 1, 3, 3, 48, 48, 46},
++  {"FIRE BLAST MAT", 4, 1, 3, 3, 48, 48, 47},
++  {"POWDER SNOW MAT", 4, 1, 3, 3, 48, 48, 49},
++  {"ATTRACT MAT", 4, 1, 3, 3, 48, 48, 15},
++  {"FISSURE MAT", 4, 1, 3, 3, 48, 48, 50},
++  {"SPIKES MAT", 4, 1, 3, 3, 48, 48, 51},
++  {"BALL POSTER", 5, 3, 1, 1, 16, 16, 34},
++  {"GREEN POSTER", 5, 3, 1, 1, 16, 16, 54},
++  {"RED POSTER", 5, 3, 1, 1, 16, 16, 56},
++  {"BLUE POSTER", 5, 3, 1, 1, 16, 16, 58},
++  {"CUTE POSTER", 5, 3, 1, 1, 16, 16, 104},
++  {"PIKA POSTER", 5, 3, 2, 1, 32, 16, 105},
++  {"LONG POSTER", 5, 3, 2, 1, 32, 16, 105},
++  {"SEA POSTER", 5, 3, 2, 1, 32, 16, 108},
++  {"SKY POSTER", 5, 3, 2, 1, 32, 16, 73},
++  {"KISS POSTER", 5, 3, 2, 1, 32, 16, 103},
++  {"PICHU DOLL", 6, 4, 1, 1, 14, 13, 27},
++  {"PIKACHU DOLL", 6, 4, 1, 1, 15, 14, 86},
++  {"MARILL DOLL", 6, 4, 1, 1, 15, 14, 85},
++  {"TOGEPI DOLL", 6, 4, 1, 1, 12, 13, 30},
++  {"CYNDAQUIL DOLL", 6, 4, 1, 1, 12, 14, 90},
++  {"CHIKORITA DOLL", 6, 4, 1, 1, 12, 15, 90},
++  {"TOTODILE DOLL", 6, 4, 1, 1, 16, 15, 90},
++  {"JIGGLYPUFF DOLL", 6, 4, 1, 1, 15, 13, 87},
++  {"MEOWTH DOLL", 6, 4, 1, 1, 16, 15, 36},
++  {"CLEFAIRY DOLL", 6, 4, 1, 1, 15, 14, 94},
++  {"DITTO DOLL", 6, 4, 1, 1, 14, 11, 95},
++  {"SMOOCHUM DOLL", 6, 4, 1, 1, 14, 15, 32},
++  {"TREECKO DOLL", 6, 4, 1, 1, 15, 15, 88},
++  {"TORCHIC DOLL", 6, 4, 1, 1, 14, 16, 88},
++  {"MUDKIP DOLL", 6, 4, 1, 1, 15, 16, 88},
++  {"DUSKULL DOLL", 6, 4, 1, 1, 16, 15, 79},
++  {"WYNAUT DOLL", 6, 4, 1, 1, 16, 15, 83},
++  {"BALTOY DOLL", 6, 4, 1, 1, 16, 13, 80},
++  {"KECLEON DOLL", 6, 4, 1, 1, 14, 16, 81},
++  {"AZURILL DOLL", 6, 4, 1, 1, 13, 13, 82},
++  {"SKITTY DOLL", 6, 4, 1, 1, 12, 14, 76},
++  {"SWABLU DOLL", 6, 4, 1, 1, 16, 14, 78},
++  {"GULPIN DOLL", 6, 4, 1, 1, 15, 14, 77},
++  {"LOTAD DOLL", 6, 4, 1, 1, 15, 15, 74},
++  {"SEEDOT DOLL", 6, 4, 1, 1, 16, 16, 75},
++  {"PIKA CUSHION", 7, 4, 1, 1, 16, 16, 41},
++  {"ROUND CUSHION", 7, 4, 1, 1, 16, 16, 37},
++  {"KISS CUSHION", 7, 4, 1, 1, 16, 15, 13},
++  {"ZIGZAG CUSHION", 7, 4, 1, 1, 16, 16, 38},
++  {"SPIN CUSHION", 7, 4, 1, 1, 16, 16, 109},
++  {"DIAMOND CUSHION", 7, 4, 1, 1, 16, 16, 45},
++  {"BALL CUSHION", 7, 4, 1, 1, 16, 16, 29},
++  {"GRASS CUSHION", 7, 4, 1, 1, 16, 16, 42},
++  {"FIRE CUSHION", 7, 4, 1, 1, 16, 16, 43},
++  {"WATER CUSHION", 7, 4, 1, 1, 16, 16, 44},
++  {"SNORLAX DOLL", 6, 4, 1, 2, 32, 30, 92},
++  {"RHYDON DOLL", 6, 4, 1, 2, 25, 31, 89},
++  {"LAPRAS DOLL", 6, 4, 1, 2, 31, 29, 93},
++  {"VENUSAUR DOLL", 6, 4, 1, 2, 32, 32, 91},
++  {"CHARIZARD DOLL", 6, 4, 1, 2, 31, 31, 91},
++  {"BLASTOISE DOLL", 6, 4, 1, 2, 27, 30, 91},
++  {"WAILMER DOLL", 6, 4, 1, 2, 32, 28, 84},
++  {"REGIROCK DOLL", 6, 4, 1, 2, 31, 30, 62},
++  {"REGICE DOLL", 6, 4, 1, 2, 31, 30, 63},
++  {"REGISTEEL DOLL", 6, 4, 1, 2, 31, 29, 61},
++};
++static const char *const N3B_CATNAME[N3B_CATS] = {"DESK", "CHAIR", "PLANT", "ORNAMENT", "MAT", "POSTER", "DOLL", "CUSHION"};
++static const char *const N3B_TYPENAME[N3B_TYPES] = {"RED CAVE", "BROWN CAVE", "BLUE CAVE", "YELLOW CAVE", "TREE", "SHRUB"};
++/* the routes a room can be found on (0-terminated); it unlocks on the first one the player reaches */
++static const short N3B_ROUTES[N3B_ROOMS][5] = {
++  {113, 118, 125, 0},
++  {111, 118, 121, 0},
++  {115, 119, 121, 0},
++  {111, 125, 127, 0},
++  {114, 115, 0},
++  {114, 115, 0},
++  {114, 115, 0},
++  {114, 115, 0},
++  {116, 123, 0},
++  {116, 120, 123, 0},
++  {116, 119, 120, 0},
++  {116, 119, 120, 0},
++  {111, 118, 127, 0},
++  {111, 115, 125, 0},
++  {111, 127, 0},
++  {111, 125, 127, 0},
++  {111, 118, 121, 0},
++  {115, 118, 119, 121, 0},
++  {110, 114, 115, 0},
++  {110, 114, 119, 0},
++  {119, 120, 0},
++  {119, 120, 0},
++  {119, 120, 0},
++  {119, 120, 0},
++};
++#endif
