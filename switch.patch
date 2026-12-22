@@ -1,0 +1,342 @@
+diff --git a/linux/library.c b/linux/library.c
+index 93b2bb4..c4238c8 100644
+--- a/linux/library.c
++++ b/linux/library.c
+@@ -67,8 +67,8 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
+ #define PILL_H 22
+ #define GAP 8
+ 
+-enum console { C_GB, C_GBC, C_GBA, C_DS, C_GC };
+-enum view { V_ALL, V_FAV, V_RECENT, V_GB, V_GBC, V_GBA, V_DS, V_GC, V_3DS, V_HACKS, V_COUNT };
++enum console { C_GB, C_GBC, C_GBA, C_DS, C_GC, C_NSW };
++enum view { V_ALL, V_FAV, V_RECENT, V_GB, V_GBC, V_GBA, V_DS, V_GC, V_3DS, V_NSW, V_HACKS, V_COUNT };
+ enum page {
+   P_GAMES, P_TOOLS, P_SETTINGS,
+ #ifdef PD_RETROACHIEVEMENTS
+@@ -2776,7 +2776,7 @@ static int work(void *unused) {
+   for (int i = 0; i < gameCount && !stopping(); i++) {
+     struct game *g = &games[i];
+     // DS carts run to 512 MB: they go by their file name.
+-    if (g->console == C_DS || SDL_AtomicGet(&g->hashed))
++    if (g->console == C_DS || g->console == C_NSW || SDL_AtomicGet(&g->hashed)) // Switch dumps are GBs
+       continue;
+     struct pd_sha1 s;
+     pd_sha1_init(&s);
+@@ -2922,6 +2922,7 @@ static bool in_view(const struct game *g, int v) {
+   case V_DS: return g->console == C_DS && !is_3ds_file(g);
+   case V_GC: return g->console == C_GC;
+   case V_3DS: return is_3ds_file(g);
++  case V_NSW: return g->console == C_NSW;
+   case V_HACKS: return g->hack;
+   default: return false;
+   }
+@@ -3053,7 +3054,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+     snprintf(g->file, sizeof g->file, "%s", file);
+     snprintf(g->rom, sizeof g->rom, "%s", rom);
+     const char *ext = strrchr(g->rom, '.');
+-    g->console = !ext ? C_GBA : (!strcasecmp(ext, ".nds") || !strcasecmp(ext, ".3ds") || !strcasecmp(ext, ".cci") || !strcasecmp(ext, ".cxi") ||
++    g->console = !ext ? C_GBA : (!strcasecmp(ext, ".nsp") || !strcasecmp(ext, ".xci")) ? C_NSW
++                 : (!strcasecmp(ext, ".nds") || !strcasecmp(ext, ".3ds") || !strcasecmp(ext, ".cci") || !strcasecmp(ext, ".cxi") ||
+                    !strcasecmp(ext, ".3dsx") || !strcasecmp(ext, ".zcci") || !strcasecmp(ext, ".zcxi")) ? C_DS
+                  : !strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
+                    !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc") ? C_GC
+@@ -3062,6 +3064,8 @@ void library_open(char *const *paths, int count, const char *data, const char *s
+                                            : C_GBA;
+     g->size = file_size(g->path, &g->mtime);
+     name_game(g);
++    if (g->console == C_NSW)
++      g->hack = false; // Switch dumps are never filed as hacks
+     if (is_3ds_file(g))
+       n3ds_identify(g);
+     check_saves(g);
+@@ -4408,9 +4412,10 @@ static const struct look LOOKS[V_COUNT] = {
+     {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
+     {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
+     {0xE8661A, 0xD05A12, 0xFFFFFF, 0x6A2A00}, // 3DS
++    {0xE4000F, 0xC8000D, 0xFFFFFF, 0x5C0006}, // SWITCH
+     {0xD9302E, 0xC22422, 0xFFFFFF, 0x5C0A0A},
+ };
+-static const char *const VIEW_NAMES[V_COUNT] = {"ALL", "FAVORITES", "RECENT", "GB", "GBC", "GBA", "DS", "GC", "3DS", "HACKS"};
++static const char *const VIEW_NAMES[V_COUNT] = {"ALL", "FAVORITES", "RECENT", "GB", "GBC", "GBA", "DS", "GC", "3DS", "SWITCH", "HACKS"};
+ static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
+ #ifdef PD_RETROACHIEVEMENTS
+                                                 , "RETRO"
+@@ -4676,12 +4681,14 @@ static const char *glyph(char ch) {
+ 
+ static void category_art(struct pd_canvas *c, const struct game *g, int x, int y, int s) {
+   int v = g->hack ? V_HACKS
++          : g->console == C_NSW ? V_NSW
+           : g->console == C_GB ? V_GB
+           : g->console == C_GBC ? V_GBC
+           : g->console == C_GBA ? V_GBA
+           : g->console == C_GC ? V_GC
+                                : is_3ds_file(g) ? V_3DS : V_DS;
+   const char *label = g->hack ? "HACK"
++                      : g->console == C_NSW ? "NSW"
+                       : g->console == C_GB ? "GB"
+                       : g->console == C_GBC ? "GBC"
+                       : g->console == C_GBA ? "GBA"
+@@ -4851,7 +4858,8 @@ static void draw_games(struct pd_canvas *c) {
+       char when[40], info[80];
+       played_text(g->played, when, sizeof when);
+       pd_text_fit(c, tx, y + 26, tw, when, PD_MUTED, PD_MUTED_SHADOW);
+-      int v = g->console == C_GB ? V_GB
++      int v = g->console == C_NSW ? V_NSW
++              : g->console == C_GB ? V_GB
+               : g->console == C_GBC ? V_GBC
+               : g->console == C_GBA ? V_GBA
+               : g->console == C_GC ? V_GC
+@@ -4880,7 +4888,8 @@ static void draw_games(struct pd_canvas *c) {
+       cover_well(c, g, contentX + 6, y + 5, rh - 10, contentY, contentH);
+       int tx = contentX + rh + 4;
+       title_line(c, g, tx, y + 5, contentW - rh - 12);
+-      int v = g->console == C_GB ? V_GB
++      int v = g->console == C_NSW ? V_NSW
++              : g->console == C_GB ? V_GB
+               : g->console == C_GBC ? V_GBC
+               : g->console == C_GBA ? V_GBA
+               : g->console == C_GC ? V_GC
+@@ -5160,11 +5169,11 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+   char *slash = strrchr(folder, '/');
+   if (slash)
+     *slash = 0;
+-  static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC"}; // by enum console
++  static const char *const CONSOLES[] = {"GB", "GBC", "GBA", "DS", "GC", "SWITCH"}; // by enum console
+   const char *labels[6] = {"FILE", "FOLDER", "SIZE", "CONSOLE", "SHA-1", "SAVE"};
+   const bool is3ds = is_3ds_file(g);
+   const char *values[6] = {g->file, folder, size, is3ds ? "3DS" : CONSOLES[g->console],
+-                           g->sha1Known ? g->sha1 : g->console == C_DS ? "-" : "...",
++                           g->sha1Known ? g->sha1 : g->console == C_DS || g->console == C_NSW ? "-" : "...",
+                            infoSave[0] ? infoSave : is3ds ? pd_tr("kept by the 3DS core") : pd_tr("none yet")};
+   int w = c->w - 80 > 520 ? 520 : c->w - 80, rowH = 22, h = 27 + 8 + 6 * rowH + 8;
+   int x = (c->w - w) / 2, y = (c->h - h) / 2;
+diff --git a/linux/main.c b/linux/main.c
+index 07edc22..fd4c02e 100644
+--- a/linux/main.c
++++ b/linux/main.c
+@@ -5176,8 +5176,15 @@ static bool core_beside(const char *name) {
+   core_path(path, sizeof path, name);
+   return exists(path);
+ }
++#ifdef _WIN32
++#include "switch_eden.h" // Switch games (eden_embed.dll)
++#endif
+ static const char *core_for(const char *path) {
+   const char *ext = strrchr(path, '.');
++#ifdef _WIN32
++  if (sw_file(path))
++    return !sw_update_file(path) && core_beside("eden_embed" PD_CORE_EXT) ? "eden_embed" PD_CORE_EXT : NULL;
++#endif
+ #ifdef POCKET_STATIC_CORES
+   // The linked-in cores only (static_cores.c): mGBA's plays .gba too, and the DS one is there with POCKET_STATIC_DS.
+   if (ext && (!strcasecmp(ext, ".gba") || !strcasecmp(ext, ".gb") || !strcasecmp(ext, ".gbc")))
+@@ -5231,6 +5238,10 @@ static bool pokemon_rom(const char *path, const char *name) {
+   const char *ext = strrchr(name, '.');
+   if (!ext)
+     return false;
++#ifdef _WIN32
++  if (sw_file(name))
++    return sw_pokemon(name);
++#endif
+   if (!strcasecmp(ext, ".gba")) {
+     // Retail's first three letters (the fourth is the language); a hack's own code whole (Monomyth, Ultra Violet).
+     static const char *const codes[] = {"BPR", "BPG", "BPE", "AXV", "AXP", "MONE", "PUVV"};
+@@ -5556,6 +5567,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+   wideOffRom = path && strstr(path, "hns-legends") != NULL;
+   const char *romPath = path;
+   coverHave = coverGrab = false; // this game's own frames only
++#ifdef _WIN32
++  if (path && sw_file(path)) {
++    sw_run(path);
++    return;
++  }
++#endif
+   bg_load(path);
+   char unzipped[PATH_MAX - 8]; // its name and .sav still fit sav below
+   if (rom_zipped(path)) {
+diff --git a/linux/switch_eden.h b/linux/switch_eden.h
+new file mode 100644
+index 0000000..44ba870
+--- /dev/null
++++ b/linux/switch_eden.h
+@@ -0,0 +1,180 @@
++/* Nintendo Switch games (Pokemon only) through eden_embed.dll, a build of the Eden emulator (GPL-3.0-or-later,
++ * https://git.eden-emu.dev/eden-emu/eden; wrapper source in the repo's eden-embed/ folder). Eden runs inside this
++ * process and draws with Vulkan into a window of its own made here, so the host's renderer is never touched.
++ * Included by main.c (Windows only). */
++#ifndef PD_SWITCH_EDEN_H
++#define PD_SWITCH_EDEN_H
++#include <ctype.h>
++
++static bool sw_file(const char *path) {
++  const char *e = strrchr(path, '.');
++  return e && (!strcasecmp(e, ".nsp") || !strcasecmp(e, ".xci"));
++}
++
++/* "[<16 hex title id>]" in a dump's name: an id that does not end in 000 is an update or DLC, not a game. */
++static bool sw_update_file(const char *name) {
++  for (const char *p = strchr(name, '['); p; p = strchr(p + 1, '[')) {
++    int n = 0;
++    while (n < 16 && isxdigit((unsigned char)p[1 + n]))
++      n++;
++    if (n == 16 && p[17] == ']')
++      return strncmp(p + 14, "000", 3) != 0;
++  }
++  return false;
++}
++
++static bool sw_pokemon(const char *name) {
++  static const char *const KEYS[] = {
++      "pokemon", "pokmon", "pok\xc3\xa9mon", "pok\xe9mon", "010003f003a34000", "0100187003a36000", "0100abf008968000",
++      "01008db008c2c000", "0100000011d90000", "010018e011d92000", "01001f5010dfa000", "0100a3d008c5c000",
++      "01008f6008c5e000"};
++  char low[512];
++  size_t i = 0;
++  for (; name[i] && i < sizeof low - 1; i++)
++    low[i] = (char)tolower((unsigned char)name[i]);
++  low[i] = 0;
++  for (size_t k = 0; k < sizeof KEYS / sizeof *KEYS; k++)
++    if (strstr(low, KEYS[k]))
++      return true;
++  return false;
++}
++
++typedef int (*sw_start_fn)(const char *, void *, int, int, char *, int);
++typedef void (*sw_resize_fn)(int, int);
++typedef int (*sw_running_fn)(void);
++typedef void (*sw_stop_fn)(void);
++typedef void (*sw_key_fn)(int, int);
++typedef void (*sw_dir_fn)(const char *);
++
++static void sw_error(const char *text) {
++  appError = 1;
++  fprintf(stderr, "Switch: %s\n", text);
++  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Switch game could not start", text, window);
++}
++
++/* The host's paths are in the Windows ANSI code page; Eden wants UTF-8. */
++static bool sw_wide(const char *in, wchar_t *out, int size) { return MultiByteToWideChar(CP_ACP, 0, in, -1, out, size) > 0; }
++
++static void sw_run(const char *path) {
++  static HMODULE dll;
++  static sw_start_fn start;
++  static sw_resize_fn resize;
++  static sw_running_fn isRunning;
++  static sw_stop_fn stop;
++  static sw_key_fn key;
++  static sw_dir_fn setDir;
++  wchar_t wide[2048];
++  char text[768];
++  if (!dll) {
++    char file[PATH_MAX * 2];
++    core_path(file, sizeof file, "eden_embed" PD_CORE_EXT);
++    dll = sw_wide(file, wide, 2048) ? LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH) : NULL;
++    if (!dll) {
++      snprintf(text, sizeof text, "eden_embed.dll could not be loaded (Windows error %lu).", GetLastError());
++      sw_error(text);
++      return;
++    }
++    start = (sw_start_fn)(void *)GetProcAddress(dll, "eden_start");
++    resize = (sw_resize_fn)(void *)GetProcAddress(dll, "eden_resize");
++    isRunning = (sw_running_fn)(void *)GetProcAddress(dll, "eden_is_running");
++    stop = (sw_stop_fn)(void *)GetProcAddress(dll, "eden_stop");
++    key = (sw_key_fn)(void *)GetProcAddress(dll, "eden_key");
++    setDir = (sw_dir_fn)(void *)GetProcAddress(dll, "eden_set_settings_dir");
++  }
++  if (!start || !resize || !isRunning || !stop || !key) {
++    sw_error("eden_embed.dll is too old: replace it with a newer build.");
++    return;
++  }
++  char utf8[4096];
++  if (!sw_wide(path, wide, 2048) || !WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8, sizeof utf8, NULL, NULL)) {
++    sw_error("The game's path could not be read.");
++    return;
++  }
++  /* Settings live in %APPDATA%\PokeJohn\switch, so a new PokeJohn build keeps them. */
++  char *pref = SDL_GetPrefPath("PokeJohn", "switch");
++  if (pref && setDir)
++    setDir(pref);
++  SDL_free(pref);
++
++  int x, y, w, h;
++  SDL_GetWindowPosition(window, &x, &y);
++  SDL_GetWindowSize(window, &w, &h);
++  const Uint32 was = SDL_GetWindowFlags(window);
++  SDL_Window *gw = SDL_CreateWindow("PokeJohn - Switch", x, y, w, h,
++                                    SDL_WINDOW_RESIZABLE | ((was & SDL_WINDOW_FULLSCREEN) ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
++  SDL_SysWMinfo info;
++  SDL_VERSION(&info.version);
++  if (!gw || !SDL_GetWindowWMInfo(gw, &info)) {
++    if (gw)
++      SDL_DestroyWindow(gw);
++    sw_error("The game window could not be made.");
++    return;
++  }
++  if (was & SDL_WINDOW_MAXIMIZED)
++    SDL_MaximizeWindow(gw);
++  set_window_icon(gw);
++  SDL_HideWindow(window);
++  SDL_RaiseWindow(gw);
++  SDL_PumpEvents();
++  HWND hwnd = info.info.win.window;
++  RECT rc;
++  GetClientRect(hwnd, &rc);
++  int cw = rc.right, ch = rc.bottom;
++  char err[512] = "Eden gave no reason.";
++  if (start(utf8, hwnd, cw, ch, err, sizeof err) != 0) {
++    SDL_DestroyWindow(gw);
++    SDL_ShowWindow(window);
++    snprintf(text, sizeof text, "%s\n\nDetails: eden_embed.log beside PokeJohn.exe.", err);
++    sw_error(text);
++    return;
++  }
++  bool done = false;
++  Uint32 comboSince = 0;
++  while (!done && isRunning()) {
++    SDL_Event e;
++    while (SDL_PollEvent(&e)) {
++      if (e.type == SDL_QUIT) {
++        running = 0;
++        done = true;
++      } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
++                 e.window.windowID == SDL_GetWindowID(gw)) {
++        done = true;
++      } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
++        if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)
++          done = true;
++        else if (e.key.keysym.scancode == SDL_SCANCODE_F11)
++          SDL_SetWindowFullscreen(gw, (SDL_GetWindowFlags(gw) & SDL_WINDOW_FULLSCREEN) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++        else
++          key((int)e.key.keysym.scancode, 1);
++      } else if (e.type == SDL_KEYUP) {
++        key((int)e.key.keysym.scancode, 0);
++      }
++    }
++    GetClientRect(hwnd, &rc);
++    if ((rc.right != cw || rc.bottom != ch) && rc.right > 0 && rc.bottom > 0) {
++      cw = rc.right;
++      ch = rc.bottom;
++      resize(cw, ch);
++    }
++    /* Controller: hold Share/Back + Options/Start for 1.5 s to leave the game. */
++    if (controller && SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_BACK) &&
++        SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_START)) {
++      if (!comboSince)
++        comboSince = SDL_GetTicks() | 1;
++      else if (SDL_GetTicks() - comboSince > 1500)
++        done = true;
++    } else {
++      comboSince = 0;
++    }
++    SDL_Delay(4);
++  }
++  stop();
++  SDL_DestroyWindow(gw);
++  SDL_ShowWindow(window);
++  SDL_RaiseWindow(window);
++  SDL_PumpEvents();
++  SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
++  SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
++}
++
++#endif
