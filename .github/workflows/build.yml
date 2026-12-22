@@ -5,9 +5,11 @@ on:
     branches: ['**']
     paths: ['build.sh']   # builds ONLY when build.sh is edited (add a space to it to force a build)
   workflow_dispatch:
+  workflow_call:       # eden-embed.yml calls this after it has built a new Switch core
 
 permissions:
   contents: read
+  actions: read        # to fetch the Switch core from the Eden embed runs
 
 concurrency:
   group: build-${{ github.ref }}
@@ -22,6 +24,28 @@ jobs:
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@v4
+
+      # The Switch core: the newest eden_embed.dll from this run or from an earlier "Eden embed build" run of this
+      # branch. build.sh takes core/eden_embed.dll before core/eden_embed.zip; if none is found the zip is used.
+      - name: Get the newest Switch core
+        if: hashFiles('switch.patch') != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="$GITHUB_RUN_ID $(gh run list --repo "$GITHUB_REPOSITORY" --workflow eden-embed.yml \
+            --branch "$GITHUB_REF_NAME" --limit 15 --json databaseId -q '.[].databaseId' || true)"
+          for id in $runs; do
+            rm -rf eden-dl
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" --pattern 'eden-embed-*' --dir eden-dl 2>/dev/null || continue
+            f=$(find eden-dl -name eden_embed.dll | head -n 1)
+            [ -n "$f" ] || continue
+            mkdir -p core && cp "$f" core/eden_embed.dll
+            echo "Switch core: from run $id"
+            break
+          done
+          rm -rf eden-dl
+          [ -f core/eden_embed.dll ] || echo "::warning::No built Switch core found in Actions; using core/ from the repo"
 
       - uses: msys2/setup-msys2@v2
         with:
