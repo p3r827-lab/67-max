@@ -443,6 +443,19 @@ PYEOF2
 cp "$here/pokejohn.ico" windows/pokedaisy.ico
 
 # GB / GBC core (mGBA)
+# Nintendo Switch (Pokemon only, through Eden): switch.patch adds the SWITCH tab and the launcher. It goes on after every
+# other source edit (it was made against that result). A miss only drops Switch; the rest of the build goes on.
+switchOk=0
+if [ -f "$here/switch.patch" ]; then
+  if [ -f linux/switch_eden.h ]; then
+    echo "switch.patch: already applied."; switchOk=1
+  elif git apply --ignore-whitespace -C1 "$here/switch.patch"; then
+    switchOk=1
+  else
+    echo "WARNING: switch.patch did not apply: building without Switch. Send me the message above."
+  fi
+fi
+
 cmake -G "MinGW Makefiles" -S libretro -B build/win-gbc
 cmake --build build/win-gbc --target pokedaisy_gbc_libretro -j 4
 # GBA core (armGBA, interpreter: its recompiler crashes on Windows)
@@ -504,9 +517,22 @@ if [ -f "$here/3ds.patch" ]; then
   fi
   rm -rf "$tmp3"
 fi
+# Switch core (the Eden embed DLL), kept in the repo as core/eden_embed.zip (or core/eden_embed.dll).
+if [ "$switchOk" = 1 ]; then
+  tmpNsw="$(mktemp -d)"
+  if [ -f "$here/core/eden_embed.dll" ]; then
+    cp "$here/core/eden_embed.dll" "$out/"
+  elif [ -f "$here/core/eden_embed.zip" ]; then
+    unzip -oq "$here/core/eden_embed.zip" -d "$tmpNsw" || true
+    find "$tmpNsw" -name eden_embed.dll -exec cp {} "$out/" \;
+    find "$tmpNsw" -name 'LICENSE*' -exec cp {} "$out/eden-LICENSE.txt" \;
+  fi
+  rm -rf "$tmpNsw"
+fi
 echo
 echo "Done. Your program is in: $out"
 echo "Put your games (.gba .gbc .gb .nds, or zips of them) in the roms folder beside PokeJohn.exe, or copy one as game.gba."
 echo "Cores built: GB/GBC, GBA$([ "$dsOk" = 1 ] && echo ', DS')"
 if [ -f "$out/azahar_libretro.dll" ]; then echo "3DS core: in the build."; else echo "3DS core: NOT in the build (3DS games will not show)."; fi
+if [ -f "$out/eden_embed.dll" ]; then echo "Switch core: in the build."; else echo "Switch core: NOT in the build (Switch games will not show)."; fi
 echo "DS check: run PokeJohn.exe 2> log.txt with a DS game; log.txt should say 'secure area: was encrypted' (or nothing if the game was already decrypted)."
