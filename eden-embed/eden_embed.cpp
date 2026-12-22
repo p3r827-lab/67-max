@@ -249,10 +249,25 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
             Trace("  handheld A binding = %s", players[8].buttons[Settings::NativeButton::A].c_str());
             Trace("  handheld LStick binding = %s", players[8].analogs[Settings::NativeAnalog::LStick].c_str());
         }
-        if (type == Settings::ControllerType::RightJoycon) {
-            auto& p1 = Settings::values.players.GetValue()[0];
-            p1.analogs[Settings::NativeAnalog::RStick] = p1.analogs[Settings::NativeAnalog::LStick];
-            Trace("right Joy-Con: stick follows the left stick / arrow keys");
+        if (type == Settings::ControllerType::RightJoycon || type == Settings::ControllerType::LeftJoycon) {
+            // DOCKED mode with ONE upright Joy-Con (the way Eden PR #4808 plays Let's Go docked): no Handheld controller.
+            auto& players = Settings::values.players.GetValue();
+            auto& p1 = players[0];
+            players[8].connected = false;
+            p1.connected = true;
+            Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Docked);
+            if (type == Settings::ControllerType::RightJoycon) {
+                // A right Joy-Con has one stick (its right stick slot): feed it from the pad's left stick / arrow keys.
+                p1.analogs[Settings::NativeAnalog::RStick] = p1.analogs[Settings::NativeAnalog::LStick];
+                Trace("docked, right Joy-Con: its stick follows the left stick / arrow keys");
+            } else {
+                // A left Joy-Con has a D-pad of four buttons: they become the pad face buttons BY POSITION (right = A).
+                p1.buttons[Settings::NativeButton::DUp] = p1.buttons[Settings::NativeButton::X];
+                p1.buttons[Settings::NativeButton::DRight] = p1.buttons[Settings::NativeButton::A];
+                p1.buttons[Settings::NativeButton::DDown] = p1.buttons[Settings::NativeButton::B];
+                p1.buttons[Settings::NativeButton::DLeft] = p1.buttons[Settings::NativeButton::Y];
+                Trace("docked, left Joy-Con: its four buttons are the face buttons by position");
+            }
         }
     };
     Common::ParamPackage pad;
