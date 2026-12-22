@@ -394,6 +394,9 @@ std::map<std::string, std::string> ReadGameSettings(const std::filesystem::path&
 
 // Puts the game's own settings from normal Eden over the global ones. Call after the filesystem is set up and before
 // system.Load. The docked mode and the renderer stay ours.
+#ifdef LoadString // windows.h renames it to LoadStringA; this is Eden's own BasicSetting::LoadString
+#undef LoadString
+#endif
 void ApplyGameSettings(State& s, const std::filesystem::path& custom_dir, const std::string& game_path) {
     const auto file = s.system.GetFilesystem()->OpenFile(game_path, FileSys::OpenMode::Read);
     if (!file) return;
