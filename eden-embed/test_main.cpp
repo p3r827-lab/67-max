@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
+#include <cwchar>
 #include "eden_embed.h"
 
 // Windows virtual key -> SDL scancode (only what is needed for Eden's default bindings and common keys)
@@ -37,6 +38,14 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv && argc >= 2) WideCharToMultiByte(CP_UTF8, 0, argv[1], -1, path, sizeof path - 1, nullptr, nullptr);
+    // Optional second argument: --handheld, --pro, --dual, --left, --right (player 1 controller type). Default: automatic.
+    if (argv && argc >= 3) {
+        if (!wcscmp(argv[2], L"--pro")) eden_set_controller_type(1);
+        else if (!wcscmp(argv[2], L"--dual")) eden_set_controller_type(2);
+        else if (!wcscmp(argv[2], L"--handheld")) eden_set_controller_type(3);
+        else if (!wcscmp(argv[2], L"--left")) eden_set_controller_type(4);
+        else if (!wcscmp(argv[2], L"--right")) eden_set_controller_type(5);
+    }
     if (!path[0]) { MessageBoxA(nullptr, "Usage: eden_embed_test.exe <game file>", "eden_embed_test", MB_OK); return 1; }
 
     WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = inst; wc.lpszClassName = L"EdenEmbedTest";
