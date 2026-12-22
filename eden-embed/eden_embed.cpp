@@ -13,12 +13,14 @@
 #include <ctime>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <stop_token>
 #include <thread>
+#include <vector>
 
 #include "common/logging.h"
 #include "core/core.h"
@@ -328,6 +330,42 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
 }
 
 
+// EDEN-FOLDERS-BEGIN
+// The folders normal Eden takes updates and DLC from, read (never written) out of a copy of its qt-config.ini: its
+// "external content" folders and, unless that option is off, its game folders. Only Eden's desktop UI reads these keys.
+std::vector<std::string> ReadContentDirs(const std::filesystem::path& ini) {
+    std::vector<std::string> external, games;
+    bool from_game_dirs = true;
+    std::ifstream in(ini, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq);
+        std::string value = line.substr(eq + 1);
+        std::erase(value, '"');
+        if (key == "ext_content_from_game_dirs") from_game_dirs = value != "false";
+        if (value.empty() || !key.ends_with("\\path")) continue;
+        if (key.find("external_content_dirs\\") != std::string::npos) external.push_back(value);
+        // SDMC, UserNAND and SysNAND are Eden's own entries in the game list, not folders.
+        else if (key.find("gamedirs\\") != std::string::npos && value != "SDMC" && value != "UserNAND" &&
+                 value != "SysNAND") games.push_back(value);
+    }
+    if (from_game_dirs) external.insert(external.end(), games.begin(), games.end());
+    return external;
+}
+
+// Copies normal Eden's settings file to our own file. The original is only ever read.
+bool CopyEdenSettings(const std::filesystem::path& from, const std::filesystem::path& to) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(from, ec)) return false;
+    if (std::filesystem::equivalent(from, to, ec)) return false; // never hand Eden its own file to rewrite
+    ec.clear();
+    std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, ec);
+    return !ec;
+}
+// EDEN-FOLDERS-END
+
 void SetErr(char* err, int err_len, const std::string& text) {
     Trace("ERROR returned to host: %s", text.c_str());
     if (err == nullptr || err_len <= 0) return;
@@ -361,17 +399,35 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Core::LaunchParams lp{};
     lp.filepath = game_path;
     Trace("reading config");
-    // Eden SDL-frontend settings (sdl2-config.ini) live in OUR OWN folder, not in the real Eden config folder
-    // (%APPDATA%\eden\config), so the embed never touches the settings of the normal Eden. Keys, firmware, NAND and
-    // the shader cache stay in the normal Eden folders. Created with defaults on the first start.
+    // Settings: normal Eden's qt-config.ini is COPIED into our own folder on every start and only the copy is opened
+    // (Eden rewrites whatever file it loads). Without a normal Eden config, our own sdl2-config.ini is used.
+    // Keys, firmware, NAND, saves and the shader cache are the normal Eden ones.
     {
+        // Taken once, before the first redirect below.
+        static const std::filesystem::path normal_config = Common::FS::GetEdenPath(Common::FS::EdenPath::ConfigDir);
         std::filesystem::path sd = g_settings_dir.empty() ? (ModuleDir() / "eden_settings") : g_settings_dir;
         std::error_code ec;
         std::filesystem::create_directories(sd, ec);
         Common::FS::SetEdenPath(Common::FS::EdenPath::ConfigDir, sd);
         Trace("settings folder = %s", sd.string().c_str());
+        const std::filesystem::path source = normal_config / "qt-config.ini";
+        const std::filesystem::path copy = sd / "eden_copy.ini";
+        Settings::values.external_content_dirs.clear();
+        Settings::values.disabled_addons.clear();
+        if (CopyEdenSettings(source, copy)) {
+            Trace("copied normal Eden settings: %s", source.string().c_str());
+            Settings::values.external_content_dirs = ReadContentDirs(copy);
+            g_config = std::make_unique<SdlConfig>(Common::FS::PathToUTF8String(copy));
+        } else {
+            Trace("normal Eden settings not copied (looked for %s): using our own", source.string().c_str());
+            g_config = std::make_unique<SdlConfig>(lp.config_path);
+        }
+        // Only player 1 is ours to play; a second player set up in normal Eden would have no working input here.
+        for (std::size_t p = 1; p < 8; ++p) Settings::values.players.GetValue()[p].connected = false;
+        Trace("mod folder = %s", Common::FS::GetEdenPathString(Common::FS::EdenPath::LoadDir).c_str());
+        Trace("NAND folder (installed updates) = %s", Common::FS::GetEdenPathString(Common::FS::EdenPath::NANDDir).c_str());
+        for (const auto& dir : Settings::values.external_content_dirs) Trace("update/DLC folder = %s", dir.c_str());
     }
-    g_config = std::make_unique<SdlConfig>(lp.config_path); // saved back into that folder by eden_stop
     Core::ApplyLaunchParams(lp);
 
     Trace("system.Initialize");
