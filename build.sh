@@ -473,6 +473,10 @@ cp /mingw64/bin/SDL2.dll "$out/"
 if [ -f "$here/sprites.pjs" ]; then cp "$here/sprites.pjs" "$out/" && echo "3DS companion pictures added: sprites.pjs"; else echo "NOTE: no sprites.pjs in the repo: the 3DS companion has no Pokemon pictures"; fi
 if [ -f "$here/types.pjs" ]; then cp "$here/types.pjs" "$out/" && echo "3DS companion type badges added: types.pjs"; else echo "NOTE: no types.pjs in the repo: the 3DS companion has no type badges"; fi
 if [ -f "$here/chips3.pjs" ]; then cp "$here/chips3.pjs" "$out/" && echo "3DS companion Generation III type chips added: chips3.pjs"; fi
+# every other art file in the repo root (scenes, achievements, base and any later one)
+for f in "$here"/*.pjs; do
+  if [ -f "$f" ] && [ ! -f "$out/$(basename "$f")" ]; then cp "$f" "$out/" && echo "3DS art added: $(basename "$f")"; fi
+done
 objcopy --subsystem windows "$out/PokeJohn.exe"
 # the other MinGW files the program and the cores need
 for f in "$out"/PokeJohn.exe "$out"/*.dll; do
