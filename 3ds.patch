@@ -2594,7 +2594,7 @@ index 0000000..d6d567c
 +#endif
 diff --git a/linux/n3ds_achdata.h b/linux/n3ds_achdata.h
 new file mode 100644
-index 0000000..40624bf
+index 0000000..0e4b701
 --- /dev/null
 +++ b/linux/n3ds_achdata.h
 @@ -0,0 +1,135 @@
@@ -2604,7 +2604,7 @@ index 0000000..40624bf
 +#define N3A_COUNT 109
 +struct n3a_def { const char *name, *cond, *reward; unsigned char tier; }; /* tier 0 easy, 1 medium, 2 hard, 3 epic */
 +static const struct n3a_def N3A[N3A_COUNT] = {
-+  {"First Steps", "Open the BASE tab for the first time", "A starter base + Small Desk", 0},
++  {"First Steps", "Open the BASE tab for the first time", "Small Desk", 0},
 +  {"Roommates", "3 different Pokemon in your party while in the tab", "Small Chair", 0},
 +  {"Full House", "A party of 6", "Pokemon Chair", 0},
 +  {"Welcome Home", "Place 3 pieces of furniture in the base", "Red Brick", 0},
@@ -3500,10 +3500,10 @@ index 0000000..9bdc22e
 +#endif
 diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
 new file mode 100644
-index 0000000..269f13f
+index 0000000..15bc49d
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,832 @@
+@@ -0,0 +1,858 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -3551,6 +3551,7 @@ index 0000000..269f13f
 +#define NA_SLOTS 8
 +static int n3dsCompScreen; /* 0 the party, 1 the Pokedex, 2 the awards, 3 the base (tabs in the header) */
 +static int n3dsDexScroll, n3dsDexSel; /* the Pokedex's first row shown, the one picked */
++static int n3dsWxForce;     /* weather preview: 0 = as the game / the place says, else an N3W_ kind (a click on the Pokedex's place name) */
 +static unsigned n3dsWxAddr; /* wxaddr= in 3ds_layout.ini: where the battle's weather byte is (0 = not known, no battle weather) */
 +static int n3dsWxBattle;
 +static bool n3dsAnimOn = true; /* the motion itself (the companion's own switch F9 still covers everything) */
@@ -3836,6 +3837,10 @@ index 0000000..269f13f
 +    return;
 +  }
 +  if (n3dsCompScreen == 1) { /* the Pokedex: a click picks a picture */
++    if (cy < 44 && cx < 200) { /* the place name: cycles a weather preview (off, rain, sand, sun, hail, fog, ash) */
++      n3dsWxForce = (n3dsWxForce + 1) % N3W_COUNT;
++      return;
++    }
 +    const int col = (cx - 4) / 52, r = (cy - 44) / 36;
 +    if (cx >= 4 && cx < 316 && cy >= 44 && r < 4 && col < 6 && n3dsDexScroll * 6 + r * 6 + col < n3dsDexEncN)
 +    {
@@ -4003,10 +4008,23 @@ index 0000000..269f13f
 +    }
 +}
 +
++/* The Pokedex screen's backdrop by the kind of place (n3ds_dex_env): a flat colour (grass green, water blue, mountain grey,
++ * town violet), warmer in the evening and darker at night by the PC clock. No pictures. Drawn first: the grid and the text go over it. */
++static void n3ds_dex_scene(struct pd_canvas *c, int env) {
++  static const uint32_t TINT[] = {NC_BG, 0x1D3422u, 0x172C44u, 0x2E2A36u, 0x2A2840u};
++  int mr, mg, mb;
++  n3w_tod(&mr, &mg, &mb);
++  const uint32_t v = TINT[env];
++  const int r = (int)(v >> 16 & 255) * mr >> 8, g = (int)(v >> 8 & 255) * mg >> 8, b = (int)(v & 255) * mb >> 8;
++  pd_fill(c, 0, 22, c->w, c->h - 22, (uint32_t)(r << 16 | g << 8 | b));
++}
++
 +/* The battle's weather: the byte at wxaddr= (1 sun, 2 rain, 3 sandstorm, 4 hail, 5 fog: a GUESS until checked on the game, the
-+ * value is logged when it changes). 0 = none / not known. */
++ * value is logged when it changes), or the preview. 0 = none / not known. */
 +static int n3ds_wx_battle(void) {
 +  static int tick, last = -1;
++  if (n3dsWxForce)
++    return n3dsWxForce;
 +  if (!n3dsWxAddr)
 +    return 0;
 +  if (tick++ % 30 == 0) {
@@ -4072,6 +4090,7 @@ index 0000000..269f13f
 +    n3ds_dex_zone(n3dsDexZone);
 +    n3dsDexScroll = n3dsDexSel = 0;
 +  }
++  n3ds_dex_scene(c, n3ds_dex_env());
 +  /* where, and how many live here */
 +  if (n3dsDexPlace[0])
 +    snprintf(t, sizeof t, "%s", n3dsDexPlace);
@@ -4177,7 +4196,14 @@ index 0000000..269f13f
 +    }
 +    n3dsDexBurst--;
 +  }
-+  n3ds_wx_draw(c, n3ds_dex_weather(), 0, 22, c->w, c->h - 22, n3dsAnimOn ? n3dsAnimClock : 0);
++  {
++    const int wx = n3dsWxForce ? n3dsWxForce : n3ds_dex_weather();
++    n3ds_wx_draw(c, wx, 0, 22, c->w, c->h - 22, n3dsAnimOn ? n3dsAnimClock : 0);
++    if (n3dsWxForce) { /* a click on the place name brought it: say so */
++      snprintf(t, sizeof t, "PREVIEW %s", N3W_NAME[n3dsWxForce]);
++      n3t_f3_draw(c, 6, 39, t, NC_YELLOW, 1);
++    }
++  }
 +}
 +
 +#include "n3ds_ach.h" /* the awards screen (the achievements tree) */
@@ -6023,10 +6049,10 @@ index 0000000..6127ac4
 +#endif
 diff --git a/linux/n3ds_scenes.h b/linux/n3ds_scenes.h
 new file mode 100644
-index 0000000..cbc96bb
+index 0000000..a3d65ac
 --- /dev/null
 +++ b/linux/n3ds_scenes.h
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,303 @@
 +/* PokeJohn: scenery and weather for the 3DS companion screen.
 + *
 + * scenes.pjs (optional, beside types.pjs, made by make_scenes.py from pret/pokeemerald: LOCAL ONLY, never in the public repo)
@@ -6313,10 +6339,9 @@ index 0000000..cbc96bb
 +      }
 +  } else if (kind == N3W_FOG) {
 +    const struct n3w_spr *s = n3w_sprite(3);
-+    if (s) /* Emerald's horizontal fog: drifts left 1 px every 4 frames, 5/16 over the page so the text stays readable */
-+      n3w_tile(c, s, t / 4, 0, x0, y0, w, h, 80);
-+    else
-+      n3w_rect(c, x0, y0, w, h, 0xC8D0D8u, 70);
++    n3w_rect(c, x0, y0, w, h, 0xC8D0D8u, 70);
++    if (s)
++      n3w_tile(c, s, t / 3, t / 6, x0, y0, w, h, 160);
 +  } else if (kind == N3W_HAIL) {
 +    n3w_rect(c, x0, y0, w, h, 0x303C58u, 45);
 +    for (int i = 0; i < 30; i++) {
@@ -14676,10 +14701,10 @@ index 0e1566c..186c183 100644
      }
 diff --git a/linux/n3ds_base.h b/linux/n3ds_base.h
 new file mode 100644
-index 0000000..dbba756
+index 0000000..020e335
 --- /dev/null
 +++ b/linux/n3ds_base.h
-@@ -0,0 +1,1047 @@
+@@ -0,0 +1,1042 @@
 +/* PokeJohn: the companion's BASE screen: a Gen III secret base as a small mini game. One active base (a room of the 24 secret-base
 + * layouts, unlocked by reaching the routes where it can be dug), furniture that comes only from the AWARDS (each piece once), a
 + * decorate menu in the style of the game's, and the party walking about. Part of the companion: nothing runs while the master
@@ -14814,10 +14839,7 @@ index 0000000..dbba756
 +  return px;
 +}
 +
-+#define N3B_STARTER 0 /* RED CAVE, 11 x 9: given by the first BASE award */
 +static bool n3b_unlocked(int r) {
-+  if (r == N3B_STARTER && n3aHave[0])
-+    return true;
 +  for (const short *p = N3B_ROUTES[r]; *p; p++)
 +    if (*p > 0 && *p < 160 && n3bRoutes[*p])
 +      return true;
@@ -15215,7 +15237,7 @@ index 0000000..dbba756
 +    x += (q->w * 16 - q->pw) / 2, y += q->h * 16 - q->ph - lift;
 +  }
 +  if (pic) {
-+    n3b_blit(c, x, y, pic, q->pw, q->ph, q->perm != N3B_SPRITE);
++    n3b_blit(c, x, y, pic, q->pw, q->ph, false);
 +  } else { /* no pictures: a coloured block */
 +    pd_fill(c, ox + ax * 16 + 1, oy + ay * 16 + 1, q->w * 16 - 2, q->h * 16 - 2, q->cat == N3B_POSTER ? 0xC8B070u : 0x7A5A3Cu);
 +  }
@@ -15334,8 +15356,6 @@ index 0000000..dbba756
 +    if (!have && n3bSeenN < 3)
 +      n3bSeenSp[n3bSeenN++] = n3dsParty[i].species;
 +  }
-+  if (n3bRoom < 0 && n3aHave[0]) /* no base yet: move into the starter one */
-+    n3b_set_room(N3B_STARTER);
 +  if (n3bRoom < 0 || n3bMode == 3) {
 +    n3b_picker(c);
 +    if (n3bQN > 0 && n3bQAge++ > 200) {
@@ -15480,7 +15500,7 @@ index 0000000..dbba756
 +        const int sw = q->pw > 22 ? 22 : q->pw, sh = q->ph > 22 ? 22 : q->ph; /* big ones are cut to the slot */
 +        const int sx = (q->pw - sw) / 2, sy = (q->ph - sh) / 2;
 +        pd_clip(c, x + 2, 207, 22, 22);
-+        n3b_blit(c, x + 13 - sw / 2 - sx, 218 - sh / 2 - sy, pic, q->pw, q->ph, q->perm != N3B_SPRITE);
++        n3b_blit(c, x + 13 - sw / 2 - sx, 218 - sh / 2 - sy, pic, q->pw, q->ph, false);
 +        pd_unclip(c);
 +      } else
 +        pd_text(c, x + 8, 211, "?", NC_ORANGE, PD_NO_SHADOW);
@@ -15493,7 +15513,7 @@ index 0000000..dbba756
 +      if (pic) {
 +        pd_clip(c, 162, 207, 22, 22);
 +        const int sw = q->pw > 22 ? 22 : q->pw, sh = q->ph > 22 ? 22 : q->ph;
-+        n3b_blit(c, 173 - sw / 2 - (q->pw - sw) / 2, 218 - sh / 2 - (q->ph - sh) / 2, pic, q->pw, q->ph, q->perm != N3B_SPRITE);
++        n3b_blit(c, 173 - sw / 2 - (q->pw - sw) / 2, 218 - sh / 2 - (q->ph - sh) / 2, pic, q->pw, q->ph, false);
 +        pd_unclip(c);
 +      }
 +      pd_text_fit(c, 192, 206, 114, q->name, 0xFFFFFFu, PD_NO_SHADOW);
