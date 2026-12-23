@@ -53,6 +53,7 @@ import common;
 import common.settings;
 import common.fs;
 import common.frontend;
+import network;
 
 #include "eden_embed.h"
 
@@ -460,6 +461,10 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Common::Log::Start();
     Trace("log started; Eden log folder = %s", (ModuleDir() / "eden_logs").string().c_str());
 
+    // Desktop Eden sets this up at start; eden-cli does not, and both eden-cli and we crash in Pokemon Sword with
+    // "Network isn't initialized" earlier in the log. Undone in eden_stop.
+    Trace("network init: %s", Network::Init() ? "ok" : "failed");
+
     Core::LaunchParams lp{};
     lp.filepath = game_path;
     Trace("reading config");
@@ -555,6 +560,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Service::AM::FrontendAppletParameters load_parameters{
         .applet_id = Service::AM::AppletId::Application,
     };
+    Settings::LogSettings(); // every setting in effect goes into Eden's log, as desktop Eden does
     Trace("system.Load (starts the renderer and the game)");
     const Core::SystemResultStatus result = s.system.Load(*s.window, lp.filepath, load_parameters);
     switch (result) {
@@ -707,6 +713,7 @@ EDEN_API void eden_stop(void) {
     } catch (...) {
     }
     g_state.reset();
+    Network::Shutdown();
     g_config.reset(); // writes the settings into the embed settings folder
 }
 
