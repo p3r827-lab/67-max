@@ -165,6 +165,7 @@ void InstallCrashCatchers() {
 }
 
 struct State {
+    FileSys::ManualContentProvider running_game; // declared first: must outlive the system, which points at it
     Core::System system{};
     InputCommon::InputSubsystem input_subsystem{};
     std::unique_ptr<EmbedWindow> window;
@@ -548,8 +549,17 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     Trace("set up filesystem");
     s.system.SetContentProvider(std::make_unique<FileSys::ContentProviderUnion>());
     s.system.SetFilesystem(std::make_shared<FileSys::RealVfsFilesystem>());
+    // Desktop Eden registers the games in its list here, so a running game finds its own base data (title, version,
+    // languages...). eden-cli does not: Pokemon Sword then crashes right after loading its DLC (null pointer).
+    s.system.RegisterContentProvider(FileSys::ContentProviderUnionSlot::FrontendManual, &s.running_game);
     s.system.GetFileSystemController().CreateFactories(*s.system.GetFilesystem());
     s.system.GetUserChannel().clear();
+
+    {
+        const auto file = s.system.GetFilesystem()->OpenFile(lp.filepath, FileSys::OpenMode::Read);
+        const bool added = file && s.running_game.AddEntriesFromContainer(file);
+        Trace("game registered as content: %s", added ? "yes" : "no");
+    }
 
     if (!g_custom_dir.empty()) {
         ApplyGameSettings(s, g_custom_dir, lp.filepath);
