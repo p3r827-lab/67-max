@@ -14701,10 +14701,10 @@ index 0e1566c..186c183 100644
      }
 diff --git a/linux/n3ds_base.h b/linux/n3ds_base.h
 new file mode 100644
-index 0000000..020e335
+index 0000000..8414cea
 --- /dev/null
 +++ b/linux/n3ds_base.h
-@@ -0,0 +1,1042 @@
+@@ -0,0 +1,1047 @@
 +/* PokeJohn: the companion's BASE screen: a Gen III secret base as a small mini game. One active base (a room of the 24 secret-base
 + * layouts, unlocked by reaching the routes where it can be dug), furniture that comes only from the AWARDS (each piece once), a
 + * decorate menu in the style of the game's, and the party walking about. Part of the companion: nothing runs while the master
@@ -14839,7 +14839,10 @@ index 0000000..020e335
 +  return px;
 +}
 +
++#define N3B_STARTER 0 /* RED CAVE, 11 x 9: given by the first BASE award */
 +static bool n3b_unlocked(int r) {
++  if (r == N3B_STARTER && n3aHave[0])
++    return true;
 +  for (const short *p = N3B_ROUTES[r]; *p; p++)
 +    if (*p > 0 && *p < 160 && n3bRoutes[*p])
 +      return true;
@@ -15324,8 +15327,8 @@ index 0000000..020e335
 +    pd_text_right(c, 307, 224, "BACK", NC_ORANGE, PD_NO_SHADOW);
 +  if (n3bQN > 0)
 +    pd_text_fit(c, 13, 222, 230, n3bQ[0], 0xE6C878u, PD_NO_SHADOW);
-+  else if (found == 0)
-+    pd_text_fit(c, 13, 222, 290, "Reach a route with a secret base (110, 111, 113...)", 0xE6C878u, PD_NO_SHADOW);
++  else if (found <= 1)
++    pd_text_fit(c, 13, 222, 290, "Reach routes with secret bases (110, 111, 114, 116...) to find more", 0xE6C878u, PD_NO_SHADOW);
 +}
 +
 +static void n3ds_comp_base(struct pd_canvas *c) {
@@ -15356,6 +15359,8 @@ index 0000000..020e335
 +    if (!have && n3bSeenN < 3)
 +      n3bSeenSp[n3bSeenN++] = n3dsParty[i].species;
 +  }
++  if (n3bRoom < 0 && n3aHave[0]) /* no base yet: move into the starter one */
++    n3b_set_room(N3B_STARTER);
 +  if (n3bRoom < 0 || n3bMode == 3) {
 +    n3b_picker(c);
 +    if (n3bQN > 0 && n3bQAge++ > 200) {
