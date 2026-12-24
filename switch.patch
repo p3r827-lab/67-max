@@ -156,10 +156,10 @@ index 07edc22..fd4c02e 100644
    if (rom_zipped(path)) {
 diff --git a/linux/switch_eden.h b/linux/switch_eden.h
 new file mode 100644
-index 0000000..44ba870
+index 0000000..4d9f24b
 --- /dev/null
 +++ b/linux/switch_eden.h
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,372 @@
 +/* Nintendo Switch games (Pokemon only) through eden_embed.dll, a build of the Eden emulator (GPL-3.0-or-later,
 + * https://git.eden-emu.dev/eden-emu/eden; wrapper source in the repo's eden-embed/ folder). Eden runs inside this
 + * process and draws with Vulkan into a window of its own made here, so the host's renderer is never touched.
@@ -167,6 +167,7 @@ index 0000000..44ba870
 +#ifndef PD_SWITCH_EDEN_H
 +#define PD_SWITCH_EDEN_H
 +#include <ctype.h>
++#include "pd_font.h"
 +
 +static bool sw_file(const char *path) {
 +  const char *e = strrchr(path, '.');
@@ -207,6 +208,145 @@ index 0000000..44ba870
 +typedef void (*sw_stop_fn)(void);
 +typedef void (*sw_key_fn)(int, int);
 +typedef void (*sw_dir_fn)(const char *);
++typedef void (*sw_click_fn)(int, int);
++typedef void (*sw_text_fn)(int, char *, int);
++
++/* ---- the bar over the game: Eden's settings in PokeJohn's font, the menu button on the right ----
++ * Eden draws into a child window below it, so the bar is plain GDI on the window itself. */
++enum { SW_REFRESH = 0, SW_VOLUME = 7, SW_MENU = 8, SW_ITEMS = 9 };
++static struct { int x, w; } swChip[SW_ITEMS]; // where each button was last drawn; w 0 = not there
++
++static const struct pd_glyph *sw_glyph(char ch) {
++  for (int i = 0; i < pd_font_glyph_count; i++)
++    if (pd_font_glyphs[i].codepoint == (unsigned char)ch)
++      return &pd_font_glyphs[i];
++  return NULL;
++}
++
++static int sw_text_w(const char *t) {
++  int w = 0;
++  for (; *t; t++) {
++    const struct pd_glyph *g = sw_glyph(*t);
++    w += g ? g->advance : 4;
++  }
++  return w;
++}
++
++static void sw_rect(uint32_t *px, int barW, int barH_, int x, int y, int w, int h, uint32_t c) {
++  for (int j = y < 0 ? 0 : y; j < y + h && j < barH_; j++)
++    for (int i = x < 0 ? 0 : x; i < x + w && i < barW; i++)
++      px[j * barW + i] = c;
++}
++
++/* [y] is where the capitals start (row 4 of the 16 px cell). */
++static void sw_draw_text(uint32_t *px, int barW, int barH_, int x, int y, const char *t, uint32_t c, int s) {
++  for (; *t; t++) {
++    const struct pd_glyph *g = sw_glyph(*t);
++    if (!g) {
++      x += 4 * s;
++      continue;
++    }
++    for (int r = 0; r < PD_FONT_HEIGHT; r++)
++      for (int b = 0; b < 16; b++)
++        if (g->rows[r] >> b & 1)
++          sw_rect(px, barW, barH_, x + b * s, y + (r - 4) * s, s, s, c);
++    x += g->advance * s;
++  }
++}
++
++static int sw_bar_scale(SDL_Window *gw, int clientH) {
++  return (SDL_GetWindowFlags(gw) & SDL_WINDOW_FULLSCREEN) ? 0 : clientH >= 1000 ? 2 : 1;
++}
++#define SW_BAR_H 26 // at scale 1
++
++static void sw_bar_draw(HWND hwnd, int barW, int s, sw_text_fn text) {
++  const int barH_ = SW_BAR_H * s;
++  if (barW <= 0 || !s)
++    return;
++  uint32_t *px = (uint32_t *)malloc((size_t)barW * barH_ * 4);
++  if (!px)
++    return;
++  sw_rect(px, barW, barH_, 0, 0, barW, barH_, 0x262626);
++  memset(swChip, 0, sizeof swChip);
++  const int chipY = 4 * s, chipH = 18 * s;
++  int x = 4 * s;
++  for (int id = SW_REFRESH; id <= SW_VOLUME; id++) {
++    char label[48] = "";
++    int w;
++    if (id == SW_REFRESH) {
++      w = 20 * s;
++    } else {
++      text(id, label, sizeof label);
++      if (!label[0])
++        continue;
++      w = (sw_text_w(label) + 9) * s;
++    }
++    if (x + w > barW - 30 * s) // a narrow window: the rest is left out rather than drawn under the menu button
++      break;
++    sw_rect(px, barW, barH_, x + s, chipY, w - 2 * s, chipH, 0x3A3A3A);
++    sw_rect(px, barW, barH_, x, chipY + s, w, chipH - 2 * s, 0x3A3A3A);
++    if (id == SW_REFRESH) { // a circling arrow, 9 x 9
++      static const uint16_t ARROW[9] = {0x17C, 0x182, 0x1C1, 0x001, 0x001, 0x001, 0x101, 0x082, 0x07C};
++      for (int r = 0; r < 9; r++)
++        for (int b = 0; b < 9; b++)
++          if (ARROW[r] >> b & 1)
++            sw_rect(px, barW, barH_, x + (5 + b) * s, chipY + (4 + r) * s, s, s, 0xCFCFCF);
++    } else {
++      sw_draw_text(px, barW, barH_, x + 5 * s, chipY + 4 * s, label, id == 1 || id == 2 ? 0xFF9D00 : 0xCFCFCF, s);
++    }
++    swChip[id].x = x;
++    swChip[id].w = w;
++    x += w + 3 * s;
++  }
++  swChip[SW_MENU].w = 26 * s;
++  swChip[SW_MENU].x = barW - 28 * s;
++  for (int i = 0; i < 3; i++)
++    sw_rect(px, barW, barH_, swChip[SW_MENU].x + 7 * s, (8 + i * 5) * s, 13 * s, s, 0xAAAAAA);
++  BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), barW, -barH_, 1, 32, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
++  HDC dc = GetDC(hwnd);
++  SetDIBitsToDevice(dc, 0, 0, (DWORD)barW, (DWORD)barH_, 0, 0, 0, (UINT)barH_, px, &bi, DIB_RGB_COLORS);
++  ReleaseDC(hwnd, dc);
++  free(px);
++}
++
++static int sw_bar_hit(int x, int y, int s) {
++  if (!s || y < 0 || y >= SW_BAR_H * s)
++    return -1;
++  for (int i = 0; i < SW_ITEMS; i++)
++    if (swChip[i].w && x >= swChip[i].x && x < swChip[i].x + swChip[i].w)
++      return i;
++  return -1;
++}
++
++/* The menu button's list. Returns 1 fullscreen, 2 leave the game, 0 nothing. */
++static int sw_menu(HWND hwnd, int s) {
++  HMENU m = CreatePopupMenu();
++  AppendMenuA(m, MF_STRING, 3, "Resume");
++  AppendMenuA(m, MF_STRING, 1, "Fullscreen\tF11");
++  AppendMenuA(m, MF_SEPARATOR, 0, NULL);
++  AppendMenuA(m, MF_STRING, 2, "Exit game\tEsc");
++  POINT p = {swChip[SW_MENU].x + swChip[SW_MENU].w, SW_BAR_H * s};
++  ClientToScreen(hwnd, &p);
++  const int pick = (int)TrackPopupMenu(m, TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, hwnd, NULL);
++  DestroyMenu(m);
++  return pick;
++}
++
++/* The child window Eden draws into. */
++static HWND sw_child(HWND parent) {
++  static bool made;
++  if (!made) {
++    WNDCLASSW wc = {0};
++    wc.lpfnWndProc = DefWindowProcW;
++    wc.hInstance = GetModuleHandleW(NULL);
++    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
++    wc.lpszClassName = L"PokeJohnEden";
++    made = RegisterClassW(&wc) != 0;
++  }
++  SetWindowLongPtrW(parent, GWL_STYLE, GetWindowLongPtrW(parent, GWL_STYLE) | WS_CLIPCHILDREN);
++  return CreateWindowExW(0, L"PokeJohnEden", L"", WS_CHILD | WS_VISIBLE, 0, 0, 16, 16, parent, NULL,
++                         GetModuleHandleW(NULL), NULL);
++}
 +
 +static void sw_error(const char *text) {
 +  appError = 1;
@@ -225,6 +365,8 @@ index 0000000..44ba870
 +  static sw_stop_fn stop;
 +  static sw_key_fn key;
 +  static sw_dir_fn setDir;
++  static sw_click_fn click;
++  static sw_text_fn label;
 +  wchar_t wide[2048];
 +  char text[768];
 +  if (!dll) {
@@ -242,6 +384,8 @@ index 0000000..44ba870
 +    stop = (sw_stop_fn)(void *)GetProcAddress(dll, "eden_stop");
 +    key = (sw_key_fn)(void *)GetProcAddress(dll, "eden_key");
 +    setDir = (sw_dir_fn)(void *)GetProcAddress(dll, "eden_set_settings_dir");
++    click = (sw_click_fn)(void *)GetProcAddress(dll, "eden_option_click");
++    label = (sw_text_fn)(void *)GetProcAddress(dll, "eden_option_text");
 +  }
 +  if (!start || !resize || !isRunning || !stop || !key) {
 +    sw_error("eden_embed.dll is too old: replace it with a newer build.");
@@ -278,12 +422,22 @@ index 0000000..44ba870
 +  SDL_HideWindow(window);
 +  SDL_RaiseWindow(gw);
 +  SDL_PumpEvents();
-+  HWND hwnd = info.info.win.window;
++  HWND top = info.info.win.window;
++  HWND hwnd = sw_child(top); // Eden's picture
++  if (!hwnd) {
++    SDL_DestroyWindow(gw);
++    SDL_ShowWindow(window);
++    sw_error("The game window could not be made.");
++    return;
++  }
++  const bool haveBar = click && label; // an older eden_embed.dll has no settings to show
 +  RECT rc;
-+  GetClientRect(hwnd, &rc);
++  GetClientRect(top, &rc);
 +  int cw = rc.right, ch = rc.bottom;
++  int bs = haveBar ? sw_bar_scale(gw, ch) : 0;
++  MoveWindow(hwnd, 0, SW_BAR_H * bs, cw, ch - SW_BAR_H * bs, TRUE);
 +  char err[512] = "Eden gave no reason.";
-+  if (start(utf8, hwnd, cw, ch, err, sizeof err) != 0) {
++  if (start(utf8, hwnd, cw, ch - SW_BAR_H * bs, err, sizeof err) != 0) {
 +    SDL_DestroyWindow(gw);
 +    SDL_ShowWindow(window);
 +    snprintf(text, sizeof text, "%s\n\nDetails: eden_embed.log beside PokeJohn.exe.", err);
@@ -291,32 +445,70 @@ index 0000000..44ba870
 +    return;
 +  }
 +  bool done = false;
-+  Uint32 comboSince = 0;
++  Uint32 comboSince = 0, drawn = 0;
 +  while (!done && isRunning()) {
 +    SDL_Event e;
++    bool redraw = false, toggleFull = false;
 +    while (SDL_PollEvent(&e)) {
 +      if (e.type == SDL_QUIT) {
 +        running = 0;
 +        done = true;
-+      } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
-+                 e.window.windowID == SDL_GetWindowID(gw)) {
-+        done = true;
++      } else if (e.type == SDL_WINDOWEVENT && e.window.windowID == SDL_GetWindowID(gw)) {
++        if (e.window.event == SDL_WINDOWEVENT_CLOSE)
++          done = true;
++        redraw = true;
 +      } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
 +        if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)
 +          done = true;
 +        else if (e.key.keysym.scancode == SDL_SCANCODE_F11)
-+          SDL_SetWindowFullscreen(gw, (SDL_GetWindowFlags(gw) & SDL_WINDOW_FULLSCREEN) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++          toggleFull = true;
 +        else
 +          key((int)e.key.keysym.scancode, 1);
 +      } else if (e.type == SDL_KEYUP) {
 +        key((int)e.key.keysym.scancode, 0);
++      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.windowID == SDL_GetWindowID(gw) && bs &&
++                 (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)) {
++        POINT p; // real pixels, whatever the display scaling
++        GetCursorPos(&p);
++        ScreenToClient(top, &p);
++        const int hit = sw_bar_hit(p.x, p.y, bs);
++        if (hit == SW_MENU) {
++          const int pick = sw_menu(top, bs);
++          if (pick == 1)
++            toggleFull = true;
++          else if (pick == 2)
++            done = true;
++          redraw = true;
++        } else if (hit >= 0) {
++          // left = next, right = previous; the volume button: left = mute on/off
++          click(hit, e.button.button == SDL_BUTTON_RIGHT ? -1 : hit == SW_VOLUME ? 0 : 1);
++          redraw = true;
++        }
++      } else if (e.type == SDL_MOUSEWHEEL && e.wheel.windowID == SDL_GetWindowID(gw) && bs && e.wheel.y) {
++        POINT p;
++        GetCursorPos(&p);
++        ScreenToClient(top, &p);
++        if (sw_bar_hit(p.x, p.y, bs) == SW_VOLUME) {
++          click(SW_VOLUME, e.wheel.y > 0 ? 1 : -1);
++          redraw = true;
++        }
 +      }
 +    }
-+    GetClientRect(hwnd, &rc);
-+    if ((rc.right != cw || rc.bottom != ch) && rc.right > 0 && rc.bottom > 0) {
++    if (toggleFull)
++      SDL_SetWindowFullscreen(gw, (SDL_GetWindowFlags(gw) & SDL_WINDOW_FULLSCREEN) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++    GetClientRect(top, &rc);
++    const int nbs = haveBar ? sw_bar_scale(gw, rc.bottom) : 0;
++    if ((rc.right != cw || rc.bottom != ch || nbs != bs) && rc.right > 0 && rc.bottom > SW_BAR_H * nbs) {
 +      cw = rc.right;
 +      ch = rc.bottom;
-+      resize(cw, ch);
++      bs = nbs;
++      MoveWindow(hwnd, 0, SW_BAR_H * bs, cw, ch - SW_BAR_H * bs, TRUE);
++      resize(cw, ch - SW_BAR_H * bs);
++      redraw = true;
++    }
++    if (bs && (redraw || SDL_GetTicks() - drawn > 250)) {
++      sw_bar_draw(top, cw, bs, label);
++      drawn = SDL_GetTicks();
 +    }
 +    /* Controller: hold Share/Back + Options/Start for 1.5 s to leave the game. */
 +    if (controller && SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_BACK) &&
