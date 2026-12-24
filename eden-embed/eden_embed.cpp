@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <cwchar>
@@ -40,6 +41,9 @@
 #include "input_common/drivers/keyboard.h"
 #include "input_common/main.h"
 #include "video_core/gpu.h"
+#ifdef HAS_RESHADE
+#include "video_core/post_processing/fx_preset.h"
+#endif
 #include "video_core/rasterizer_interface.h"
 #include "video_core/renderer_base.h"
 #include "yuzu_cmd/sdl_config.h"
@@ -183,6 +187,7 @@ std::filesystem::path g_custom_dir; // normal Eden's per-game settings (read onl
 // Controller type override set by the host before eden_start: 0 = automatic, 1 = Pro, 2 = dual Joy-Con,
 // 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
 std::atomic<int> g_controller_override{0};
+std::atomic<bool> g_want_handheld{false}; // the bar's DOCKED / HANDHELD button
 
 // Pokemon: Let's Go Pikachu / Eevee (title ids 010003F003A34000 / 0100187003A36000; updates end in ...800) refuse a
 // Pro Controller and dual Joy-Cons ("Controller type N is not supported. Disconnecting controller"): they take the
@@ -199,9 +204,10 @@ bool IsLetsGoPath(const std::string& path) {
 void ArrangeForType(Settings::ControllerType type) {
     if (type != Settings::ControllerType::Handheld) {
         // Docked is the default; this also undoes a "handheld" value saved in the settings file by an earlier run.
-        Settings::values.use_docked_mode.SetValue(Settings::ConsoleMode::Docked);
+        Settings::values.use_docked_mode.SetValue(g_want_handheld ? Settings::ConsoleMode::Handheld
+                                                                   : Settings::ConsoleMode::Docked);
         Settings::values.players.GetValue()[8].connected = false;
-        Trace("console mode: docked");
+        Trace("console mode: %s", g_want_handheld ? "handheld" : "docked");
     }
     if (type == Settings::ControllerType::Handheld) {
         // Same as choosing "Handheld" for player 1 in Eden's controls: the Handheld slot (settings index 8)
@@ -281,7 +287,10 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
     case 4: type = Settings::ControllerType::LeftJoycon; why = "set by host: left Joy-Con"; break;
     case 5: type = Settings::ControllerType::RightJoycon; why = "set by host: right Joy-Con"; break;
     default:
-        if (IsLetsGoPath(game_path)) {
+        if (IsLetsGoPath(game_path) && g_want_handheld) {
+            type = Settings::ControllerType::Handheld;
+            why = "Let's Go, handheld: Handheld controller";
+        } else if (IsLetsGoPath(game_path)) {
             // Docked with one upright right Joy-Con (tested: keyboard and pad work). Handheld stays available (type 3).
             type = Settings::ControllerType::RightJoycon;
             why = "Let's Go detected: docked, single right Joy-Con";
@@ -427,6 +436,78 @@ void ApplyGameSettings(State& s, const std::filesystem::path& custom_dir, const 
     }
 }
 
+// ---- the bar's buttons (GPU accuracy, console mode, filter, anti-aliasing, FX, volume) ----
+// Choices are kept in bar.ini in our settings folder and put back on top of the imported Eden settings at each start.
+struct BarValues {
+    int accuracy, handheld, filter, aa, fx, volume, muted;
+    std::string fx_preset;
+};
+BarValues g_bar_base{}; // what the imported settings said, for the refresh button
+std::filesystem::path g_bar_file;
+std::string g_game_path;
+
+BarValues ReadBarValues() {
+    BarValues v{};
+    v.accuracy = static_cast<int>(Settings::values.gpu_accuracy.GetValue());
+    v.handheld = g_want_handheld ? 1 : 0;
+    v.filter = static_cast<int>(Settings::values.scaling_filter.GetValue());
+    v.aa = static_cast<int>(Settings::values.anti_aliasing.GetValue());
+    v.fx = Settings::values.post_shader_enabled.GetValue() ? 1 : 0;
+    v.volume = Settings::values.volume.GetValue();
+    v.muted = Settings::values.audio_muted.GetValue() ? 1 : 0;
+#ifdef HAS_RESHADE
+    v.fx_preset = VideoCore::GetActiveFxPreset();
+#endif
+    return v;
+}
+
+void WriteBarValues(const BarValues& v) {
+    Settings::values.gpu_accuracy.SetValue(static_cast<Settings::GpuAccuracy>(v.accuracy));
+    Settings::values.scaling_filter.SetValue(static_cast<Settings::ScalingFilter>(v.filter));
+    Settings::values.anti_aliasing.SetValue(static_cast<Settings::AntiAliasing>(v.aa));
+#ifdef HAS_RESHADE
+    if (!v.fx_preset.empty()) VideoCore::ApplyFxPreset(v.fx_preset);
+#endif
+    Settings::values.post_shader_enabled.SetValue(v.fx != 0);
+    Settings::values.volume.SetValue(static_cast<u8>(v.volume));
+    Settings::values.audio_muted.SetValue(v.muted != 0);
+}
+
+void SaveBar() {
+    const BarValues v = ReadBarValues();
+    std::ofstream out(g_bar_file, std::ios::trunc);
+    out << v.accuracy << ' ' << v.handheld << ' ' << v.filter << ' ' << v.aa << ' ' << v.fx << ' ' << v.volume << ' '
+        << v.muted << '\n' << v.fx_preset << '\n';
+}
+
+// Fills v from bar.ini; false when there is none or it is damaged (then v is unchanged).
+bool LoadBar(BarValues& v) {
+    std::ifstream in(g_bar_file);
+    BarValues r{};
+    if (!(in >> r.accuracy >> r.handheld >> r.filter >> r.aa >> r.fx >> r.volume >> r.muted)) return false;
+    if (r.accuracy < 0 || r.accuracy > 1 || r.filter < 0 || r.filter > 14 || r.aa < 0 || r.aa > 2 || r.volume < 0 ||
+        r.volume > 200) return false;
+    std::string rest;
+    std::getline(in, rest);
+    std::getline(in, r.fx_preset);
+    v = r;
+    return true;
+}
+
+// DOCKED <-> HANDHELD while the game runs: controllers are arranged again and the game is told.
+void SetHandheld(State& s, bool handheld) {
+    if (handheld == g_want_handheld.load()) return;
+    g_want_handheld = handheld;
+    g_hotplug_ready = false;
+    g_pad_mapped = false;
+    ApplyControllerMapping(s, g_game_path);
+    s.system.ApplySettings();
+    Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
+    s.system.HIDCore().ReloadInputDevices();
+    s.system.GetAppletManager().OperationModeChanged();
+    g_hotplug_ready = true;
+}
+
 void SetErr(char* err, int err_len, const std::string& text) {
     Trace("ERROR returned to host: %s", text.c_str());
     if (err == nullptr || err_len <= 0) return;
@@ -480,6 +561,7 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         std::filesystem::create_directories(sd, ec);
         Common::FS::SetEdenPath(Common::FS::EdenPath::ConfigDir, sd);
         Trace("settings folder = %s", sd.string().c_str());
+        g_bar_file = sd / "bar.ini";
         const std::filesystem::path source = normal_config / "qt-config.ini";
         const std::filesystem::path copy = sd / "eden_copy.ini";
         Settings::values.external_content_dirs.clear();
@@ -537,6 +619,11 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         }
     });
     Trace("input event pump started");
+    g_game_path = game_path;
+    {
+        BarValues saved{};
+        g_want_handheld = LoadBar(saved) && saved.handheld != 0;
+    }
     ApplyControllerMapping(s, game_path);
     Trace("create embed window");
     s.window = std::make_unique<EmbedWindow>(hwnd, width, height);
@@ -565,6 +652,19 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         ApplyGameSettings(s, g_custom_dir, lp.filepath);
         s.system.ApplySettings();
         Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
+    }
+
+    {
+        // The bar's saved choices go on top of the imported (and per-game) settings.
+        g_bar_base = ReadBarValues();
+        g_bar_base.handheld = 0;
+        BarValues saved{};
+        if (LoadBar(saved)) {
+            WriteBarValues(saved);
+            s.system.ApplySettings();
+            Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
+            Trace("bar settings restored from %s", g_bar_file.string().c_str());
+        }
     }
 
     Service::AM::FrontendAppletParameters load_parameters{
@@ -702,6 +802,96 @@ EDEN_API void eden_resize(int width, int height) {
 
 EDEN_API int eden_is_running(void) {
     return (g_state && g_state->system.IsPoweredOn() && !g_exit_requested) ? 1 : 0;
+}
+
+EDEN_API void eden_option_text(int id, char* out, int out_len) {
+    if (out == nullptr || out_len <= 0) return;
+    static const char* const FILTERS[] = {"NEAREST", "BILINEAR", "BICUBIC", "GAUSSIAN", "LANCZOS", "SCALEFORCE",
+                                          "FSR", "AREA", "ZERO-TANGENT", "B-SPLINE", "MITCHELL", "SPLINE-1", "MMPX",
+                                          "SGSR", "SGSR EDGE"};
+    static const char* const AA[] = {"NO AA", "FXAA", "SMAA"};
+    std::string text;
+    if (g_state) {
+        const BarValues v = ReadBarValues();
+        switch (id) {
+        case 1: text = "VULKAN"; break;
+        case 2: text = v.accuracy == static_cast<int>(Settings::GpuAccuracy::High) ? "ACCURATE" : "FAST"; break;
+        case 3: text = v.handheld ? "HANDHELD" : "DOCKED"; break;
+        case 4: text = v.filter >= 0 && v.filter < 15 ? FILTERS[v.filter] : "FILTER"; break;
+        case 5: text = v.aa >= 0 && v.aa < 3 ? AA[v.aa] : "AA"; break;
+        case 6:
+            text = !v.fx ? "NO FX" : v.fx_preset.empty() ? "FX" : v.fx_preset;
+            for (char& c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            break;
+        case 7: text = v.muted ? "VOLUME: MUTE" : "VOLUME: " + std::to_string(v.volume) + "%"; break;
+        }
+    }
+    std::snprintf(out, static_cast<size_t>(out_len), "%s", text.c_str());
+}
+
+EDEN_API void eden_option_click(int id, int step) {
+    if (!g_state || !g_state->system.IsPoweredOn()) return;
+    State& s = *g_state;
+    const int dir = step < 0 ? -1 : 1;
+    try {
+        BarValues v = ReadBarValues();
+        switch (id) {
+        case 0: // refresh: back to what normal Eden says
+            SetHandheld(s, false);
+            WriteBarValues(g_bar_base);
+            break;
+        case 2:
+            v.accuracy = v.accuracy == static_cast<int>(Settings::GpuAccuracy::High)
+                             ? static_cast<int>(Settings::GpuAccuracy::Low)
+                             : static_cast<int>(Settings::GpuAccuracy::High);
+            WriteBarValues(v);
+            break;
+        case 3: SetHandheld(s, !g_want_handheld.load()); break;
+        case 4: v.filter = (v.filter + dir + 15) % 15; WriteBarValues(v); break;
+        case 5: v.aa = (v.aa + dir + 3) % 3; WriteBarValues(v); break;
+        case 6: {
+#ifdef HAS_RESHADE
+            // off -> each built-in preset -> off
+            const auto& list = VideoCore::GetFxPresetCatalog();
+            const int count = static_cast<int>(list.size());
+            int at = -1; // off
+            if (v.fx) {
+                for (int i = 0; i < count; ++i) {
+                    if (list[static_cast<size_t>(i)].name == v.fx_preset) at = i;
+                }
+                if (at < 0) at = count - 1; // a custom chain: next is off
+            }
+            at = (at + 1 + dir + count + 1) % (count + 1) - 1;
+            if (at >= 0) VideoCore::ApplyFxPreset(list[static_cast<size_t>(at)].name);
+            Settings::values.post_shader_enabled.SetValue(at >= 0);
+#endif
+            break;
+        }
+        case 7: // 0 = mute on/off, otherwise 5% up or down
+            if (step == 0) {
+                v.muted = !v.muted;
+            } else {
+                v.volume = std::clamp(v.volume + 5 * dir, 0, 200);
+                v.muted = 0;
+            }
+            WriteBarValues(v);
+            break;
+        default: return;
+        }
+        if (id == 0 || id == 2) {
+            s.system.ApplySettings();
+            Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
+        }
+        if (id == 0) {
+            std::error_code ec;
+            std::filesystem::remove(g_bar_file, ec);
+        } else {
+            SaveBar();
+        }
+        Trace("bar button %d pressed", id);
+    } catch (const std::exception& e) {
+        Trace("bar button %d failed: %s", id, e.what());
+    }
 }
 
 EDEN_API void eden_stop(void) {
