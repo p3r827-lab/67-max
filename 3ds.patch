@@ -849,7 +849,7 @@ index 975f0f6..b30f9da 100644
    }
  }
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..8fc91c2 100644
+index 65cd9db..84d02a2 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -88,6 +88,9 @@ static bool open_url(const char *url) {
@@ -862,10 +862,11 @@ index 65cd9db..8fc91c2 100644
  
  #include "bug_report.h"
  #include "library.h"
-@@ -620,9 +623,18 @@ static bool libraryClick;              // a left press this frame
+@@ -620,9 +623,19 @@ static bool libraryClick;              // a left press this frame
  static bool libraryMenuClick;          // a right press this frame: the game under it opens its menu
  static int libraryWheel;               // wheel notches this frame (+ up)
  static bool menuMouseDown, menuMouseUp; // the host menu's left click edges this frame
++static bool menuIsOpen; // the host menu is up (set before each frame's events): the companion screen takes no clicks then, so a click outside the menu closes it
 +static bool menuOutPress, menuOutClose; // a click began outside the menu's panel; it ended there too: the menu closes (as ESC does)
  static int menuWheel;                   // wheel notches this frame (+ up), the host menu's
  
@@ -881,7 +882,7 @@ index 65cd9db..8fc91c2 100644
    if (frameRect.w <= 0 || frameRect.h <= 0)
      return;
    int px = (int)((long)(x - frameRect.x) * 0xFFFE / frameRect.w) - 0x7FFF;
-@@ -781,6 +793,8 @@ static void events(void) {
+@@ -781,6 +794,8 @@ static void events(void) {
      // key, or a text prompt has the keyboard, it is that key instead.
      if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && kbCapture < 0 && ctlCapture < 0 && !promptOpen && window_hotkey(&e.key))
        continue;
@@ -890,7 +891,7 @@ index 65cd9db..8fc91c2 100644
      if (libraryText && !promptOpen) {
        if (e.type == SDL_TEXTINPUT) {
          library_text(e.text.text);
-@@ -1412,12 +1426,15 @@ static void window_set_fullscreen(bool on) {
+@@ -1412,12 +1427,15 @@ static void window_set_fullscreen(bool on) {
    outputChanged = true;
    host_save();
  }
@@ -906,7 +907,7 @@ index 65cd9db..8fc91c2 100644
    // F3: the FPS counter (unless the KEYBOARD page gave F3 to a game button).
    if (k->keysym.sym == SDLK_F3) {
      for (int i = 0; i < KB_COUNT; i++)
-@@ -2033,6 +2050,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
+@@ -2033,6 +2051,68 @@ static bool gc_cards_backup(const char *saves, const char *backups) {
    return gc_cards_backup_in(gc, into, 0);
  }
  
@@ -975,7 +976,7 @@ index 65cd9db..8fc91c2 100644
  /* ---- the core ---- */
  static struct {
    void *dl;
-@@ -2257,6 +2336,396 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2257,6 +2337,407 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
@@ -1094,7 +1095,7 @@ index 65cd9db..8fc91c2 100644
 +    fprintf(f, "top=%.5f,%.5f,%.5f\n", citraTopBox.x, citraTopBox.y, citraTopBox.w);
 +    fprintf(f, "bottom=%.5f,%.5f,%.5f\n", citraBotBox.x, citraBotBox.y, citraBotBox.w);
 +  }
-+  fprintf(f, "companion=%d\n", n3dsCompOn ? 1 : 0); fprintf(f, "motion=%d\n", n3dsAnimOn ? 1 : 0); // the 3DS COMPANION master switch (F9); the icons' small movements
++  fprintf(f, "track=%d\n", n3dsTrackBg ? 1 : 0); fprintf(f, "companion=%d\n", n3dsCompOn ? 1 : 0); fprintf(f, "motion=%d\n", n3dsAnimOn ? 1 : 0); if (n3dsWxAddr) fprintf(f, "wxaddr=0x%08X\n", n3dsWxAddr); // the 3DS COMPANION master switch (F9); the icons' small movements
 +  fprintf(f, "battle=%d\n", n3dsAutoBattle ? 1 : 0); // the battle page comes up by itself when a battle starts
 +  if (citraCompInit)
 +    fprintf(f, "comp=%.5f,%.5f,%.5f\n", citraCompBox.x, citraCompBox.y, citraCompBox.w);
@@ -1118,8 +1119,8 @@ index 65cd9db..8fc91c2 100644
 +    if (sscanf(line, "bottom=%lf,%lf,%lf", &bot.x, &bot.y, &bot.w) == 3)
 +      bots = 1;
 +    if (sscanf(line, "companion=%d", &v) == 1)
-+      n3dsCompOn = v != 0;
-+    if (sscanf(line, "motion=%d", &v) == 1) n3dsAnimOn = v != 0; if (sscanf(line, "battle=%d", &v) == 1)
++      n3dsCompOn = v != 0; if (sscanf(line, "track=%d", &v) == 1) n3dsTrackBg = v != 0;
++    if (sscanf(line, "motion=%d", &v) == 1) n3dsAnimOn = v != 0; { unsigned wa; if (sscanf(line, "wxaddr=%x", &wa) == 1) n3dsWxAddr = wa; } if (sscanf(line, "battle=%d", &v) == 1)
 +      n3dsAutoBattle = v != 0;
 +    citraBox cb = {0, 0, 0};
 +    if (sscanf(line, "comp=%lf,%lf,%lf", &cb.x, &cb.y, &cb.w) == 3 && cb.w > 0.02 && cb.w < 8) {
@@ -1263,7 +1264,7 @@ index 65cd9db..8fc91c2 100644
 + * is never the game's touch. */
 +static bool n3ds_comp_mouse(const SDL_Event *e) {
 +  static bool pressed; // a press began on the companion screen: its release is the screen's too, wherever it ends
-+  if (!coreIsCitra || !n3dsCompOn || !citraLive || citraEdit || !citraCompShown || citraCompRect.w <= 0) {
++  if (!coreIsCitra || !n3dsCompOn || !citraLive || citraEdit || !citraCompShown || citraCompRect.w <= 0 || menuIsOpen) {
 +    pressed = false;
 +    return false;
 +  }
@@ -1314,14 +1315,25 @@ index 65cd9db..8fc91c2 100644
 +  return true;
 +}
 +/* The 3DS COMPANION master switch (F9, and the SETTINGS page's COMPANION row). */
++/* BACKGROUND TRACKING: the awards keep counting while the companion screen is off or not in the layout. */
++static void citra_track_toggle(void) {
++  n3dsTrackBg = !n3dsTrackBg;
++  if (n3dsCompOn)
++    return; /* everything is running already */
++  if (n3dsTrackBg) {
++    n3ds_ty_open(hostIni, exeDir); n3ds_ach_open(hostIni, exeDir);
++  } else {
++    n3ds_mem_reset(); n3ds_ty_free(); n3ds_dex_close(); n3ds_ach_free();
++  }
++}
 +static void citra_companion_toggle(void) {
 +  n3dsCompOn = !n3dsCompOn;
 +  if (!n3dsCompOn) {
-+    n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
-+    n3ds_spr_free(); n3ds_ty_free(); n3ds_dex_close();
++    if (!n3dsTrackBg) n3ds_mem_reset(); // nothing of the companion runs: no memory reads, no screen
++    n3ds_spr_free(); if (!n3dsTrackBg) { n3ds_ty_free(); n3ds_dex_close(); n3ds_ach_free(); }
 +    citraDrag = 0;
 +  } else {
-+    n3ds_spr_open(hostIni, exeDir); n3ds_ty_open(hostIni, exeDir);
++    n3ds_spr_open(hostIni, exeDir); n3ds_ty_open(hostIni, exeDir); n3ds_ach_open(hostIni, exeDir);
 +    if (!citraBoxInit)
 +      citraCompInit = false;
 +  }
@@ -1372,7 +1384,7 @@ index 65cd9db..8fc91c2 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2448,7 +2917,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+@@ -2448,7 +2929,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
         PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
         PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
         PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
@@ -1386,7 +1398,7 @@ index 65cd9db..8fc91c2 100644
  static SDL_Window *glWindow;
  static SDL_GLContext glContext;
  static struct retro_hw_render_callback hwRender;
-@@ -2469,6 +2943,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+@@ -2469,6 +2955,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
  static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
  static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
  static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
@@ -1404,7 +1416,7 @@ index 65cd9db..8fc91c2 100644
  
  #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
  static bool gl_load(void) {
-@@ -2485,6 +2970,17 @@ static bool gl_load(void) {
+@@ -2485,6 +2982,17 @@ static bool gl_load(void) {
    LOADGL(pgReadPixels, "glReadPixels");
    LOADGL(pgPixelStorei, "glPixelStorei");
    LOADGL(pgReadBuffer, "glReadBuffer");
@@ -1422,7 +1434,7 @@ index 65cd9db..8fc91c2 100644
    return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
           pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
           pgPixelStorei && pgReadBuffer;
-@@ -2552,7 +3048,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +3060,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -1431,7 +1443,7 @@ index 65cd9db..8fc91c2 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +3059,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +3071,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -1440,7 +1452,7 @@ index 65cd9db..8fc91c2 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2576,13 +3072,148 @@ static bool hw_render_request(void *data) {
+@@ -2576,13 +3084,148 @@ static bool hw_render_request(void *data) {
    // would run its graphics startup before Dolphin has picked a backend.
    return true;
  }
@@ -1590,7 +1602,7 @@ index 65cd9db..8fc91c2 100644
    const size_t need = (size_t)w * (size_t)h * 4;
    if (need > glPixelsSize) {
      unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
-@@ -2606,6 +3237,25 @@ static void hw_frame(int w, int h) {
+@@ -2606,6 +3249,25 @@ static void hw_frame(int w, int h) {
    SDL_Rect r = {0, 0, w, h};
    SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
  }
@@ -1616,7 +1628,7 @@ index 65cd9db..8fc91c2 100644
  static void hw_resize(int w, int h) {
    if (!hwOn || !glContext || w <= 0 || h <= 0)
      return;
-@@ -2623,12 +3273,16 @@ static void hw_close(void) {
+@@ -2623,12 +3285,16 @@ static void hw_close(void) {
      pgDeleteTextures(1, &glTex);
    if (glFbo)
      pgDeleteFramebuffers(1, &glFbo);
@@ -1633,7 +1645,7 @@ index 65cd9db..8fc91c2 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2685,6 +3339,10 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2685,6 +3351,10 @@ static bool environment(unsigned cmd, void *data) {
        v->value = panelValue;
      if (!strcmp(v->key, "pokedaisy_window"))
        v->value = windowValue;
@@ -1644,7 +1656,7 @@ index 65cd9db..8fc91c2 100644
      // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
      if (!strcmp(v->key, "pokedaisy_aspect"))
        v->value = "auto";
-@@ -2707,6 +3365,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +3377,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -1673,7 +1685,7 @@ index 65cd9db..8fc91c2 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3444,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3456,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -1682,7 +1694,7 @@ index 65cd9db..8fc91c2 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3464,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3476,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -1691,7 +1703,7 @@ index 65cd9db..8fc91c2 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3749,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3761,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -1701,7 +1713,7 @@ index 65cd9db..8fc91c2 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +4120,73 @@ static bool bar_visible(void) {
+@@ -3437,6 +4132,73 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -1775,7 +1787,7 @@ index 65cd9db..8fc91c2 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +4240,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4252,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -1784,7 +1796,7 @@ index 65cd9db..8fc91c2 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +5125,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +5137,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -1799,22 +1811,22 @@ index 65cd9db..8fc91c2 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4498,6 +5256,7 @@ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN,
+@@ -4498,6 +5268,7 @@ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
         M_RESET, M_SHOT, M_FPS,
-+       M_COMPANION, M_COMP_MOVE, M_NA_PLAY, M_NA_LOOK, // a 3DS game's SETTINGS page: the companion switch and two groups with nothing to set
++       M_COMPANION, M_COMP_MOVE, M_NA_PLAY, M_NA_LOOK, M_COMP_TRACK, // a 3DS game's SETTINGS page: the companion switch and two groups with nothing to set
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4507,6 +5266,25 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
+@@ -4507,6 +5278,25 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
                                  M_RETROACHIEVEMENTS, M_WEB, M_QUIT};
  static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
                                   M_QUIT};
 +/* A 3DS game (the Azahar core has no companion page of its own): SETTINGS drawn as the other systems' is, group tabs on the
 + * left, the host's rows by group on the right. The rows of one group sit together, in the tabs' order. */
 +static const int MENU_CITRA[] = {M_RESUME, M_SAVE, M_LOAD, M_QUIT, M_FFSPEED, M_REWIND, M_VOLUME, M_MUTE, M_NA_PLAY, M_LCD,
-+                                 M_FPS, M_FULLSCREEN, M_NA_LOOK, M_COMPANION, M_COMP_MOVE, M_CONTROLLER, M_KEYBOARD, M_HOTKEYS, M_SWAP,
++                                 M_FPS, M_FULLSCREEN, M_NA_LOOK, M_COMPANION, M_COMP_MOVE, M_COMP_TRACK, M_CONTROLLER, M_KEYBOARD, M_HOTKEYS, M_SWAP,
 +                                 M_RETROACHIEVEMENTS, M_WEB};
 +// The group tabs are the companion SETTINGS page's own nine (pd_menu_rail.c).
 +static const char *menu_group_of(int row) {
@@ -1824,7 +1836,7 @@ index 65cd9db..8fc91c2 100644
 +  case M_NA_PLAY: return "GAMEPLAY";
 +  case M_LCD: case M_FPS: case M_FULLSCREEN: return "SCREENS";
 +  case M_NA_LOOK: return "LOOK";
-+  case M_COMPANION: case M_COMP_MOVE: return "COMPANION";
++  case M_COMPANION: case M_COMP_MOVE: case M_COMP_TRACK: return "COMPANION";
 +  case M_CONTROLLER: case M_KEYBOARD: case M_HOTKEYS: case M_SWAP: return "CONTROLS";
 +  case M_RETROACHIEVEMENTS: case M_WEB: return "APP";
 +  default: return "GAME";
@@ -1833,7 +1845,7 @@ index 65cd9db..8fc91c2 100644
  // The simple menu. SETTINGS leads to everything else.
  static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FPS, M_FFSPEED, M_QUIT};
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
-@@ -4603,9 +5381,19 @@ static void cover_grab(void) {
+@@ -4603,9 +5393,19 @@ static void cover_grab(void) {
      return;
    uint32_t *full = malloc((size_t)from.w * from.h * 4);
    if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
@@ -1855,7 +1867,7 @@ index 65cd9db..8fc91c2 100644
      coverHave = true;
    }
    free(full);
-@@ -4720,6 +5508,15 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5520,15 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -1866,12 +1878,12 @@ index 65cd9db..8fc91c2 100644
 +    n3ds_font_cart(path); if (n3dsCompOn)
 +      n3ds_scan_start(path); // once per cart, in the background
 +    if (n3dsCompOn)
-+      { n3ds_ty_open(hostIni, exeDir); n3ds_spr_open(hostIni, exeDir); } // types.pjs and sprites.pjs beside the program: the Pokemon pictures (none = no pictures)
++      { n3ds_ty_open(hostIni, exeDir); n3ds_spr_open(hostIni, exeDir); n3ds_ach_open(hostIni, exeDir); } else if (n3dsTrackBg) { n3ds_ty_open(hostIni, exeDir); n3ds_ach_open(hostIni, exeDir); } // types.pjs and sprites.pjs beside the program: the Pokemon pictures (none = no pictures)
 +  }
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4845,6 +5642,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5654,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      notice("Memory card backup failed; game not opened");
      return;
    }
@@ -1880,7 +1892,7 @@ index 65cd9db..8fc91c2 100644
  #ifdef POCKET_CLOUD
    // A newer save from another device comes down first (backed up before), or the player picks between two.
    cloudOverList = fromList;
-@@ -4905,7 +5704,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5716,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -1889,7 +1901,7 @@ index 65cd9db..8fc91c2 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5016,7 +5815,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5016,7 +5827,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    bool menuOpen = false, leave = false;
    struct pd_menu menu = {0}, hkMenu = {0};
    static char rows[M_COUNT][40], hkRows[HK_ACTIONS + 1][40];
@@ -1899,7 +1911,15 @@ index 65cd9db..8fc91c2 100644
  #ifdef PD_RETROACHIEVEMENTS
    bool raPage = false, raPrompt = false;
    struct pd_menu raMenu, raPromptMenu;
-@@ -5070,6 +5870,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5060,6 +5872,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+     if (lastStart && (frameStart - lastStart) * 4 > SDL_GetPerformanceFrequency())
+       due = frameStart;
+     lastStart = frameStart;
++    menuIsOpen = menuOpen;
+     events();
+     audio_check();
+     repeat_directions();
+@@ -5070,6 +5883,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -1911,7 +1931,7 @@ index 65cd9db..8fc91c2 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5114,12 +5919,39 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5114,12 +5932,40 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      snprintf(rows[M_WEB], 40, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
      snprintf(rows[M_QUIT], 40, "Exit");
      snprintf(rows[M_SETTINGS], 40, "Settings");
@@ -1933,6 +1953,7 @@ index 65cd9db..8fc91c2 100644
 +      snprintf(railRow[M_FULLSCREEN], 48, "FULLSCREEN  %s", hostSet.fullscreen ? "ON" : "OFF");
 +      snprintf(railRow[M_NA_LOOK], 48, "FONT TYPE  N/A");
 +      snprintf(railRow[M_COMPANION], 48, "3DS COMPANION  %s", n3dsCompOn ? "ON" : "OFF"); snprintf(railRow[M_COMP_MOVE], 48, "ICON MOTION  %s", n3dsAnimOn ? "ON" : "OFF");
++      snprintf(railRow[M_COMP_TRACK], 48, "BACKGROUND TRACKING  %s", n3dsTrackBg ? "ON" : "OFF");
 +      snprintf(railRow[M_CONTROLLER], 48, "CONTROLLER  >");
 +      snprintf(railRow[M_KEYBOARD], 48, "KEYBOARD  >");
 +      snprintf(railRow[M_HOTKEYS], 48, "HOTKEYS  >");
@@ -1952,7 +1973,7 @@ index 65cd9db..8fc91c2 100644
                            : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
                                            : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
      for (int i = 0; i < menuBaseN; i++)
-@@ -5129,8 +5961,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5129,8 +5975,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
  #endif
        )
          menuMap[menuCount++] = menuBase[i];
@@ -1966,7 +1987,7 @@ index 65cd9db..8fc91c2 100644
      for (int i = 0; i < HK_ACTIONS; i++) {
        snprintf(hkRows[i], 40, "%s  %s", pd_tr(hkNames[i]), capturing == i ? "..." : hotkey_label(hotkeys[i]));
        hkPtrs[i] = hkRows[i];
-@@ -5283,12 +6118,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +6132,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -1985,7 +2006,7 @@ index 65cd9db..8fc91c2 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5600,15 +6440,19 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5600,15 +6454,19 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          case M_SETTINGS:
            if (!advanced) { // every other option, one level down
              advanced = true;
@@ -2009,18 +2030,18 @@ index 65cd9db..8fc91c2 100644
            } else { // the companion opens on its SETTINGS, at the host's rows
              frontOpenSettings = true;
              menuOpen = false;
-@@ -5667,6 +6511,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5667,6 +6525,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
            hostSet.fps = !hostSet.fps;
            host_save();
            break;
-+        case M_COMP_MOVE: n3dsAnimOn = !n3dsAnimOn; citra_layout_save(); break; case M_COMPANION:
++        case M_COMP_TRACK: citra_track_toggle(); citra_layout_save(); break; case M_COMP_MOVE: n3dsAnimOn = !n3dsAnimOn; citra_layout_save(); break; case M_COMPANION:
 +          citra_companion_toggle();
 +          citra_layout_save(); // the switch is kept in 3ds_layout.ini, as F9's is
 +          break;
          case M_FULLSCREEN:
            fullscreen_toggle();
            break;
-@@ -5898,7 +6746,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6760,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -2030,20 +2051,29 @@ index 65cd9db..8fc91c2 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -5914,6 +6764,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5914,6 +6778,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
      }
      emuMs = (double)(SDL_GetPerformanceCounter() - t) * 1000.0 / SDL_GetPerformanceFrequency() / (runs > 0 ? runs : 1);
-+    if (coreIsCitra && n3dsCompOn && !rewinding && n3ds_mem_tick(core.dl, frames)) { // every 120th frame: the party from game memory
++    if (coreIsCitra && (n3dsCompOn || n3dsTrackBg) && !rewinding && n3ds_mem_tick(core.dl, frames) && n3dsCompOn) { // every 120th frame: the party from game memory
 +      char said[128];
 +      snprintf(said, sizeof said, "3DS companion: %d Pokemon read (%s)%s", n3dsPartyCount, n3dsGame ? n3dsGame : "?",
 +               citraLayout == CITRA_CUSTOM ? "" : " - F5 to your layout shows the screen");
 +      notice(said);
 +    }
++    if (coreIsCitra && n3dsTrackBg && !rewinding && !(n3dsCompOn && citraLive && citraCompShown)) { /* no screen to run the awards: run them here */
++      n3ds_ach_check();
++      if (n3aToast >= 0) {
++        static char got[96];
++        snprintf(got, sizeof got, "Achievement get! %s", N3A[n3aToast].name);
++        notice(got);
++        n3aToast = -1;
++      }
++    }
  #ifdef PD_RETROACHIEVEMENTS
      {
        const char *raPopup = pd_ra_popup();
-@@ -6043,17 +6899,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6922,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -2090,9 +2120,744 @@ index 65cd9db..8fc91c2 100644
    coreIsDs = false;
    free(rom);
    if (audio)
+diff --git a/linux/n3ds_ach.h b/linux/n3ds_ach.h
+new file mode 100644
+index 0000000..62b2328
+--- /dev/null
++++ b/linux/n3ds_ach.h
+@@ -0,0 +1,588 @@
++/* PokeJohn: the companion's AWARDS screen: an achievements tree in the style of the old Minecraft screen (a scrolling tree of
++ * framed pictures, a tooltip, a counter). Each achievement unlocks a Gen III secret-base furniture piece (the base mini game comes
++ * later); the ones the companion can already see in the party / the Pokedex unlock by themselves, the rest show "NOT TRACKED YET".
++ *
++ * achievements.pjs (optional, beside types.pjs, made by make_ach_art.py from pret/pokeemerald: LOCAL ONLY, never in the public repo)
++ * holds the pictures. No file = plain coloured frames with the number. The texts are in n3ds_achdata.h (no art). What is unlocked
++ * is kept in ach_save.ini beside host.ini (one line, "done=" and the numbers). Part of the companion: nothing runs while the master
++ * switch (F9) is off. Included by n3ds_comp.h before the screen's draw function; needs n3ds_mem.h, n3ds_types.h, n3ds_dexdata.h. */
++#ifndef PD_N3DS_ACH_H
++#define PD_N3DS_ACH_H
++
++#include "n3ds_achdata.h"
++#include "puff.h"
++
++static int n3ds_base_award(int i);                        /* the BASE screen (n3ds_base.h, included after this file) */
++static void n3ds_base_tick(void);
++static void n3ds_base_open(const char *beside, const char *dir);
++static void n3ds_base_free(void);
++static void n3ds_ach_toast(struct pd_canvas *c); /* (in n3ds_base.h: it uses the panel drawn there) */
++
++#define N3A_TS 48    /* a picture: the frame with the furniture inside */
++#define N3A_STEP 58  /* node spacing across */
++#define N3A_VSTEP 56 /* and down */
++#define N3A_X0 22
++#define N3A_PER 5    /* nodes in a row */
++#define N3A_TOP 22   /* the header's height */
++
++static uint8_t *n3aFile;
++static size_t n3aLen;
++static int n3aN, n3aFrN;
++static uint32_t *n3aTile[N3A_COUNT]; /* decoded lazily: 0xAARRGGBB */
++static uint32_t *n3aFr[2];           /* the window frames (tooltip, header), 24 x 24 */
++static uint8_t n3aHave[N3A_COUNT];   /* 1 = unlocked */
++static int n3aDone;
++static char n3aSave[1100];
++static bool n3aOpened;
++static int n3aScroll, n3aSel = -1, n3aToast = -1, n3aToastAge;
++static int n3aX[N3A_COUNT], n3aY[N3A_COUNT], n3aGY[N3A_GROUPS], n3aTotal;
++
++enum { N3A_C_LV, N3A_C_EVO, N3A_C_HATCH, N3A_C_BATTLE, N3A_C_FAINT, N3A_C_N };
++static int n3aCnt[N3A_C_N];
++static short n3aShSp[64], n3aZones[256], n3aRoutes[64];
++static int n3aShSpN, n3aZoneN, n3aRouteN;
++static bool n3aCntDirty;
++static int n3aWx; /* weather met on the places visited: 1 rain, 2 sandstorm, 4 ash, 8 fog */
++
++static void n3ds_ach_free(void) {
++  n3ds_base_free();
++  for (int i = 0; i < N3A_COUNT; i++)
++    free(n3aTile[i]), n3aTile[i] = NULL;
++  free(n3aFr[0]), free(n3aFr[1]);
++  n3aFr[0] = n3aFr[1] = NULL;
++  free(n3aFile);
++  n3aFile = NULL;
++  n3aLen = 0;
++  n3aN = n3aFrN = 0;
++  n3aOpened = false;
++}
++
++static void n3a_save(void) {
++  if (!n3aSave[0])
++    return;
++  FILE *f = fopen(n3aSave, "w");
++  if (!f)
++    return;
++  fputs("done=", f);
++  for (int i = 0, first = 1; i < N3A_COUNT; i++)
++    if (n3aHave[i])
++      fprintf(f, "%s%d", first ? "" : ",", i + 1), first = 0;
++  fputc('\n', f);
++  fprintf(f, "cnt=%d,%d,%d,%d,%d\n", n3aCnt[0], n3aCnt[1], n3aCnt[2], n3aCnt[3], n3aCnt[4]);
++  fprintf(f, "wx=%d\n", n3aWx);
++  fputs("shsp=", f);
++  for (int i = 0; i < n3aShSpN; i++)
++    fprintf(f, "%s%d", i ? "," : "", n3aShSp[i]);
++  fputs("\nzones=", f);
++  for (int i = 0; i < n3aZoneN; i++)
++    fprintf(f, "%s%d", i ? "," : "", n3aZones[i]);
++  fputs("\nroutes=", f);
++  for (int i = 0; i < n3aRouteN; i++)
++    fprintf(f, "%s%d", i ? "," : "", n3aRoutes[i]);
++  fputc('\n', f);
++  fclose(f);
++  n3aCntDirty = false;
++}
++
++static void n3a_layout(void) {
++  int y = 6, g = 0;
++  for (int i = 0; i < N3A_COUNT; i++) {
++    if (g < N3A_GROUPS && N3A_GROUP[g].first == i) {
++      n3aGY[g] = y;
++      y += 16;
++      g++;
++    }
++    const int k = i - N3A_GROUP[g - 1].first;
++    n3aX[i] = N3A_X0 + (k % N3A_PER) * N3A_STEP;
++    n3aY[i] = y + (k / N3A_PER) * N3A_VSTEP;
++    const bool last = i + 1 == N3A_COUNT || (g < N3A_GROUPS && N3A_GROUP[g].first == i + 1);
++    if (last)
++      y = n3aY[i] + N3A_TS + 14;
++  }
++  n3aTotal = y;
++}
++
++/* [beside] is host.ini's path, [dir] the program's folder: achievements.pjs is looked for in the same places as types.pjs. */
++static void n3ds_ach_open(const char *beside, const char *dir) {
++  if (n3aOpened)
++    return;
++  n3aOpened = true;
++  n3ds_base_open(beside, dir);
++  n3a_layout();
++  char path[1100];
++  snprintf(path, sizeof path, "%s", beside ? beside : "");
++  char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++  if (b > s)
++    s = b;
++  snprintf(n3aSave, sizeof n3aSave, "%.*sach_save.ini", (int)(s ? s + 1 - path : 0), path);
++  FILE *sv = fopen(n3aSave, "r");
++  if (sv) { /* what is unlocked */
++    char line[2048];
++    memset(n3aHave, 0, sizeof n3aHave);
++    n3aDone = 0;
++    memset(n3aCnt, 0, sizeof n3aCnt);
++    n3aShSpN = n3aZoneN = n3aRouteN = 0;
++    n3aWx = 0;
++    while (fgets(line, sizeof line, sv)) {
++      if (!strncmp(line, "wx=", 3))
++        n3aWx = atoi(line + 3);
++      if (!strncmp(line, "cnt=", 4))
++        sscanf(line + 4, "%d,%d,%d,%d,%d", &n3aCnt[0], &n3aCnt[1], &n3aCnt[2], &n3aCnt[3], &n3aCnt[4]);
++      else if (!strncmp(line, "shsp=", 5) || !strncmp(line, "zones=", 6) || !strncmp(line, "routes=", 7)) {
++        const bool sh = line[0] == 's', zo = line[0] == 'z';
++        short *set = sh ? n3aShSp : zo ? n3aZones : n3aRoutes;
++        int *n = sh ? &n3aShSpN : zo ? &n3aZoneN : &n3aRouteN;
++        const int cap = sh ? 64 : zo ? 256 : 64;
++        for (const char *q = strchr(line, '=') + 1; *q && *q != '\n' && *n < cap;) {
++          const int v = atoi(q);
++          if (v > 0 || zo)
++            set[(*n)++] = (short)v;
++          while (*q && *q != ',')
++            q++;
++          if (*q == ',')
++            q++;
++        }
++      }
++      if (!strncmp(line, "done=", 5))
++        for (const char *p = line + 5; *p;) {
++          const int v = atoi(p);
++          if (v >= 1 && v <= N3A_COUNT && !n3aHave[v - 1])
++            n3aHave[v - 1] = 1, n3aDone++;
++          while (*p && *p != ',')
++            p++;
++          if (*p == ',')
++            p++;
++        }
++    }
++    fclose(sv);
++  }
++  FILE *f = NULL;
++  for (int k = 0; k < 3 && !f; k++) {
++    if (k == 0) {
++      snprintf(path, sizeof path, "%s", beside ? beside : "");
++      s = strrchr(path, '/'), b = strrchr(path, '\\');
++      if (b > s)
++        s = b;
++      snprintf(s ? s + 1 : path, sizeof path - (size_t)((s ? s + 1 : path) - path), "achievements.pjs");
++    } else if (k == 1)
++      snprintf(path, sizeof path, "%s%sachievements.pjs", dir ? dir : "", dir && *dir ? "/" : "");
++    else
++      snprintf(path, sizeof path, "achievements.pjs");
++    f = fopen(path, "rb");
++  }
++  if (!f) {
++    fprintf(stderr, "3DS awards: no achievements.pjs (looked beside host.ini, in the program's folder and here): plain frames (%d unlocked)\n", n3aDone);
++    return;
++  }
++  fseek(f, 0, SEEK_END);
++  const long len = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  uint8_t *d = len > 8 && len < (4L << 20) ? (uint8_t *)malloc((size_t)len) : NULL;
++  if (!d || fread(d, 1, (size_t)len, f) != (size_t)len) {
++    free(d);
++    fclose(f);
++    return;
++  }
++  fclose(f);
++  const int n = d[4], ts = d[5], fn = d[6];
++  if (memcmp(d, "PJA1", 4) || n != N3A_COUNT || ts != N3A_TS || fn != 2 || (size_t)len < 8 + 4 * (size_t)(n + fn + 1)) {
++    free(d);
++    fprintf(stderr, "3DS awards: achievements.pjs is not the expected file: plain frames\n");
++    return;
++  }
++  n3aFile = d, n3aLen = (size_t)len, n3aN = n, n3aFrN = fn;
++  fprintf(stderr, "3DS awards: %d pictures loaded from %s (%d unlocked)\n", n, path, n3aDone);
++}
++
++/* The decoded picture of achievement [i] / window frame [k] (raw deflate of RGBA at index [ix] of the offset table), or NULL. */
++static uint32_t *n3a_decode(int ix, int w, int h) {
++  if (!n3aFile)
++    return NULL;
++  const uint8_t *t = n3aFile + 8;
++  const uint32_t a = (uint32_t)t[4 * ix] | (uint32_t)t[4 * ix + 1] << 8 | (uint32_t)t[4 * ix + 2] << 16 | (uint32_t)t[4 * ix + 3] << 24;
++  const uint32_t e = (uint32_t)t[4 * ix + 4] | (uint32_t)t[4 * ix + 5] << 8 | (uint32_t)t[4 * ix + 6] << 16 | (uint32_t)t[4 * ix + 7] << 24;
++  if (a > e || e > n3aLen)
++    return NULL;
++  const unsigned long want = (unsigned long)w * (unsigned long)h * 4;
++  uint8_t *raw = (uint8_t *)malloc(want);
++  unsigned long outLen = want, inLen = e - a;
++  if (!raw || puff(raw, &outLen, n3aFile + a, &inLen) != 0 || outLen != want) {
++    free(raw);
++    return NULL;
++  }
++  uint32_t *px = (uint32_t *)malloc((size_t)w * (size_t)h * 4);
++  if (!px) {
++    free(raw);
++    return NULL;
++  }
++  for (int i = 0; i < w * h; i++)
++    px[i] = raw[4 * i + 3] ? 0xFF000000u | (uint32_t)raw[4 * i] << 16 | (uint32_t)raw[4 * i + 1] << 8 | raw[4 * i + 2] : 0;
++  free(raw);
++  return px;
++}
++static const uint32_t *n3a_tile(int i) {
++  if (!n3aFile)
++    return NULL;
++  if (!n3aTile[i])
++    n3aTile[i] = n3a_decode(i, N3A_TS, N3A_TS);
++  return n3aTile[i];
++}
++/* A picture at (x, y), clipped to the canvas; [lock] darkens it to a silhouette. */
++static void n3a_blit(struct pd_canvas *c, int x, int y, const uint32_t *p, int w, int h, bool lock) {
++  for (int j = 0; j < h; j++) {
++    const int py = y + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w; i++) {
++      const int px = x + i;
++      if (px < c->cx0 || px >= c->cx1)
++        continue;
++      const uint32_t v = p[j * w + i];
++      if (!v)
++        continue;
++      unsigned r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
++      if (lock)
++        r = r * 28 / 100 + 6, g = g * 28 / 100 + 6, b = b * 30 / 100 + 8;
++      c->px[py * c->w + px] = r << 16 | g << 8 | b;
++    }
++  }
++}
++
++/* The tooltip's box: the same dark panel as the rest of the companion. */
++static void n3a_panel(struct pd_canvas *c, int x, int y, int w, int h) {
++  pd_fill(c, x + 1, y, w - 2, h, 0x141414u), pd_fill(c, x, y + 1, w, h - 2, 0x141414u);
++  pd_fill(c, x + 2, y + 2, w - 4, h - 4, 0x2C2C2Cu);
++  pd_fill(c, x + 4, y + 2, w - 8, 1, 0x606060u);
++}
++
++/* ---- what the companion can already see ---- */
++struct n3a_snap {
++  bool party;                                   /* the party was read */
++  int count, maxLv, lv50, lv100, fr200, fr255, eggs, shiny;
++  bool type[18];
++  bool dex, typed;                              /* the Pokedex was read / the species' types are known */
++  int caught[18];                               /* caught species by type */
++};
++static struct n3a_snap n3aSnap;
++
++/* ---- things counted while the companion is open (saved in ach_save.ini): level-ups, evolutions, hatches, battles, faints,
++ * shiny species, zones, finished routes ---- */
++static struct n3a_prev { bool valid, egg; int species, level, hp, nature, metLoc, metLevel, ivs[6]; } n3aPrev[6];
++static bool n3aPrevBattle;
++
++static bool n3a_same_mon(const struct n3a_prev *a, const struct n3ds_mon *m) {
++  return a->nature == m->nature && a->metLoc == m->metLoc && a->metLevel == m->metLevel && !memcmp(a->ivs, m->ivs, sizeof a->ivs);
++}
++static bool n3a_set_add(short *set, int *n, int cap, int v) {
++  for (int i = 0; i < *n; i++)
++    if (set[i] == v)
++      return false;
++  if (*n >= cap)
++    return false;
++  set[(*n)++] = (short)v;
++  n3aCntDirty = true;
++  return true;
++}
++/* Called each look: compares the party with the last look and counts what changed. */
++static void n3a_count(void) {
++  if (n3dsReadState < 0 || n3dsPartyCount < 1) {
++    memset(n3aPrev, 0, sizeof n3aPrev); /* the party is unknown: start again, count nothing across the gap */
++    return;
++  }
++  for (int i = 0; i < 6; i++) {
++    struct n3a_prev *a = &n3aPrev[i];
++    const struct n3ds_mon *m = i < n3dsPartyCount ? &n3dsParty[i] : NULL;
++    if (m && m->species > 0 && a->valid && n3a_same_mon(a, m)) {
++      if (a->egg && !m->egg)
++        n3aCnt[N3A_C_HATCH]++, n3aCntDirty = true;
++      else if (!a->egg && !m->egg) {
++        if (a->species != m->species)
++          n3aCnt[N3A_C_EVO]++, n3aCntDirty = true;
++        if (m->level > a->level && m->level - a->level <= 100)
++          n3aCnt[N3A_C_LV] += m->level - a->level, n3aCntDirty = true;
++        if (a->hp > 0 && m->hp == 0 && m->maxHp > 0)
++          n3aCnt[N3A_C_FAINT]++, n3aCntDirty = true;
++      }
++    }
++    if (m && m->species > 0 && !m->egg && m->shiny)
++      n3a_set_add(n3aShSp, &n3aShSpN, 64, m->species);
++    memset(a, 0, sizeof *a);
++    if (m && m->species > 0) {
++      a->valid = true, a->egg = m->egg, a->species = m->species, a->level = m->level, a->hp = m->hp, a->nature = m->nature;
++      a->metLoc = m->metLoc, a->metLevel = m->metLevel;
++      memcpy(a->ivs, m->ivs, sizeof a->ivs);
++    }
++  }
++  const bool inBattle = n3dsBattleView || n3dsInBattle; /* also with the battle page switched off */
++  if (inBattle && !n3aPrevBattle)
++    n3aCnt[N3A_C_BATTLE]++, n3aCntDirty = true;
++  n3aPrevBattle = inBattle;
++  if (n3d_oras() && n3dsDexHave && n3dsDexZone >= 0) {
++    n3a_set_add(n3aZones, &n3aZoneN, 256, n3dsDexZone);
++    if (n3dsDexEncZone == n3dsDexZone) { /* the place's weather, the same the Pokedex page draws there */
++      const int k = n3ds_dex_weather();
++      const int bit = k == N3W_RAIN ? 1 : k == N3W_SAND ? 2 : k == N3W_ASH ? 4 : k == N3W_FOG ? 8 : 0;
++      if (bit & ~n3aWx)
++        n3aWx |= bit, n3aCntDirty = true;
++    }
++    const char *r = n3dsDexEncZone == n3dsDexZone ? strstr(n3dsDexPlace, "Route ") : NULL; /* the zone's list is the one loaded */
++    const int rn = r ? atoi(r + 6) : 0;
++    if (rn > 0 && n3dsDexEncN > 0) {
++      bool all = true;
++      for (int k = 0; k < n3dsDexEncN; k++)
++        all &= n3dsDexEnc[k].species >= 1 && n3dsDexEnc[k].species <= N3D_SPECIES && n3dsDexOwn[n3dsDexEnc[k].species];
++      if (all)
++        n3a_set_add(n3aRoutes, &n3aRouteN, 64, rn);
++    }
++  }
++}
++
++static void n3a_look(void) {
++  struct n3a_snap *s = &n3aSnap;
++  memset(s, 0, sizeof *s);
++  if (n3dsReadState >= 0 && n3dsPartyCount > 0) {
++    s->party = true;
++    s->count = n3dsPartyCount;
++    for (int i = 0; i < n3dsPartyCount; i++) {
++      const struct n3ds_mon *m = &n3dsParty[i];
++      if (m->egg) {
++        s->eggs++;
++        continue;
++      }
++      if (m->level > s->maxLv)
++        s->maxLv = m->level;
++      s->lv50 += m->level >= 50, s->lv100 += m->level >= 100;
++      s->fr200 += m->friendship >= 200, s->fr255 += m->friendship >= 255;
++      s->shiny += m->shiny;
++      int ty[2];
++      for (int k = 0, n = n3ds_ty_species(m->species, ty); k < n; k++)
++        s->type[ty[k]] = true;
++    }
++  }
++  if (n3d_oras() && n3dsDexHave) {
++    s->dex = true;
++    int ty[2];
++    for (int sp = 1; sp <= N3D_SPECIES; sp++)
++      if (n3dsDexOwn[sp]) {
++        const int n = n3ds_ty_species(sp, ty);
++        if (n > 0)
++          s->typed = true;
++        for (int k = 0; k < n; k++)
++          s->caught[ty[k]]++;
++      }
++  }
++}
++
++static bool n3a_own(int sp) { return n3aSnap.dex && sp >= 1 && sp <= N3D_SPECIES && n3dsDexOwn[sp]; }
++
++/* Achievement [i] (0-based): 1 = it is true now, 0 = not yet, -1 = the companion can't see this one yet. */
++static int n3a_eval(int i) {
++  const struct n3a_snap *s = &n3aSnap;
++  static const short sp[][3] = {/* from #74 (index 73) on: the species a doll wants */
++      [0] = {270}, {273}, {300}, {316}, {333}, {355}, {343}, {352}, {298}, {360}, {320}, {183}, {25}, {39}, {252, 255, 258}, {112},
++      {152, 155, 158}, {3, 6, 9}, {143}, {131}, {35}, {132}};
++  if (i >= 73 && i <= 94) {
++    const short *w = sp[i - 73];
++    int ok = s->dex;
++    for (int k = 0; k < 3 && w[k]; k++)
++      ok &= n3a_own(w[k]);
++    return ok;
++  }
++  switch (i) {
++  case 7: return n3aCnt[N3A_C_LV] >= 10;
++  case 8: return n3aCnt[N3A_C_EVO] >= 1;
++  case 11: return n3aCnt[N3A_C_EVO] >= 5;
++  case 18: case 19: case 20: case 21: case 22: case 23: case 24: case 25: {
++    static const short need[8] = {25, 50, 100, 200, 300, 500, 750, 1000};
++    return n3aCnt[N3A_C_LV] >= need[i - 18];
++  }
++  case 27: return n3aCnt[N3A_C_HATCH] >= 1;
++  case 28: return n3aCnt[N3A_C_HATCH] >= 10;
++  case 29: return n3aCnt[N3A_C_HATCH] >= 25;
++  case 31: return n3aShSpN >= 3;
++  case 32: return n3aCnt[N3A_C_BATTLE] >= 1;
++  case 33: return n3aCnt[N3A_C_BATTLE] >= 25;
++  case 34: return n3aCnt[N3A_C_BATTLE] >= 100;
++  case 35: return n3aCnt[N3A_C_BATTLE] >= 250;
++  case 37: return n3aCnt[N3A_C_FAINT] >= 5;
++  case 63: case 64: case 65: case 66: case 67: {
++    static const short need[5] = {1, 5, 10, 15, 20};
++    return n3aRouteN >= need[i - 63];
++  }
++  case 71: return (n3aWx & 7) == 7; /* rain, sandstorm, ash */
++  case 72: return (n3aWx & 9) == 9; /* rain, fog */
++  case 68: return n3aZoneN >= 5;
++  case 69: return n3aZoneN >= 25;
++  case 70: return n3aZoneN >= 50;
++  case 2: return s->party && s->count == 6;
++  case 9: return s->party && s->maxLv >= 30;
++  case 10: return s->party && s->maxLv >= 50;
++  case 12: return s->party && s->fr255 >= 1;
++  case 13: return s->party && s->fr200 >= 3;
++  case 14: return s->party && s->fr255 >= 3;
++  case 15: return s->party && s->count == 6 && s->lv50 == 6;
++  case 16: return s->party && s->lv100 >= 1;
++  case 17: return s->party && s->count == 6 && s->lv100 == 6;
++  case 26: return s->party && s->eggs > 0;
++  case 30: return s->party && s->shiny > 0;
++  case 40: return s->party && s->type[12];
++  case 41: return s->party && s->type[11];
++  case 42: return s->party && s->type[9];
++  case 43: return s->party && s->type[10];
++  case 44: return s->party && (s->type[5] || s->type[4]);
++  case 45: return s->typed && s->caught[12] >= 10;
++  case 46: return s->typed && s->caught[9] >= 10;
++  case 47: return s->typed && s->caught[10] >= 10;
++  case 48: return s->typed && s->caught[14] >= 5;
++  case 49: return s->typed && s->caught[4] >= 10;
++  case 50: return s->typed && s->caught[3] >= 10;
++  case 51: {
++    int all = s->typed;
++    for (int t = 0; t < 18; t++)
++      all &= s->caught[t] > 0;
++    return all;
++  }
++  case 52: return s->dex && n3dsDexOwnN >= 10;
++  case 53: return s->dex && n3dsDexSeenN >= 50;
++  case 54: return s->dex && n3dsDexOwnN >= 50;
++  case 55: return s->dex && n3dsDexSeenN >= 150;
++  case 56: return s->dex && n3dsDexOwnN >= 100;
++  case 57: return s->dex && n3dsDexOwnN >= 250;
++  case 58: return s->dex && n3dsDexOwnN >= 500;
++  case 59: return s->dex && n3dsDexSeenN >= 650;
++  case 60: return s->dex && n3dsDexOwnN >= N3D_SPECIES;
++  case 61: return n3a_own(377);
++  case 62: return n3a_own(378);
++  default: return n3ds_base_award(i); /* the ones that need the BASE tab */
++  }
++}
++
++/* Once in a while (the screen calls it about twice a second): look, and unlock what is true. */
++static void n3ds_ach_check(void) {
++  static int tick;
++  if (!n3aOpened || tick++ % 30)
++    return;
++  if (n3d_oras())
++    n3ds_dex_read();
++  n3a_look();
++  n3a_count();
++  bool changed = false;
++  for (int i = 0; i < N3A_COUNT; i++)
++    if (!n3aHave[i] && n3a_eval(i) == 1) {
++      n3aHave[i] = 1, n3aDone++, changed = true;
++      n3aToast = i, n3aToastAge = 0;
++    }
++  n3ds_base_tick();
++  if (changed || n3aCntDirty)
++    n3a_save();
++}
++
++/* ---- the screen ---- */
++static int n3a_max_scroll(void) { return n3aTotal > 240 - N3A_TOP ? n3aTotal - (240 - N3A_TOP) : 0; }
++static void n3a_clamp(void) {
++  const int most = n3a_max_scroll();
++  n3aScroll = n3aScroll < 0 ? 0 : n3aScroll > most ? most : n3aScroll;
++}
++static void n3ds_ach_step(int dir) {
++  n3aScroll += dir > 0 ? 28 : -28;
++  n3a_clamp();
++}
++/* A click on the canvas below the header: picks the node under it, or none. */
++static void n3ds_ach_click(int cx, int cy) {
++  n3aSel = -1;
++  for (int i = 0; i < N3A_COUNT; i++)
++    if (cx >= n3aX[i] && cx < n3aX[i] + N3A_TS && cy + n3aScroll >= n3aY[i] + N3A_TOP && cy + n3aScroll < n3aY[i] + N3A_TOP + N3A_TS) {
++      n3aSel = i;
++      return;
++    }
++}
++
++static void n3ds_comp_ach(struct pd_canvas *c) {
++  static const uint32_t fall[4] = {0x9AA0A8u, 0xC8A040u, 0xD08030u, 0x30A0D0u};
++  n3a_clamp();
++  pd_clip(c, 0, N3A_TOP, c->w, c->h - N3A_TOP);
++  /* the wall: dirt at the top, stone further down, in 8 pixel patches (a fixed pattern, nothing moves) */
++  for (int y = N3A_TOP; y < c->h; y += 8)
++    for (int x = 0; x < c->w; x += 8) {
++      const int wy = y - N3A_TOP + n3aScroll, h = (x / 8 * 7 + wy / 8 * 13 + (x / 8) * (wy / 8)) % 5 - 2;
++      const bool dirt = wy < n3aTotal / 6;
++      const int r = (dirt ? 0x4C : 0x30) + h * 3, g = (dirt ? 0x38 : 0x2E) + h * 3, b = (dirt ? 0x2A : 0x2C) + h * 3;
++      pd_fill(c, x, y, 8, 8, (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b);
++    }
++  const int oy = N3A_TOP - n3aScroll; /* canvas y = tree y + oy */
++  /* the trunk and the branches: each node hangs off the one before it in its group */
++  for (int g = 0; g < N3A_GROUPS; g++) {
++    const int a = N3A_GROUP[g].first, e = g + 1 < N3A_GROUPS ? N3A_GROUP[g + 1].first : N3A_COUNT;
++    pd_fill(c, 10, n3aY[a] + oy + N3A_TS / 2, N3A_X0 - 10 + 2, 2, 0xD2D2D2u);
++    if (g)
++      pd_fill(c, 10, n3aY[N3A_GROUP[g - 1].first] + oy + N3A_TS / 2, 2, n3aY[a] - n3aY[N3A_GROUP[g - 1].first], 0xD2D2D2u);
++    for (int i = a + 1; i < e; i++) {
++      const bool newRow = (i - a) % N3A_PER == 0; /* a new row hangs off the node above it, else off the one before */
++      const int j = newRow ? i - N3A_PER : i - 1;
++      const int px = n3aX[j] + N3A_TS / 2, py = n3aY[j] + oy + N3A_TS / 2, qx = n3aX[i] + N3A_TS / 2, qy = n3aY[i] + oy + N3A_TS / 2;
++      if (newRow)
++        pd_fill(c, px - 1, py, 2, qy - py, 0xD2D2D2u);
++      else
++        pd_fill(c, px, py - 1, qx - px, 2, 0xD2D2D2u);
++    }
++  }
++  for (int g = 0; g < N3A_GROUPS; g++)
++    if (n3aGY[g] + oy > N3A_TOP - 14 && n3aGY[g] + oy < c->h)
++      pd_text(c, N3A_X0, n3aGY[g] + oy, N3A_GROUP[g].name, 0xE8E0D0u, 0x000000u);
++  for (int i = 0; i < N3A_COUNT; i++) {
++    const int y = n3aY[i] + oy;
++    if (y + N3A_TS < N3A_TOP || y >= c->h)
++      continue;
++    const uint32_t *t = n3a_tile(i);
++    if (t)
++      n3a_blit(c, n3aX[i], y, t, N3A_TS, N3A_TS, !n3aHave[i]);
++    else {
++      const uint32_t col = n3aHave[i] ? fall[N3A[i].tier] : 0x383838u;
++      pd_fill(c, n3aX[i], y, N3A_TS, N3A_TS, 0x101018u);
++      pd_fill(c, n3aX[i] + 3, y + 3, N3A_TS - 6, N3A_TS - 6, col);
++      char nb[8];
++      snprintf(nb, sizeof nb, "%d", i + 1);
++      pd_text(c, n3aX[i] + (N3A_TS - pd_text_width(nb)) / 2, y + 17, nb, 0x101018u, PD_NO_SHADOW);
++    }
++    if (i == n3aSel) { /* the picked one: a white outline */
++      pd_fill(c, n3aX[i] - 2, y - 2, N3A_TS + 4, 2, 0xFFFFFFu), pd_fill(c, n3aX[i] - 2, y + N3A_TS, N3A_TS + 4, 2, 0xFFFFFFu);
++      pd_fill(c, n3aX[i] - 2, y, 2, N3A_TS, 0xFFFFFFu), pd_fill(c, n3aX[i] + N3A_TS, y, 2, N3A_TS, 0xFFFFFFu);
++    }
++  }
++  if (n3aSel >= 0) { /* the tooltip: beside the node, in the game's window frame */
++    const struct n3a_def *d = &N3A[n3aSel];
++    const int tracked = n3a_eval(n3aSel) != -1;
++    char rw[160];
++    snprintf(rw, sizeof rw, "%s: %s", n3aHave[n3aSel] ? "Unlocked" : "Unlocks", d->reward);
++    int bw = pd_text_width(d->cond), w2 = pd_text_width(d->name) + 8, w3 = pd_text_width(rw);
++    bw = bw > w2 ? bw : w2;
++    bw = (bw > w3 ? bw : w3) + 22;
++    bw = bw > 220 ? 220 : bw < 130 ? 130 : bw;
++    const int bh = tracked ? 56 : 72;
++    const int ny = n3aY[n3aSel] + oy;
++    int bx = n3aX[n3aSel] + N3A_TS + 4;
++    if (bx + bw > c->w - 2)
++      bx = n3aX[n3aSel] - bw - 4;
++    if (bx < 2)
++      bx = 2;
++    int by = ny - 4;
++    by = by + bh > c->h - 2 ? c->h - 2 - bh : by < N3A_TOP + 2 ? N3A_TOP + 2 : by;
++    n3a_panel(c, bx, by, bw, bh);
++    pd_text_fit(c, bx + 10, by + 8, bw - 20, d->name, NC_ORANGE, PD_NO_SHADOW);
++    pd_text_fit(c, bx + 10, by + 22, bw - 20, d->cond, 0xEBEBEBu, PD_NO_SHADOW);
++    pd_text_fit(c, bx + 10, by + 36, bw - 20, rw, n3aHave[n3aSel] ? NC_GREEN : NC_YELLOW, PD_NO_SHADOW);
++    if (!tracked)
++      pd_text_fit(c, bx + 10, by + 50, bw - 20, "NOT TRACKED YET", NC_DIM, PD_NO_SHADOW);
++  }
++  pd_unclip(c);
++  if (!n3aFile) /* no pictures: say what to do */
++    pd_text(c, 6, c->h - 14, "no achievements.pjs", 0xE8C13Cu, 0x000000u);
++}
++
++/* The header's counter, and a banner for a new unlock on whichever screen is up. */
++static void n3ds_ach_header(struct pd_canvas *c) {
++  char t[24];
++  snprintf(t, sizeof t, "%d / %d", n3aDone, N3A_COUNT);
++  pd_text_right(c, c->w - 6, 4, t, n3aToast >= 0 && n3aToastAge % 20 < 10 ? 0xFFFFFFu : NC_ORANGE, PD_NO_SHADOW);
++}
++#endif
+diff --git a/linux/n3ds_achdata.h b/linux/n3ds_achdata.h
+new file mode 100644
+index 0000000..4862cac
+--- /dev/null
++++ b/linux/n3ds_achdata.h
+@@ -0,0 +1,135 @@
++/* PokeJohn: the achievements' texts (no art): made by make_ach_art.py from the achievements list. */
++#ifndef PD_N3DS_ACHDATA_H
++#define PD_N3DS_ACHDATA_H
++#define N3A_COUNT 109
++struct n3a_def { const char *name, *cond, *reward; unsigned char tier; }; /* tier 0 easy, 1 medium, 2 hard, 3 epic */
++static const struct n3a_def N3A[N3A_COUNT] = {
++  {"First Steps", "Open the BASE tab for the first time", "A starter base + Small Desk", 0},
++  {"Roommates", "3 different Pokemon in your party while in the tab", "Small Chair", 0},
++  {"Full House", "A party of 6", "Pokemon Chair", 0},
++  {"Welcome Home", "Place 3 pieces of furniture in the base", "Red Brick", 0},
++  {"Interior Designer", "Place 10 pieces of furniture", "Yellow Brick", 0},
++  {"Tidy Up", "Move or remove a piece 5 times", "Red Plant", 0},
++  {"Style Icon", "Have 16 pieces placed at once (a full base)", "Blue Brick", 1},
++  {"Level Up!", "See a party Pokemon level up 10 times", "Heavy Desk", 0},
++  {"Evolution!", "Watch a party Pokemon evolve", "Pokemon Desk", 0},
++  {"Rising Star", "A party Pokemon reaches level 30", "Heavy Chair", 0},
++  {"Veteran", "A party Pokemon reaches level 50", "Ragged Desk", 1},
++  {"Evolution Enthusiast", "Watch 5 evolutions", "Tropical Plant", 1},
++  {"Best Friends", "A party Pokemon at maximum friendship (255)", "Kiss Cushion", 1},
++  {"Pampered", "3 party Pokemon at friendship 200 or more", "Pretty Chair", 1},
++  {"Heartthrob", "3 party Pokemon at maximum friendship at once", "Attract Mat", 1},
++  {"Dream Team", "All 6 party Pokemon at level 50 or more at once", "Silver Shield", 2},
++  {"Peak Condition", "A party Pokemon reaches level 100", "Gold Shield", 2},
++  {"Perfect Team", "All 6 party Pokemon at level 100 at once", "Glass Ornament", 3},
++  {"Melody I", "See 25 level-ups", "C Low Note Mat", 1},
++  {"Melody II", "See 50 level-ups", "D Note Mat", 1},
++  {"Melody III", "See 100 level-ups", "E Note Mat", 1},
++  {"Melody IV", "See 200 level-ups", "F Note Mat", 2},
++  {"Melody V", "See 300 level-ups", "G Note Mat", 2},
++  {"Melody VI", "See 500 level-ups", "A Note Mat", 2},
++  {"Melody VII", "See 750 level-ups", "B Note Mat", 2},
++  {"Melody VIII", "See 1000 level-ups", "C High Note Mat", 3},
++  {"Egg Basket", "Carry an egg", "Pichu Doll", 0},
++  {"Hatchling", "See an egg hatch", "Camp Chair", 0},
++  {"Hatch Master", "Hatch 10 eggs", "Ball Cushion", 1},
++  {"Egg Factory", "Hatch 25 eggs", "Togepi Doll", 2},
++  {"Shiny Spotted", "A shiny in your party", "Glitter Mat", 2},
++  {"Shiny Collection", "3 different shiny species seen in your party", "Smoochum Doll", 3},
++  {"First Blood", "See 1 battle", "Brick Desk", 0},
++  {"Scrapper", "See 25 battles", "Ball Poster", 0},
++  {"Brawler", "See 100 battles", "Brick Chair", 1},
++  {"Battle-Hardened", "See 250 battles", "Meowth Doll", 2},
++  {"Survivor", "Win a battle with a Pokemon under 10% HP", "Round Cushion", 1},
++  {"Down but not Out", "See a party Pokemon faint 5 times", "Zigzag Cushion", 0},
++  {"Move Master", "See all 4 moves of one Pokemon used in one battle", "Spin Mat", 1},
++  {"Untouchable", "Win 10 battles in a row without a party faint", "Comfort Desk", 2},
++  {"Electric Spark", "Carry an Electric type", "Pika Cushion", 0},
++  {"Leafy", "Carry a Grass type", "Grass Cushion", 0},
++  {"Hot Headed", "Carry a Fire type", "Fire Cushion", 0},
++  {"Splash", "Carry a Water type", "Water Cushion", 0},
++  {"Rock Solid", "Carry a Rock or Ground type", "Diamond Cushion", 0},
++  {"Volt Collector", "Catch 10 Electric types", "Thunder Mat", 1},
++  {"Fire Collector", "Catch 10 Fire types", "Fire Blast Mat", 1},
++  {"Water Collector", "Catch 10 Water types", "Surf Mat", 1},
++  {"Ice Collector", "Catch 5 Ice types", "Powder Snow Mat", 1},
++  {"Ground Collector", "Catch 10 Ground types", "Fissure Mat", 1},
++  {"Poison Collector", "Catch 10 Poison types", "Spikes Mat", 1},
++  {"Trainer of Types", "Catch at least one of every one of the 18 types", "Cute Tv", 2},
++  {"Dex Starter", "10 caught", "Slide", 0},
++  {"Window Shopper", "50 seen", "Green Poster", 0},
++  {"Collector", "50 caught", "Tv", 1},
++  {"Seen it All", "150 seen", "Red Poster", 1},
++  {"Hunter", "100 caught", "Colorful Plant", 1},
++  {"Researcher", "250 caught", "Blue Poster", 1},
++  {"Expert", "500 caught", "Gorgeous Plant", 2},
++  {"Professor", "650 seen", "Round Tv", 2},
++  {"Pokemon Master", "721 caught", "Registeel Doll", 3},
++  {"Rock Solid Legend", "Catch Regirock", "Regirock Doll", 3},
++  {"Ice Cold Legend", "Catch Regice", "Regice Doll", 3},
++  {"Route Master I", "1 route", "Fence Length", 0},
++  {"Route Master II", "5 routes", "Stand", 1},
++  {"Route Master III", "10 routes", "Fence Width", 1},
++  {"Route Master IV", "15 routes", "Solid Board", 2},
++  {"Route Master V", "20 routes", "Blue Tent", 2},
++  {"Wanderer", "Visit 5 different zones", "Camp Desk", 0},
++  {"Explorer", "Visit 25 zones", "Jump Mat", 1},
++  {"Globetrotter", "Visit 50 zones", "Red Tent", 2},
++  {"Weather Watcher", "See rain, sandstorm and ash at least once each", "Tire", 2},
++  {"Sky Watcher", "Visit a rainy route and foggy Mt. Pyre", "Sky Poster", 0},
++  {"Lotad Friend", "Catch Lotad", "Lotad Doll", 0},
++  {"Seedot Friend", "Catch Seedot", "Seedot Doll", 0},
++  {"Skitty Friend", "Catch Skitty", "Skitty Doll", 0},
++  {"Gulpin Friend", "Catch Gulpin", "Gulpin Doll", 0},
++  {"Swablu Friend", "Catch Swablu", "Swablu Doll", 0},
++  {"Duskull Friend", "Catch Duskull", "Duskull Doll", 1},
++  {"Baltoy Friend", "Catch Baltoy", "Baltoy Doll", 1},
++  {"Kecleon Friend", "Catch Kecleon", "Kecleon Doll", 1},
++  {"Azurill Friend", "Catch Azurill", "Azurill Doll", 1},
++  {"Wynaut Friend", "Catch Wynaut", "Wynaut Doll", 1},
++  {"Wailmer Friend", "Catch Wailmer", "Wailmer Doll", 1},
++  {"Marill Friend", "Catch Marill", "Marill Doll", 1},
++  {"Pikachu Friend", "Catch Pikachu", "Pikachu Doll", 1},
++  {"Jigglypuff Friend", "Catch Jigglypuff", "Jigglypuff Doll", 1},
++  {"Hoenn Starters", "Own Treecko, Torchic and Mudkip", "Treecko Doll, Torchic Doll, Mudkip Doll", 1},
++  {"Rhydon Roars", "Catch Rhydon", "Rhydon Doll", 2},
++  {"Johto Trio", "Own Chikorita, Cyndaquil and Totodile (or a Gold/Silver/Crystal save with 16 badges)", "Chikorita Doll, Cyndaquil Doll, Totodile Doll", 2},
++  {"Kanto Trio", "Own Venusaur, Charizard and Blastoise (or a Red/Blue/Yellow/FireRed/LeafGreen save with 8 badges)", "Venusaur Doll, Charizard Doll, Blastoise Doll", 2},
++  {"Sleepy Giant", "Own Snorlax (or a Gen 1-3 save in the Hall of Fame)", "Snorlax Doll", 2},
++  {"Ride the Waves", "Own Lapras", "Lapras Doll", 2},
++  {"Moonlight", "Own Clefairy", "Clefairy Doll", 2},
++  {"Copycat", "Own Ditto", "Ditto Doll", 2},
++  {"Hoenn Veteran", "A Ruby/Sapphire/Emerald save with 8 badges", "Hard Desk", 1},
++  {"Kanto Veteran", "A Red/Blue/Yellow/FireRed/LeafGreen save with 8 badges", "Hard Chair", 1},
++  {"Johto Veteran", "A Gold/Silver/Crystal save with 16 badges", "Ragged Chair", 2},
++  {"Hall of Famer", "Any Gen 1-3 save in the Hall of Fame", "Pretty Desk", 2},
++  {"Gotta Play Them All", "Saves of all Gen 1-3 games found", "Breakable Door, Mud Ball, Sand Ornament", 3},
++  {"Big Day", "Open the BASE tab on 7 different days", "Pretty Flowers", 0},
++  {"Home Sweet Home", "Open the BASE tab on 30 different days", "Big Plant", 1},
++  {"Tinker", "Place a piece next to every wall of the room", "Kiss Poster", 0},
++  {"Poster Child", "Place 3 posters", "Cute Poster", 0},
++  {"Gallery", "Place every poster", "Pika Poster, Long Poster", 1},
++  {"Balloon Party", "Place 3 balloons at once", "Red Balloon, Blue Balloon, Yellow Balloon", 1},
++  {"Cozy Corner", "Place a desk, a chair and a cushion together", "Comfort Chair", 1},
++  {"Sea and Sky", "Place both the sea and sky posters", "Sea Poster", 2},
++  {"Quiet Hour", "Leave the BASE tab open for 1 hour", "Spin Cushion", 1},
++};
++#define N3A_GROUPS 14
++struct n3a_group { const char *name; int first; }; /* a group of achievements: its first index (0-based) */
++static const struct n3a_group N3A_GROUP[N3A_GROUPS] = {
++  {"First steps", 0},
++  {"Training", 7},
++  {"Practice songs", 18},
++  {"Eggs and shinies", 26},
++  {"Battles", 32},
++  {"Types", 40},
++  {"Pokedex", 52},
++  {"Legendary dolls", 61},
++  {"Route Master", 63},
++  {"Exploring", 68},
++  {"Hoenn dolls", 73},
++  {"Not in the Hoenn dex", 89},
++  {"Older games", 95},
++  {"Base-building", 100},
++};
++#endif
 diff --git a/linux/n3ds_cart.h b/linux/n3ds_cart.h
 new file mode 100644
-index 0000000..bd9d4a1
+index 0000000..9bdc22e
 --- /dev/null
 +++ b/linux/n3ds_cart.h
 @@ -0,0 +1,759 @@
@@ -2857,10 +3622,10 @@ index 0000000..bd9d4a1
 +#endif
 diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
 new file mode 100644
-index 0000000..7c1d9a2
+index 0000000..445dbec
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,714 @@
+@@ -0,0 +1,833 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -2876,10 +3641,15 @@ index 0000000..7c1d9a2
 +#include "n3ds_sprites.h"
 +#include "n3ds_types.h"
 +#include "n3ds_dexdata.h"
++static void n3ds_ach_click(int cx, int cy); /* the awards screen (n3ds_ach.h, included before the draw function) */
++static void n3ds_ach_step(int dir);
++static void n3ds_base_click(int cx, int cy); /* the BASE screen (n3ds_base.h) */
++static void n3ds_base_step(int dir);
 +#define N3DS_COMP_W 320
 +#define N3DS_COMP_H 240
 +
 +static bool n3dsCompOn = true; /* THE master switch (F9, 3ds_layout.ini "companion="): off = nothing of the companion runs */
++static bool n3dsTrackBg; /* BACKGROUND TRACKING (SETTINGS, 3ds_layout.ini "track="): the awards count with the screen off too */
 +static int n3dsCompPage;       /* 0 = IVs / EVs / moves, 1 = the info page (item, stats, friendship, ball, where it was met) */
 +static int n3dsCompSel;        /* the party slot shown on the right */
 +static bool n3dsDark;          /* the game's top screen is black right now (a transition): the companion goes black with it */
@@ -2902,8 +3672,10 @@ index 0000000..7c1d9a2
 + * Counted in drawn frames, so it needs nothing from the game; each lasts well under a second and then the icon is still. ---- */
 +enum { NA_NONE, NA_HOP, NA_LUNGE, NA_SHAKE };
 +#define NA_SLOTS 8
-+static int n3dsCompScreen; /* 0 the party, 1 the Pokedex (tabs in the header) */
++static int n3dsCompScreen; /* 0 the party, 1 the Pokedex, 2 the awards, 3 the base (tabs in the header) */
 +static int n3dsDexScroll, n3dsDexSel; /* the Pokedex's first row shown, the one picked */
++static unsigned n3dsWxAddr; /* wxaddr= in 3ds_layout.ini: where the battle's weather byte is (0 = not known, no battle weather) */
++static int n3dsWxBattle;
 +static bool n3dsAnimOn = true; /* the motion itself (the companion's own switch F9 still covers everything) */
 +static int n3dsAnimKind[NA_SLOTS], n3dsAnimAge[NA_SLOTS];
 +static int n3dsAnimClock; /* drawn frames since the start: the idle bob and the panic shake run on it */
@@ -3170,8 +3942,20 @@ index 0000000..7c1d9a2
 +  if (cy < 22) { /* the header's two tabs */
 +    if (cx < 64)
 +      n3dsCompScreen = 0;
-+    else if (cx < 150)
++    else if (cx < 132)
 +      n3dsCompScreen = 1;
++    else if (cx < 200)
++      n3dsCompScreen = 2;
++    else
++      n3dsCompScreen = 3;
++    return;
++  }
++  if (n3dsCompScreen == 3) { /* the base */
++    n3ds_base_click(cx, cy);
++    return;
++  }
++  if (n3dsCompScreen == 2) { /* the awards: a click picks a picture */
++    n3ds_ach_click(cx, cy);
 +    return;
 +  }
 +  if (n3dsCompScreen == 1) { /* the Pokedex: a click picks a picture */
@@ -3198,6 +3982,14 @@ index 0000000..7c1d9a2
 +    n3dsCompPage ^= 1; /* a click on the right-hand panel flips its page */
 +}
 +static void n3ds_comp_step(int dir) {
++  if (n3dsCompScreen == 3) { /* the base: the wheel scrolls a tall room (or the item strip) */
++    n3ds_base_step(dir);
++    return;
++  }
++  if (n3dsCompScreen == 2) { /* the awards: the wheel scrolls the tree */
++    n3ds_ach_step(dir);
++    return;
++  }
 +  if (n3dsCompScreen == 1) { /* the Pokedex: the wheel scrolls its rows */
 +    const int rows = (n3dsDexEncN + 5) / 6, most = rows > 4 ? rows - 4 : 0;
 +    n3dsDexScroll = n3dsDexScroll + (dir > 0 ? 1 : -1) < 0 ? 0 : n3dsDexScroll + (dir > 0 ? 1 : -1) > most ? most : n3dsDexScroll + (dir > 0 ? 1 : -1);
@@ -3334,6 +4126,56 @@ index 0000000..7c1d9a2
 +    }
 +}
 +
++/* The battle's weather: the byte at wxaddr= (1 sun, 2 rain, 3 sandstorm, 4 hail, 5 fog: a GUESS until checked on the game, the
++ * value is logged when it changes). 0 = none / not known. */
++static int n3ds_wx_battle(void) {
++  static int tick, last = -1;
++  if (!n3dsWxAddr)
++    return 0;
++  if (tick++ % 30 == 0) {
++    uint8_t v;
++    if (n3ds_rd(n3dsWxAddr, &v, 1)) {
++      if (v != last)
++        fprintf(stderr, "3DS weather: byte at 0x%08X is now %u\n", n3dsWxAddr, (unsigned)v);
++      last = v;
++      n3dsWxBattle = v == 1 ? N3W_SUN : v == 2 ? N3W_RAIN : v == 3 ? N3W_SAND : v == 4 ? N3W_HAIL : v == 5 ? N3W_FOG : N3W_NONE;
++    }
++  }
++  return n3dsWxBattle;
++}
++
++/* A 9 x 9 mark for how a Pokemon is met (grass, surf, rods, rock smash, horde), drawn in its colour. */
++static const uint32_t N3D_MCOL[8] = {0x5CC85Cu, 0x3FA34Du, 0x4FA3E8u, 0xC49A6Cu, 0x8FD8E8u, 0x5FA8D8u, 0x3F7FD0u, 0xE8B848u};
++static void n3d_micon(struct pd_canvas *c, int x, int y, int m) {
++  const uint32_t k = N3D_MCOL[m & 7];
++  switch (m) {
++  case 0:
++  case 1: /* grass: blades */
++    for (int i = 0; i < 3; i++)
++      pd_fill(c, x + 1 + i * 3, y + (i == 1 ? 1 : 3), 2, i == 1 ? 8 : 6, k);
++    break;
++  case 2: /* surf: two waves */
++    for (int i = 0; i < 2; i++)
++      for (int j = 0; j < 9; j++)
++        pd_fill(c, x + j, y + 2 + i * 4 + ((j / 2) & 1), 1, 2, k);
++    break;
++  case 3: /* rock smash: a rock with a crack */
++    pd_fill(c, x + 1, y + 3, 7, 6, k);
++    pd_fill(c, x + 3, y + 1, 4, 2, k);
++    pd_fill(c, x + 4, y + 3, 1, 4, 0x2A2A2Au);
++    break;
++  case 7: /* horde: three dots */
++    pd_fill(c, x + 3, y, 3, 3, k);
++    pd_fill(c, x, y + 5, 3, 3, k);
++    pd_fill(c, x + 6, y + 5, 3, 3, k);
++    break;
++  default: /* rods: a rod, a line and a hook */
++    pd_fill(c, x, y, 1, 1, k), pd_fill(c, x + 1, y + 1, 1, 1, k), pd_fill(c, x + 2, y + 2, 5, 1, k), pd_fill(c, x + 7, y + 2, 1, 6, k);
++    pd_fill(c, x + 5, y + 7, 3, 1, k), pd_fill(c, x + 5, y + 6, 1, 1, k);
++    break;
++  }
++}
++
 +/* ---- the Pokedex screen: the zone's wild Pokemon (a picture only once seen, else blacked out), a mark on the caught ones, and
 + * the completion bar. A click on a picture says how it is met. ---- */
 +static void n3ds_comp_dex(struct pd_canvas *c) {
@@ -3367,10 +4209,10 @@ index 0000000..7c1d9a2
 +    const int bx = 206, by = 29, bw = 108, bh = 8, n = n3dsDexEncN;
 +    if (n > 0) {
 +      snprintf(t, sizeof t, "%d/%d", own, n);
-+      n3t_f3_draw(c, bx - 4 - n3t_f3_text_w(t), by + 2, t, own == n ? NC_YELLOW : NC_DIM, 1); /* small: the 3 x 5 font */
++      n3t_f3_draw(c, bx - 4 - n3t_f3_text_w(t), by + 2, t, own == n ? NC_GREEN : NC_DIM, 1); /* small: the 3 x 5 font */
 +      pd_fill(c, bx, by, bw, bh, NC_BAR_BG);
 +      pd_fill(c, bx + 1, by + 1, (bw - 2) * seen / n, bh - 2, 0x4A5A78u);
-+      pd_fill(c, bx + 1, by + 1, (bw - 2) * own / n, bh - 2, own == n ? NC_YELLOW : NC_GREEN);
++      pd_fill(c, bx + 1, by + 1, (bw - 2) * own / n, bh - 2, own == n ? NC_GREEN : 0x4FA8E8u); /* blue while filling, green when the route is done */
 +      if (n <= 24)
 +        for (int k = 1; k < n; k++)
 +          pd_fill(c, bx + 1 + (bw - 2) * k / n, by + 1, 1, bh - 2, NC_BAR_BG);
@@ -3391,6 +4233,14 @@ index 0000000..7c1d9a2
 +      const bool seen = n3dsDexSeen[e->species], own = n3dsDexOwn[e->species];
 +      pd_fill(c, x, y, 50, 34, i == n3dsDexSel ? NC_ORANGE : NC_PANEL);
 +      pd_fill(c, x + 1, y + 1, 48, 32, i == n3dsDexSel ? NC_PANEL_SEL : NC_PANEL);
++      if (own && i != n3dsDexSel) { /* caught: a thin edge along the foot in its type colour(s) */
++        int tys[2];
++        const int tn = n3ds_ty_species(e->species, tys);
++        if (tn > 0)
++          pd_fill(c, x, y + 32, tn > 1 ? 25 : 50, 2, n3ds_ty_colour(tys[0]));
++        if (tn > 1)
++          pd_fill(c, x + 25, y + 32, 25, 2, n3ds_ty_colour(tys[1]));
++      }
 +      int dx = 0, dy = 0;
 +      if (n3dsAnimOn && seen) {
 +        if (i == n3dsDexSel && n3dsAnimKind[7] != NA_NONE)
@@ -3399,8 +4249,9 @@ index 0000000..7c1d9a2
 +          dy = ((n3dsAnimClock + i * 13) / 45) % 2 ? -1 : 0; /* the seen ones bob, each at its own time */
 +      }
 +      n3dsSprBlack = !seen;
++      n3dsSprDim = seen && !own; /* seen, not caught: in colour but dim */
 +      n3ds_spr_draw(c, x + 5 + dx, y + 2 + dy, e->species, false, 1);
-+      n3dsSprBlack = 0;
++      n3dsSprBlack = n3dsSprDim = 0;
 +      if (own) { /* a little Poke Ball: caught */
 +        pd_fill(c, x + 3, y + 3, 7, 7, 0x161616u);
 +        pd_fill(c, x + 4, y + 4, 5, 2, 0xE0483Cu);
@@ -3413,14 +4264,22 @@ index 0000000..7c1d9a2
 +      (void)0;
 +    pd_text_right(c, c->w - 6, 190, n3dsDexScroll < most ? "wheel: more v" : "wheel: back ^", NC_DIM, PD_NO_SHADOW);
 +  }
-+  if (n3dsDexSel < n3dsDexEncN) { /* how the picked one is met */
++  if (n3dsDexSel < n3dsDexEncN) { /* how the picked one is met: the name, the method's mark and name in its colour, the rest */
 +    const struct n3d_enc *e = &n3dsDexEnc[n3dsDexSel];
 +    const bool seen = n3dsDexSeen[e->species];
-+    snprintf(t, sizeof t, "%s  %s %d%%  Lv%d%s%d", seen ? n3ds_species_name(e->species, nb, sizeof nb) : "???", N3D_METHOD[e->method], e->pct,
-+             e->lo, e->hi > e->lo ? "-" : "", e->hi > e->lo ? e->hi : 0);
++    const char *nm = seen ? n3ds_species_name(e->species, nb, sizeof nb) : "???";
++    int x = 6;
++    pd_text_fit(c, x, 190, 90, nm, NC_TEXT, PD_NO_SHADOW);
++    x += (pd_text_width(nm) < 90 ? pd_text_width(nm) : 90) + 8;
++    n3d_micon(c, x, 191, e->method);
++    x += 12;
++    pd_text(c, x, 190, N3D_METHOD[e->method], N3D_MCOL[e->method & 7], PD_NO_SHADOW);
++    x += pd_text_width(N3D_METHOD[e->method]) + 6;
 +    if (e->hi <= e->lo)
-+      snprintf(t, sizeof t, "%s  %s %d%%  Lv%d", seen ? n3ds_species_name(e->species, nb, sizeof nb) : "???", N3D_METHOD[e->method], e->pct, e->lo);
-+    pd_text_fit(c, 6, 190, 200, t, NC_TEXT, PD_NO_SHADOW);
++      snprintf(t, sizeof t, "%d%%  Lv%d", e->pct, e->lo);
++    else
++      snprintf(t, sizeof t, "%d%%  Lv%d-%d", e->pct, e->lo, e->hi);
++    pd_text(c, x, 190, t, NC_TEXT, PD_NO_SHADOW);
 +  }
 +  /* the completion bar: the seen part dim behind, the caught part in front */
 +  const int bx = 6, by = 222, bw = c->w - 12, bh = 10;
@@ -3429,19 +4288,25 @@ index 0000000..7c1d9a2
 +  pd_fill(c, bx, by, bw, bh, NC_BAR_BG);
 +  pd_fill(c, bx + 1, by + 1, (bw - 2) * n3dsDexSeenN / N3D_SPECIES, bh - 2, 0x4A5A78u);
 +  const int fill = (bw - 2) * n3dsDexOwnN / N3D_SPECIES;
-+  pd_fill(c, bx + 1, by + 1, fill, bh - 2, n3dsDexBurst > 40 && n3dsAnimOn ? 0xFFFFFFu : NC_GREEN);
++  pd_fill(c, bx + 1, by + 1, fill, bh - 2, n3dsDexBurst > 40 && n3dsAnimOn ? 0xFFFFFFu : n3dsDexOwnN >= N3D_SPECIES ? 0xFFC83Cu : NC_GREEN); /* gold: the whole Pokedex */
 +  if (n3dsDexBurst > 0) { /* a new entry: a little burst of sparks from the end of the bar */
 +    if (n3dsAnimOn) {
 +      static const int8_t sx[8] = {0, 5, 8, 5, 0, -5, -8, -5}, sy[8] = {-8, -5, 0, 5, 8, 5, 0, -5};
 +      const int grow = (60 - n3dsDexBurst) / 4 + 1;
++      int tys[2];
++      const uint32_t spark = n3dsDexNewSp > 0 && n3ds_ty_species(n3dsDexNewSp, tys) > 0 ? n3ds_ty_colour(tys[0]) : 0xFFE066u; /* the new entry's type colour */
 +      for (int k = 0; k < 8; k++)
-+        pd_fill(c, bx + 1 + fill + sx[k] * grow / 3, by + bh / 2 + sy[k] * grow / 3, 2, 2, k & 1 ? 0xFFE066u : 0xFFFFFFu);
++        pd_fill(c, bx + 1 + fill + sx[k] * grow / 3, by + bh / 2 + sy[k] * grow / 3, 2, 2, k & 1 ? spark : 0xFFFFFFu);
 +    }
 +    n3dsDexBurst--;
 +  }
++  n3ds_wx_draw(c, n3ds_dex_weather(), 0, 22, c->w, c->h - 22, n3dsAnimOn ? n3dsAnimClock : 0);
 +}
 +
-+static void n3ds_comp_draw(struct pd_canvas *c) {
++#include "n3ds_ach.h" /* the awards screen (the achievements tree) */
++#include "n3ds_base.h" /* the base screen (the secret base mini game) */
++
++static void n3ds_comp_draw_body(struct pd_canvas *c) {
 +  n3ds_anim_tick();
 +  n3ds_anim_watch();
 +  pd_fill(c, 0, 0, c->w, c->h, NC_BG);
@@ -3453,19 +4318,31 @@ index 0000000..7c1d9a2
 +  else { /* the two tabs: PARTY, POKEDEX (a click on one) */
 +    pd_text(c, 6, 4, "PARTY", n3dsCompScreen == 0 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
 +    pd_text(c, 70, 4, "POKEDEX", n3dsCompScreen == 1 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
++    pd_text(c, 138, 4, "AWARDS", n3dsCompScreen == 2 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
++    pd_text(c, 205, 4, "BASE", n3dsCompScreen == 3 ? NC_ORANGE : NC_DIM, PD_NO_SHADOW);
 +  }
 +  if (battlePage) {
 +    n3ds_comp_battle(c);
++    n3ds_wx_draw(c, n3ds_wx_battle(), 0, 22, c->w, c->h - 22, n3dsAnimOn ? n3dsAnimClock : 0);
 +    return;
 +  }
 +  if (n3dsCompScreen == 1) {
 +    n3ds_comp_dex(c);
 +    return;
 +  }
++  if (n3dsCompScreen == 2) {
++    n3ds_comp_ach(c);
++    n3ds_ach_header(c);
++    return;
++  }
++  if (n3dsCompScreen == 3) {
++    n3ds_comp_base(c);
++    return;
++  }
 +  if (n3dsBattleView && n3dsBattleParty)
 +    pd_text_right(c, c->w - 6, 4, "click: BATTLE", NC_DIM, PD_NO_SHADOW);
 +  else if (n3dsGame && n3dsPartyCount > 0)
-+    pd_text_right(c, c->w - 6, 4, n3dsGame, NC_DIM, PD_NO_SHADOW);
++    pd_text_right(c, c->w - 6, 4, strstr(n3dsGame, "Omega") ? "ORAS" : strstr(n3dsGame, "Sun") ? "SUN / MOON" : n3dsGame, NC_DIM, PD_NO_SHADOW); /* short: the tabs take the left */
 +  if (n3dsReadState < 0) {
 +    nc_message(c, "NEEDS THE POKEJOHN CORE", "azahar_libretro.dll is the stock one");
 +    return;
@@ -3574,10 +4451,436 @@ index 0000000..7c1d9a2
 +    }
 +}
 +
++/* The screen: what the tab shows, the awards looked at about twice a second, and a banner for a new unlock on any tab. */
++static void n3ds_comp_draw(struct pd_canvas *c) {
++  n3ds_ach_check();
++  n3ds_comp_draw_body(c);
++  n3ds_ach_toast(c);
++}
++
++#endif
+diff --git a/linux/n3ds_dex.h b/linux/n3ds_dex.h
+new file mode 100644
+index 0000000..799c59e
+--- /dev/null
++++ b/linux/n3ds_dex.h
+@@ -0,0 +1,276 @@
++/* PokeJohn: the Pokedex screen's cart part: the zone archive and the text, read like the game font (included at the end of
++ * n3ds_cart.h, after the Pokedex data in n3ds_dexdata.h which n3ds_comp.h includes). */
++#ifndef PD_N3DS_DEX_H
++#define PD_N3DS_DEX_H
++
++/* ---- the cart: kept open while the Pokedex screen is used ---- */
++
++static char n3dCart[1024];
++static struct n3ds_fs n3dFs;
++static bool n3dFsOpen, n3dTried;
++struct n3d_arc {
++  int64_t at, size;
++  struct n3c_garc g;
++  bool ok;
++};
++static struct n3d_arc n3dZones, n3dText;
++static uint32_t n3dZoneN; /* the zone archive's entries: the zones, and two other files after them */
++static uint8_t *n3dRecs; /* the zones' 0x38-byte records, unpacked */
++static size_t n3dRecsLen;
++static uint8_t *n3dPlaces; /* text file 90, as stored */
++static size_t n3dPlacesLen;
++
++static void n3ds_dex_close(void) {
++  free(n3dRecs);
++  free(n3dPlaces);
++  n3dRecs = n3dPlaces = NULL;
++  n3dRecsLen = n3dPlacesLen = 0;
++  n3dZoneN = 0;
++  n3c_garc_free(&n3dZones.g);
++  n3c_garc_free(&n3dText.g);
++  memset(&n3dZones, 0, sizeof n3dZones);
++  memset(&n3dText, 0, sizeof n3dText);
++  if (n3dFsOpen)
++    n3ds_fs_close(&n3dFs);
++  n3dFsOpen = n3dTried = false;
++  n3dsDexAreaOk = n3dsDexAreaTried = false;
++  n3dsDexEncZone = -2;
++  n3dsDexEncN = 0;
++  n3dsDexPlace[0] = 0;
++}
++
++/* A 3DS game starts. */
++static void n3ds_dex_cart(const char *path) {
++  n3ds_dex_close();
++  n3dsDexHave = false;
++  n3dsDexOwnN = n3dsDexSeenN = 0;
++  memset(n3dsDexOwn, 0, sizeof n3dsDexOwn);
++  memset(n3dsDexSeen, 0, sizeof n3dsDexSeen);
++  n3dsDexZone = -1;
++  snprintf(n3dCart, sizeof n3dCart, "%s", path ? path : "");
++}
++
++struct n3d_find {
++  const char *path;
++  int64_t at, size;
++};
++static void n3d_find_cb(const char *path, int64_t at, int64_t size, void *user) {
++  struct n3d_find *f = (struct n3d_find *)user;
++  if (f->at < 0 && !strcmp(path, f->path))
++    f->at = at, f->size = size;
++}
++
++static bool n3d_garc(const char *path, struct n3d_arc *z) {
++  struct n3d_find fd = {path, -1, 0};
++  n3ds_fs_walk(&n3dFs, n3d_find_cb, &fd);
++  char why[200];
++  if (fd.at < 0 || !n3c_garc_all(n3dFs.f, fd.at, fd.size, &z->g, why, sizeof why)) {
++    fprintf(stderr, "3DS dex: %s not read (%s)\n", path, fd.at < 0 ? "not in the cart" : why);
++    return false;
++  }
++  z->at = fd.at, z->size = fd.size, z->ok = true;
++  return true;
++}
++
++/* An entry's first sub-file, malloc'd (NULL when there is none). */
++static uint8_t *n3d_entry(struct n3d_arc *z, uint32_t entry, size_t *len) {
++  for (uint32_t s = 0; s < z->g.nsub; s++) {
++    const struct n3c_sub *sb = &z->g.sub[s];
++    if (sb->entry != entry)
++      continue;
++    const int64_t n = (int64_t)sb->end - (int64_t)sb->start;
++    if (n <= 0 || n > (8 << 20) || (int64_t)z->g.dataOff + sb->end > z->size)
++      return NULL;
++    uint8_t *b = (uint8_t *)malloc((size_t)n);
++    if (b && !n3c_read(n3dFs.f, z->at + z->g.dataOff + sb->start, b, (size_t)n)) {
++      free(b);
++      return NULL;
++    }
++    *len = (size_t)n;
++    return b;
++  }
++  return NULL;
++}
++
++/* [in] as the game stores it, unpacked when it is LZ11 (else a copy); malloc'd. */
++static uint8_t *n3d_unlz(const uint8_t *in, size_t n, size_t *out) {
++  if (n >= 4 && in[0] == 0x11) {
++    const size_t total = (size_t)in[1] | ((size_t)in[2] << 8) | ((size_t)in[3] << 16);
++    if (!total || total > (16u << 20))
++      return NULL;
++    uint8_t *b = (uint8_t *)calloc(1, total);
++    if (!b)
++      return NULL;
++    if (n3ds_lz11_head(in, n, b, total) != total) {
++      free(b);
++      return NULL;
++    }
++    *out = total;
++    return b;
++  }
++  uint8_t *b = (uint8_t *)malloc(n ? n : 1);
++  if (b)
++    memcpy(b, in, n), *out = n;
++  return b;
++}
++
++/* ---- a zone bundle's wild Pokemon ---- */
++
++static void n3d_add(uint16_t species, int lo, int hi, int pct, int method) {
++  if (species < 1 || species > N3D_SPECIES)
++    return;
++  for (int i = 0; i < n3dsDexEncN; i++) {
++    struct n3d_enc *e = &n3dsDexEnc[i];
++    if (e->species != species)
++      continue;
++    if (lo < e->lo)
++      e->lo = (uint8_t)lo;
++    if (hi > e->hi)
++      e->hi = (uint8_t)hi;
++    if (pct > e->pct)
++      e->pct = (uint8_t)pct, e->method = (uint8_t)method;
++    return;
++  }
++  if (n3dsDexEncN < N3D_ENC_MAX)
++    n3dsDexEnc[n3dsDexEncN++] = (struct n3d_enc){species, (uint8_t)lo, (uint8_t)hi, (uint8_t)pct, (uint8_t)method};
++}
++
++/* [zo]: an unpacked "ZO" bundle. Adds its Pokemon to the list; false when it has no encounter section. */
++static bool n3d_parse_zo(const uint8_t *zo, size_t n) {
++  if (n < 0x18 || zo[0] != 'Z' || zo[1] != 'O')
++    return false;
++  const unsigned sections = (unsigned)(zo[2] | (zo[3] << 8));
++  if (sections < 4)
++    return false;
++  const uint32_t start = n3c_u32(zo + 4 + 3 * 4), end = n3c_u32(zo + 4 + 4 * 4);
++  const uint32_t header = 0x0E;
++  if (end > n || start > end || end - start < header + 4)
++    return false;
++  static const uint8_t GRASS[12] = {20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1}, WATER[5] = {50, 30, 15, 4, 1}, ROD[3] = {60, 35, 5};
++  struct tbl {
++    int method, n;
++    const uint8_t *rates; /* NULL = read past (the DexNav's hidden ones) */
++  };
++  static const struct tbl T[] = {{0, 12, GRASS}, {1, 12, GRASS}, {-1, 3, NULL}, {2, 5, WATER}, {3, 5, WATER},
++                                 {4, 3, ROD},    {5, 3, ROD},    {6, 3, ROD}};
++  uint32_t at = start + header;
++  for (size_t t = 0; t < sizeof T / sizeof *T; t++)
++    for (int i = 0; i < T[t].n; i++, at += 4) {
++      if (at + 4 > end)
++        return true;
++      if (!T[t].rates)
++        continue;
++      const unsigned raw = (unsigned)(zo[at] | (zo[at + 1] << 8)), lo = zo[at + 2], hi = zo[at + 3];
++      if (raw & 0x7FF)
++        n3d_add((uint16_t)(raw & 0x7FF), (int)(lo < hi ? lo : hi), (int)(lo < hi ? hi : lo), T[t].rates[i], T[t].method);
++    }
++  for (int h = 0; h < 3; h++)
++    for (int i = 0; i < 5; i++, at += 4) {
++      if (at + 4 > end)
++        return true;
++      const unsigned raw = (unsigned)(zo[at] | (zo[at + 1] << 8)), lo = zo[at + 2], hi = zo[at + 3];
++      if (raw & 0x7FF)
++        n3d_add((uint16_t)(raw & 0x7FF), (int)(lo < hi ? lo : hi), (int)(lo < hi ? hi : lo), ROD[h], 7);
++    }
++  return true;
++}
++
++/* ---- the game's text: one line of a text file, and a zone's place ---- */
++
++/* Line [line] of a Gen 6 text file [f] ([n] bytes) as ASCII into [out]; false when it is not there. */
++static bool n3d_text_line(const uint8_t *f, size_t n, unsigned line, char *out, size_t outN) {
++  if (n < 0x10 || outN < 2)
++    return false;
++  const unsigned count = (unsigned)(f[2] | (f[3] << 8));
++  const uint32_t base = n3c_u32(f + 0x0C);
++  if (line >= count || (uint64_t)base + 4 + 8 * (uint64_t)(line + 1) > n)
++    return false;
++  const uint32_t off = n3c_u32(f + base + 4 + 8 * line);
++  const unsigned len = (unsigned)(f[base + 8 + 8 * line] | (f[base + 9 + 8 * line] << 8));
++  if ((uint64_t)base + off + 2 * (uint64_t)len > n || len > 400)
++    return false;
++  unsigned key = (0x7C89u + 0x2983u * line) & 0xFFFFu;
++  unsigned chars[400];
++  for (unsigned j = 0; j < len; j++) {
++    chars[j] = (unsigned)(f[base + off + 2 * j] | (f[base + off + 2 * j + 1] << 8)) ^ key;
++    key = ((key << 3) | (key >> 13)) & 0xFFFFu;
++  }
++  size_t k = 0;
++  for (unsigned j = 0; j < len && k + 1 < outN; j++) {
++    const unsigned c = chars[j];
++    if (c == 0)
++      break;
++    if (c == 0x10) { /* a variable: 0x10, a count, that many words */
++      j += 1 + (j + 1 < len ? chars[j + 1] : 0);
++      continue;
++    }
++    out[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
++  }
++  out[k] = 0;
++  return k > 0;
++}
++
++/* The wild Pokemon and the place name of [zone], from the cart. Opens it the first time; one try per game. */
++static void n3ds_dex_zone(int zone) {
++  n3dsDexEncZone = zone;
++  n3dsDexEncN = 0;
++  n3dsDexPlace[0] = 0;
++  if (zone < 0 || !n3dCart[0] || !n3d_oras())
++    return;
++  if (!n3dFsOpen) {
++    if (n3dTried)
++      return;
++    n3dTried = true;
++    n3dsDexAreaTried = true;
++    if (!n3ds_fs_open(&n3dFs, n3dCart)) {
++      fprintf(stderr, "3DS dex: the cart could not be opened\n");
++      return;
++    }
++    n3dFsOpen = true;
++    if (n3d_garc("a/0/1/3", &n3dZones)) {
++      uint32_t entries = 0;
++      for (uint32_t s = 0; s < n3dZones.g.nsub; s++)
++        if (n3dZones.g.sub[s].entry + 1 > entries)
++          entries = n3dZones.g.sub[s].entry + 1;
++      size_t len = 0;
++      uint8_t *raw = entries >= 2 ? n3d_entry(&n3dZones, entries - 2, &len) : NULL;
++      if (raw) {
++        n3dRecs = n3d_unlz(raw, len, &n3dRecsLen);
++        free(raw);
++      }
++      n3dZoneN = entries;
++    }
++    if (n3d_garc("a/0/7/3", &n3dText)) {
++      size_t len = 0;
++      n3dPlaces = n3d_entry(&n3dText, 90, &len);
++      n3dPlacesLen = n3dPlaces ? len : 0;
++    }
++  }
++  n3dsDexAreaOk = n3dZones.ok;
++  if (!n3dZones.ok)
++    return;
++  if (n3dRecs && n3dRecsLen >= (size_t)(zone + 1) * 0x38) {
++    const unsigned line = (unsigned)(n3dRecs[zone * 0x38 + 0x1C] | (n3dRecs[zone * 0x38 + 0x1D] << 8)) & 0x1FF;
++    if (n3dPlaces)
++      n3d_text_line(n3dPlaces, n3dPlacesLen, line, n3dsDexPlace, sizeof n3dsDexPlace);
++  }
++  if ((uint32_t)zone + 2 < n3dZoneN) {
++    size_t len = 0, zn = 0;
++    uint8_t *raw = n3d_entry(&n3dZones, (uint32_t)zone, &len);
++    uint8_t *zo = raw ? n3d_unlz(raw, len, &zn) : NULL;
++    free(raw);
++    if (zo)
++      n3d_parse_zo(zo, zn);
++    free(zo);
++  }
++  /* the most likely first */
++  for (int i = 1; i < n3dsDexEncN; i++)
++    for (int j = i; j > 0 && n3dsDexEnc[j].pct > n3dsDexEnc[j - 1].pct; j--) {
++      const struct n3d_enc t = n3dsDexEnc[j];
++      n3dsDexEnc[j] = n3dsDexEnc[j - 1], n3dsDexEnc[j - 1] = t;
++    }
++  fprintf(stderr, "3DS dex: zone %d \"%s\": %d wild species; %d caught, %d seen\n", zone, n3dsDexPlace, n3dsDexEncN, n3dsDexOwnN,
++          n3dsDexSeenN);
++}
++
++#endif
+diff --git a/linux/n3ds_dexdata.h b/linux/n3ds_dexdata.h
+new file mode 100644
+index 0000000..5a0a46a
+--- /dev/null
++++ b/linux/n3ds_dexdata.h
+@@ -0,0 +1,131 @@
++/* PokeJohn: the companion's Pokedex screen data (Omega Ruby / Alpha Sapphire): what is in memory, and the lists the cart part
++ * (n3ds_dex.h, included at the end of n3ds_cart.h) fills in.
++ *
++ * Three things, each from a place the Android app's Gen6Reader / Gen6Wild already know:
++ *  - which Pokemon are seen / caught: the game's save block in memory (the Pokedex: a bit a species from +8, then four sets of
++ *    0x60 bytes of "seen" bits: male, female, and the two shiny ones; seen = any of them or caught),
++ *  - where the player is: the live zone number (a u16 in memory),
++ *  - what lives in that zone: the cart's zone archive (a/0/1/3: an LZ11 "ZO" bundle a zone, its 4th section the wild
++ *    Pokemon: 12 grass, 12 tall grass, 3 hidden, 5 surf, 5 rock smash, 3 + 3 + 3 rods, then three hordes of five), and the
++ *    zone's place name (the zone records, the archive's second-to-last file, and the game's text file 90 of a/0/7/3).
++ * The cart is the player's own, read the way the game font is (n3ds_cart.h); nothing is bundled. Needs n3ds_mem.h before it.
++ * Only drawn when the Pokedex screen is shown, so nothing is read or opened otherwise. */
++#ifndef PD_N3DS_DEXDATA_H
++#define PD_N3DS_DEXDATA_H
++
++#define N3D_SPECIES 721
++#define N3D_ORAS_PARTY 0x08CF727Cu /* the config that says it is Omega Ruby / Alpha Sapphire */
++#define N3D_ORAS_ZONE 0x08C6A7B2u
++#define N3D_ORAS_DEX 0x08C7DFF4u
++#define N3D_FLAGS_AT 8u    /* the owned bits, from the block's start */
++#define N3D_SEEN_AT 0x60u  /* the seen sets, from the owned bits */
++#define N3D_SEEN_SET 0x60u /* each set's bytes */
++#define N3D_FLAGS_LEN 0x1E0u
++
++static bool n3dsDexOwn[N3D_SPECIES + 1], n3dsDexSeen[N3D_SPECIES + 1];
++static int n3dsDexOwnN, n3dsDexSeenN;
++static bool n3dsDexHave; /* the flags were read at least once */
++static int n3dsDexZone = -1;
++static int n3dsDexBurst; /* frames of burst left after a new entry */
++static int n3dsDexNewSp;   /* the species that was caught last (the burst's colour is its type's) */
++static bool n3dsDexPrev[N3D_SPECIES + 1];
++
++/* A zone's wild Pokemon, each species once. */
++struct n3d_enc {
++  uint16_t species;
++  uint8_t lo, hi, pct, method;
++};
++#define N3D_ENC_MAX 120
++static struct n3d_enc n3dsDexEnc[N3D_ENC_MAX];
++static int n3dsDexEncN;
++static int n3dsDexEncZone = -2;           /* the zone the list is of (-2 = none yet) */
++static char n3dsDexPlace[48];             /* its place name, "" when not known */
++static const char *const N3D_METHOD[] = {"GRASS", "TALL GRASS", "SURF", "ROCK SMASH", "OLD ROD", "GOOD ROD", "SUPER ROD", "HORDE"};
++
++static bool n3d_oras(void) { return n3dsCfg && n3dsCfg->party == N3D_ORAS_PARTY; }
++
++/* The flags and the zone, from the game's memory (cheap: 0x1E0 bytes). */
++static void n3ds_dex_read(void) {
++  if (!n3d_oras())
++    return;
++  uint8_t z[2], b[N3D_FLAGS_LEN];
++  if (n3ds_rd(N3D_ORAS_ZONE, z, 2))
++    n3dsDexZone = z[0] | (z[1] << 8);
++  if (!n3ds_rd(N3D_ORAS_DEX + N3D_FLAGS_AT, b, sizeof b))
++    return;
++  int own = 0, seen = 0;
++  for (int n = 0; n < N3D_SPECIES; n++) {
++    const unsigned byte = (unsigned)n >> 3, bit = 1u << (n & 7);
++    const bool o = (b[byte] & bit) != 0;
++    bool s = o;
++    for (unsigned k = 0; k < 4 && !s; k++)
++      s = (b[N3D_SEEN_AT + k * N3D_SEEN_SET + byte] & bit) != 0;
++    if (n3dsDexHave && o && !n3dsDexPrev[n + 1])
++      n3dsDexNewSp = n + 1;
++    n3dsDexPrev[n + 1] = o;
++    n3dsDexOwn[n + 1] = o, n3dsDexSeen[n + 1] = s;
++    own += o, seen += s;
++  }
++  if (n3dsDexHave && own > n3dsDexOwnN)
++    n3dsDexBurst = 60;
++  n3dsDexOwnN = own, n3dsDexSeenN = seen;
++  n3dsDexHave = true;
++}
++
++
++/* What kind of place the zone is, from what lives there and its name: the Pokedex screen's backdrop. */
++enum { N3D_ENV_PLAIN, N3D_ENV_GRASS, N3D_ENV_WATER, N3D_ENV_MOUNTAIN, N3D_ENV_TOWN };
++static bool n3d_has(const char *hay, const char *needle) {
++  for (; *hay; hay++) {
++    const char *h = hay, *n = needle;
++    while (*h && *n && ((*h | 32) == (*n | 32)))
++      h++, n++;
++    if (!*n)
++      return true;
++  }
++  return false;
++}
++static int n3ds_dex_env(void) {
++  static const char *const hills[] = {"mt.", "mount", "cave", "tunnel", "peak", "pass", "falls", "cavern", "pyre", "ridge", "path"};
++  static const char *const towns[] = {" town", " city", "village", "lab", "center", "gym", "house", "league"};
++  static const char *const seas[] = {"sea", "ocean", "bay", "lake", "pond", "marsh", "river", "island"};
++  int grass = 0, water = 0, rock = 0;
++  for (int i = 0; i < n3dsDexEncN; i++) {
++    const int m = n3dsDexEnc[i].method;
++    grass += m == 0 || m == 1, water += m == 2 || (m >= 4 && m <= 6), rock += m == 3;
++  }
++  for (size_t k = 0; k < sizeof towns / sizeof *towns; k++)
++    if (n3d_has(n3dsDexPlace, towns[k]) && !grass && !water)
++      return N3D_ENV_TOWN;
++  for (size_t k = 0; k < sizeof hills / sizeof *hills; k++)
++    if (n3d_has(n3dsDexPlace, hills[k]))
++      return N3D_ENV_MOUNTAIN;
++  if (n3dsDexEncN == 0)
++    return n3dsDexPlace[0] ? N3D_ENV_TOWN : N3D_ENV_PLAIN;
++  for (size_t k = 0; k < sizeof seas / sizeof *seas; k++)
++    if (n3d_has(n3dsDexPlace, seas[k]) && water >= grass)
++      return N3D_ENV_WATER;
++  if (rock && !grass)
++    return N3D_ENV_MOUNTAIN;
++  return water > grass ? N3D_ENV_WATER : grass ? N3D_ENV_GRASS : water ? N3D_ENV_WATER : N3D_ENV_PLAIN;
++}
++
++/* The weather of the place the Pokedex screen shows, from its name. Emerald's: Route 119 / 120 / 123 rain, Route 111's desert
++ * sandstorm, Route 113 and Mt. Chimney ash, Mt. Pyre fog. Omega Ruby / Alpha Sapphire may differ: edit this table. */
++static int n3ds_dex_weather(void) {
++  static const struct { const char *key; int kind; } W[] = {{"route 119", N3W_RAIN}, {"route 120", N3W_RAIN}, {"route 123", N3W_RAIN},
++                                                              {"route 111", N3W_SAND}, {"route 113", N3W_ASH}, {"chimney", N3W_ASH},
++                                                              {"pyre", N3W_FOG}};
++  for (size_t k = 0; k < sizeof W / sizeof *W; k++)
++    if (n3d_has(n3dsDexPlace, W[k].key))
++      return W[k].kind;
++  return N3W_NONE;
++}
++
++static bool n3dsDexAreaOk, n3dsDexAreaTried; /* the cart's zone archive was read / a try was made */
++/* Defined in n3ds_dex.h (after n3ds_cart.h): */
++static void n3ds_dex_zone(int zone);
++static void n3ds_dex_cart(const char *path);
++static void n3ds_dex_close(void);
++
 +#endif
 diff --git a/linux/n3ds_font.h b/linux/n3ds_font.h
 new file mode 100644
-index 0000000..3c8ab23
+index 0000000..ddb90a5
 --- /dev/null
 +++ b/linux/n3ds_font.h
 @@ -0,0 +1,437 @@
@@ -4841,12 +6144,322 @@ index 0000000..6127ac4
 +  "Beast Ball",
 +};
 +#endif
+diff --git a/linux/n3ds_scenes.h b/linux/n3ds_scenes.h
+new file mode 100644
+index 0000000..cbc96bb
+--- /dev/null
++++ b/linux/n3ds_scenes.h
+@@ -0,0 +1,304 @@
++/* PokeJohn: scenery and weather for the 3DS companion screen.
++ *
++ * scenes.pjs (optional, beside types.pjs, made by make_scenes.py from pret/pokeemerald: LOCAL ONLY, never in the public repo)
++ * holds the Emerald weather art (rain, sandstorm, ash, fog); any route pictures in it are ignored (shelved).
++ * No file = weather drawn with plain dots and lines. Everything here is drawing: it reads nothing from the game,
++ * only the PC clock (the backdrop is warmer in the evening and darker at night). Animation follows ICON MOTION (the callers pass
++ * a clock of 0 when it is off). Part of the companion: nothing runs while the master switch (F9) is off.
++ *
++ * File: 'PJW1', u8 scenes, u8 weather sprites, u16 width, u16 height, u32 offsets[scenes + sprites + 1]; a scene is raw deflate of
++ * width * height RGB; a sprite is raw deflate of u16 w, u16 h, u8 n, n x RGB, w * h palette numbers (0 = see-through).
++ * Include after pd_canvas.h, puff.h. */
++#ifndef PD_N3DS_SCENES_H
++#define PD_N3DS_SCENES_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include "puff.h"
++
++enum { N3W_NONE, N3W_RAIN, N3W_SAND, N3W_SUN, N3W_HAIL, N3W_FOG, N3W_ASH, N3W_COUNT };
++static const char *const N3W_NAME[N3W_COUNT] = {"CLEAR", "RAIN", "SANDSTORM", "SUN", "HAIL", "FOG", "ASH"};
++#define N3W_SCN_MAX 4
++#define N3W_SPR_MAX 4
++
++static uint8_t *n3wFile;
++static size_t n3wLen;
++static int n3wScenes, n3wSprites, n3wW, n3wH;
++struct n3w_spr {
++  int w, h;
++  uint32_t *px; /* 0xAARRGGBB, 0 = see-through */
++  bool tried;
++};
++static struct n3w_spr n3wSpr[N3W_SPR_MAX];
++
++static void n3ds_scn_free(void) {
++  for (int i = 0; i < N3W_SPR_MAX; i++)
++    free(n3wSpr[i].px);
++  memset(n3wSpr, 0, sizeof n3wSpr);
++  free(n3wFile);
++  n3wFile = NULL;
++  n3wLen = 0;
++  n3wScenes = n3wSprites = 0;
++}
++
++static uint32_t n3w_u32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
++
++/* [typesPath] is types.pjs's path; scenes.pjs is looked for in the same folder. Once per game (n3ds_scn_free resets). */
++static void n3ds_scn_open(const char *typesPath) {
++  char path[1100];
++  if (n3wFile)
++    return;
++  snprintf(path, sizeof path, "%s", typesPath);
++  char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++  if (b > s)
++    s = b;
++  snprintf(s ? s + 1 : path, sizeof path - (size_t)((s ? s + 1 : path) - path), "scenes.pjs");
++  FILE *f = fopen(path, "rb");
++  if (!f)
++    return;
++  fseek(f, 0, SEEK_END);
++  const long len = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  uint8_t *d = len > 12 && len < (4L << 20) ? (uint8_t *)malloc((size_t)len) : NULL;
++  if (!d || fread(d, 1, (size_t)len, f) != (size_t)len) {
++    free(d);
++    fclose(f);
++    return;
++  }
++  fclose(f);
++  const int ns = d[4], nw = d[5], w = d[6] | d[7] << 8, h = d[8] | d[9] << 8;
++  if (memcmp(d, "PJW1", 4) || ns > N3W_SCN_MAX || nw > N3W_SPR_MAX || w != 320 || h != 176 ||
++      (size_t)len < 10 + 4 * (size_t)(ns + nw + 1)) {
++    free(d);
++    return;
++  }
++  n3wFile = d, n3wLen = (size_t)len, n3wScenes = ns, n3wSprites = nw, n3wW = w, n3wH = h;
++  fprintf(stderr, "3DS scenes: %d route pictures (unused) and %d weather pictures loaded from %s\n", ns, nw, path);
++}
++
++/* Weather picture [k] (0 rain, 1 sandstorm, 2 ash, 3 fog) or NULL. */
++static const struct n3w_spr *n3w_sprite(int k) {
++  if (!n3wFile || k < 0 || k >= n3wSprites)
++    return NULL;
++  struct n3w_spr *s = &n3wSpr[k];
++  if (s->px)
++    return s;
++  if (s->tried)
++    return NULL;
++  s->tried = true;
++  const uint8_t *t = n3wFile + 10;
++  const size_t ix = (size_t)n3wScenes + (size_t)k; /* the sprites follow the scenes in the offset table */
++  const uint32_t a = n3w_u32(t + 4 * ix), e = n3w_u32(t + 4 * ix + 4);
++  if (a > e || e > n3wLen || e - a > (1u << 20))
++    return NULL;
++  uint8_t *raw = (uint8_t *)malloc(1 << 17);
++  unsigned long outLen = 1 << 17, inLen = e - a;
++  if (!raw || puff(raw, &outLen, n3wFile + a, &inLen) != 0 || outLen < 5) {
++    free(raw);
++    return NULL;
++  }
++  const int w = raw[0] | raw[1] << 8, h = raw[2] | raw[3] << 8, n = raw[4];
++  if (w < 1 || h < 1 || w > 128 || h > 256 || outLen != 5 + 3 * (unsigned long)n + (unsigned long)w * (unsigned long)h) {
++    free(raw);
++    return NULL;
++  }
++  uint32_t *px = (uint32_t *)malloc((size_t)w * (size_t)h * 4);
++  if (!px) {
++    free(raw);
++    return NULL;
++  }
++  const uint8_t *idx = raw + 5 + 3 * n;
++  for (int i = 0; i < w * h; i++) {
++    const int v = idx[i];
++    px[i] = v > 0 && v < n ? 0xFF000000u | (uint32_t)raw[5 + 3 * v] << 16 | (uint32_t)raw[6 + 3 * v] << 8 | raw[7 + 3 * v] : 0;
++  }
++  free(raw);
++  s->w = w, s->h = h, s->px = px;
++  return s;
++}
++
++/* The PC clock as a colour multiplier (256 = unchanged): warm in the evening, dark at night, a touch of warmth at dawn. */
++static void n3w_tod(int *mr, int *mg, int *mb) {
++  const time_t now = time(NULL);
++  const struct tm *tm = localtime(&now);
++  const int m = tm ? tm->tm_hour * 60 + tm->tm_min : 12 * 60;
++  static const int K[][4] = {/* minute, r, g, b */ {0, 100, 112, 170}, {5 * 60, 100, 112, 170}, {7 * 60, 256, 226, 190}, {9 * 60, 256, 256, 256},
++                             {17 * 60, 256, 256, 256}, {19 * 60, 256, 190, 140}, {21 * 60, 120, 120, 175}, {24 * 60, 100, 112, 170}};
++  for (int i = 0; i < 7; i++)
++    if (m >= K[i][0] && m <= K[i + 1][0]) {
++      const int span = K[i + 1][0] - K[i][0], p = span ? m - K[i][0] : 0;
++      *mr = K[i][1] + (K[i + 1][1] - K[i][1]) * p / (span ? span : 1);
++      *mg = K[i][2] + (K[i + 1][2] - K[i][2]) * p / (span ? span : 1);
++      *mb = K[i][3] + (K[i + 1][3] - K[i][3]) * p / (span ? span : 1);
++      return;
++    }
++  *mr = *mg = *mb = 256;
++}
++
++static void n3w_put(struct pd_canvas *c, int x, int y, uint32_t col, int a) { /* [a] 0..256 */
++  if (x < c->cx0 || x >= c->cx1 || y < c->cy0 || y >= c->cy1)
++    return;
++  uint32_t *d = &c->px[y * c->w + x];
++  const int r = (int)(*d >> 16 & 255), g = (int)(*d >> 8 & 255), b = (int)(*d & 255);
++  const int nr = r + (((int)(col >> 16 & 255) - r) * a >> 8), ng = g + (((int)(col >> 8 & 255) - g) * a >> 8),
++            nb = b + (((int)(col & 255) - b) * a >> 8);
++  *d = (uint32_t)(nr << 16 | ng << 8 | nb);
++}
++static void n3w_rect(struct pd_canvas *c, int x, int y, int w, int h, uint32_t col, int a) {
++  for (int j = 0; j < h; j++)
++    for (int i = 0; i < w; i++)
++      n3w_put(c, x + i, y + j, col, a);
++}
++/* Part [sy, sy + sh) of a weather picture at (x, y), [a] 0..256. */
++static void n3w_blit(struct pd_canvas *c, const struct n3w_spr *s, int sy, int sh, int x, int y, int a) {
++  for (int j = 0; j < sh && sy + j < s->h; j++)
++    for (int i = 0; i < s->w; i++) {
++      const uint32_t v = s->px[(sy + j) * s->w + i];
++      if (v)
++        n3w_put(c, x + i, y + j, v, a);
++    }
++}
++static void n3w_tile(struct pd_canvas *c, const struct n3w_spr *s, int ox, int oy, int x0, int y0, int w, int h, int a) {
++  ox = ((ox % s->w) + s->w) % s->w, oy = ((oy % s->h) + s->h) % s->h;
++  for (int y = y0 - oy; y < y0 + h; y += s->h)
++    for (int x = x0 - ox; x < x0 + w; x += s->w)
++      n3w_blit(c, s, 0, s->h, x, y, a);
++}
++static int n3w_wrap(int v, int m) {
++  v %= m;
++  return v < 0 ? v + m : v;
++}
++static unsigned n3w_hash(unsigned x) {
++  x = (x ^ 61u) ^ (x >> 16);
++  x *= 9u;
++  x ^= x >> 4;
++  x *= 0x27d4eb2du;
++  return x ^ (x >> 15);
++}
++
++/* Sunny weather in the Gen 3 look: hard pixels, few colours, steps instead of fades. A pale sun with a white core and a yellow rim sits in the
++ * top-left corner (like the Gen 3 sun picture), 14 pointed rays around it swap long and short every 0.75 s, the light falls off in four
++ * bands, and three small 4-point sparkles blink. t = ticks (0 = one still frame). Loops every 180 ticks. */
++static void n3w_sun(struct pd_canvas *c, int x0, int y0, int w, int h, int t) {
++  static const float DIR[14][2] = {{0.9928f, 0.1197f},  {0.8425f, 0.5386f},  {0.5254f, 0.8508f},  {0.1042f, 0.9946f},
++                                   {-0.3376f, 0.9413f}, {-0.7126f, 0.7016f}, {-0.9464f, 0.3229f}, {-0.9928f, -0.1197f},
++                                   {-0.8425f, -0.5386f}, {-0.5254f, -0.8508f}, {-0.1042f, -0.9946f}, {0.3376f, -0.9413f},
++                                   {0.7126f, -0.7016f}, {0.9464f, -0.3229f}};
++  static const int STAR[3][2] = {{70, 12}, {34, 52}, {92, 44}};
++  const int swap = (t / 45) & 1, big = (t / 30) & 1; /* rays swap every 45 ticks, the disc breathes a pixel every 30 */
++  n3w_rect(c, x0, y0, w, h, 0xFFD070u, 22);
++  { /* the light in four bands, out from the corner (the sparkle is the only thing that moves fast) */
++    static const int RAD[4] = {230, 170, 120, 70}, AL[4] = {8, 13, 19, 28};
++    for (int j = 0; j < h; j++)
++      for (int i = 0; i < w; i++) {
++        const int d2 = i * i + 2 * j * j;
++        for (int b = 3; b >= 0; b--)
++          if (d2 < (RAD[b] + big * 4) * (RAD[b] + big * 4)) {
++            n3w_put(c, x0 + i, y0 + j, 0xFFF0B8u, AL[b]);
++            break;
++          }
++        if (i > 260)
++          break;
++      }
++  }
++  const int cx = 12, cy = -3, disc = 17 + big;
++  for (int j = 0; j < 80 && j < h; j++)
++    for (int i = 0; i < 100 && i < w; i++) {
++      const float dx = (float)(i - cx) + 0.5f, dy = (float)(j - cy) + 0.5f;
++      const float r2 = dx * dx + dy * dy;
++      if (r2 < (float)(disc * disc)) { /* the disc: white core, one pixel of yellow rim, like the Gen 3 sun */
++        if (r2 > (float)((disc - 2) * (disc - 2)))
++          n3w_put(c, x0 + i, y0 + j, 0xFFE838u, 190);
++        else
++          n3w_put(c, x0 + i, y0 + j, 0xFFFFF0u, 150);
++        continue;
++      }
++      for (int k = 0; k < 14; k++) {
++        const float s = dx * DIR[k][0] + dy * DIR[k][1];
++        const float p = dx * DIR[k][1] - dy * DIR[k][0];
++        const float len = (float)(disc + (((k & 1) ^ swap) ? 38 : 22)), r0 = (float)(disc + 4);
++        if (s < r0 || s > len)
++          continue;
++        const float taper = (len - s) / (len - r0), hw = 0.6f + 2.8f * taper;
++        if ((p < 0 ? -p : p) <= hw) {
++          n3w_put(c, x0 + i, y0 + j, 0xFFF4A0u, (p < 0 ? -p : p) < hw * 0.4f ? 130 : 84); /* a brighter middle line */
++          break;
++        }
++      }
++    }
++  for (int k = 0; k < 3; k++) { /* sparkles: a plus that grows and shrinks, each at its own time */
++    const int ph = (t + k * 30) % 90, arm = ph < 5 ? 1 + ph / 2 : ph < 10 ? 3 - (ph - 5) / 2 : ph < 14 ? 1 : 0;
++    if (!arm)
++      continue;
++    for (int a = -arm; a <= arm; a++) {
++      n3w_put(c, x0 + STAR[k][0] + a, y0 + STAR[k][1], 0xFFFFFFu, 120);
++      if (a)
++        n3w_put(c, x0 + STAR[k][0], y0 + STAR[k][1] + a, 0xFFFFFFu, 120);
++    }
++  }
++}
++
++/* Weather over the rectangle (x0, y0, w, h) at clock [t] (0 = standing still). Drawn on top of everything, sparse so the text
++ * under it stays readable. Uses the Emerald pictures when scenes.pjs is there, plain dots and lines when not. */
++static void n3ds_wx_draw(struct pd_canvas *c, int kind, int x0, int y0, int w, int h, int t) {
++  if (kind <= N3W_NONE || kind >= N3W_COUNT)
++    return;
++  pd_clip(c, x0, y0, w, h);
++  if (kind == N3W_RAIN) {
++    const struct n3w_spr *s = n3w_sprite(0);
++    n3w_rect(c, x0, y0, w, h, 0x202A48u, 50); /* a dim, cool sky */
++    for (int i = 0; i < 40; i++) { /* drops fall down and to the left */
++      const unsigned hh = n3w_hash((unsigned)i * 7u + 1u);
++      const int px = x0 + n3w_wrap((int)(hh % (unsigned)(w + 60)) - t * 2, w + 60) - 10;
++      const int py = y0 + n3w_wrap((int)((hh >> 12) % (unsigned)(h + 20)) + t * 5, h + 20) - 10;
++      if (s && s->h >= 48)
++        n3w_blit(c, s, (i % 3) * 16, 16, px, py, 256);
++      else
++        for (int k = 0; k < 6; k++)
++          n3w_put(c, px - k, py + k * 2, 0x8CC8FFu, 200);
++    }
++  } else if (kind == N3W_SAND) {
++    const struct n3w_spr *s = n3w_sprite(1);
++    n3w_rect(c, x0, y0, w, h, 0xC8A050u, 60); /* a tan haze */
++    if (s)
++      n3w_tile(c, s, t * 3 / 2, t / 2, x0, y0, w, h, 120);
++    else
++      for (int i = 0; i < 90; i++) {
++        const unsigned hh = n3w_hash((unsigned)i + 40u);
++        n3w_rect(c, x0 + n3w_wrap((int)(hh % (unsigned)w) - t * 4, w), y0 + (int)((hh >> 10) % (unsigned)h), 3, 1, 0xE8D090u, 200);
++      }
++  } else if (kind == N3W_ASH) {
++    const struct n3w_spr *s = n3w_sprite(2);
++    n3w_rect(c, x0, y0, w, h, 0x55504Cu, 55);
++    if (s)
++      n3w_tile(c, s, t / 2, -t, x0, y0, w, h, 200);
++    else
++      for (int i = 0; i < 50; i++) {
++        const unsigned hh = n3w_hash((unsigned)i + 90u);
++        n3w_rect(c, x0 + (int)(hh % (unsigned)w), y0 + n3w_wrap((int)((hh >> 10) % (unsigned)h) + t / 2, h), 2, 2, 0xB0A8A0u, 200);
++      }
++  } else if (kind == N3W_FOG) {
++    const struct n3w_spr *s = n3w_sprite(3);
++    if (s) /* Emerald's horizontal fog: drifts left 1 px every 4 frames, 5/16 over the page so the text stays readable */
++      n3w_tile(c, s, t / 4, 0, x0, y0, w, h, 80);
++    else
++      n3w_rect(c, x0, y0, w, h, 0xC8D0D8u, 70);
++  } else if (kind == N3W_HAIL) {
++    n3w_rect(c, x0, y0, w, h, 0x303C58u, 45);
++    for (int i = 0; i < 30; i++) {
++      const unsigned hh = n3w_hash((unsigned)i + 7u);
++      n3w_rect(c, x0 + n3w_wrap((int)(hh % (unsigned)(w + 40)) - t * 2, w + 40) - 10,
++               y0 + n3w_wrap((int)((hh >> 12) % (unsigned)h) + t * 6, h), 2, 2, 0xF4F8FFu, 230);
++    }
++  } else if (kind == N3W_SUN) {
++    n3w_sun(c, x0, y0, w, h, t);
++  }
++  pd_unclip(c);
++}
++
++#endif
 diff --git a/linux/n3ds_sprites.h b/linux/n3ds_sprites.h
 new file mode 100644
-index 0000000..507e6d2
+index 0000000..de0ca5f
 --- /dev/null
 +++ b/linux/n3ds_sprites.h
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,173 @@
 +/* PokeJohn: Pokemon pictures for the 3DS companion screen.
 + *
 + * They are the games' own little menu icons (the ones in the party list and the battle boxes), 40 x 30, species 1-807, taken
@@ -4979,7 +6592,7 @@ index 0000000..507e6d2
 +}
 +
 +/* How the next icon is drawn (set by the caller, reset after): grey = a fainted Pokemon, white = 0..255 of a white flash. */
-+static int n3dsSprGrey, n3dsSprWhite, n3dsSprBlack; /* black: the blacked-out picture of a Pokemon not seen yet */
++static int n3dsSprGrey, n3dsSprWhite, n3dsSprBlack, n3dsSprDim; /* black: the blacked-out picture of a Pokemon not seen yet */
 +
 +/* Draws an icon with its top left at (x, y): [scale] 1 as it is (40 x 30), 2 doubled (80 x 60, whole pixels), clipped by the
 + * canvas's own clip. Returns false when there is no picture (the caller draws what it drew before). */
@@ -5002,7 +6615,9 @@ index 0000000..507e6d2
 +        unsigned r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
 +        if (n3dsSprBlack)
 +          r = 0x18, g = 0x18, b = 0x20;
-+        else if (n3dsSprGrey) {
++        else if (n3dsSprDim) { /* seen but not caught: the colours at about half strength */
++          r = r * 11 / 20 + 20, g = g * 11 / 20 + 20, b = b * 11 / 20 + 22;
++        } else if (n3dsSprGrey) {
 +          const unsigned l = (r * 30 + g * 59 + b * 11) / 100 * 3 / 5 + 40;
 +          r = g = b = l;
 +        }
@@ -5020,10 +6635,10 @@ index 0000000..507e6d2
 +#endif
 diff --git a/linux/n3ds_types.h b/linux/n3ds_types.h
 new file mode 100644
-index 0000000..7c1d9a2
+index 0000000..1353bc5
 --- /dev/null
 +++ b/linux/n3ds_types.h
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,324 @@
 +/* PokeJohn: type badges for the 3DS companion screen.
 + *
 + * ONE data file, types.pjs, beside sprites.pjs / the exe (made by make_types.py from PokeAPI, 12 KB): the 18 type badges of
@@ -5044,6 +6659,7 @@ index 0000000..7c1d9a2
 +#include <stdint.h>
 +
 +#include "puff.h"
++#include "n3ds_scenes.h"
 +
 +#define N3T_COUNT 18
 +#define N3T_W 50
@@ -5070,6 +6686,7 @@ index 0000000..7c1d9a2
 +static uint32_t n3tRealPx[N3T_REAL][N3T_RW * N3T_RH];
 +
 +static void n3ds_ty_free(void) {
++  n3ds_scn_free();
 +  free(n3tReal);
 +  n3tReal = NULL;
 +  n3tRealLen = 0;
@@ -5170,6 +6787,7 @@ index 0000000..7c1d9a2
 +  n3tOffMoves = om;
 +  fprintf(stderr, "3DS types: %d species, %d moves, %d badges loaded (%ld bytes) from %s\n", sp, mv, N3T_COUNT, len, path);
 +  n3t_real_open(path);
++  n3ds_scn_open(path);
 +  return true;
 +}
 +
@@ -5343,370 +6961,6 @@ index 0000000..7c1d9a2
 +}
 +
 +static bool n3ds_ty_chip(struct pd_canvas *c, int x, int y, int type) { return n3ds_ty_chip_s(c, x, y, type, 1); }
-+
-+#endif
-diff --git a/linux/n3ds_dexdata.h b/linux/n3ds_dexdata.h
-new file mode 100644
-index 0000000..3a1b2c4
---- /dev/null
-+++ b/linux/n3ds_dexdata.h
-@@ -0,0 +1,76 @@
-+/* PokeJohn: the companion's Pokedex screen data (Omega Ruby / Alpha Sapphire): what is in memory, and the lists the cart part
-+ * (n3ds_dex.h, included at the end of n3ds_cart.h) fills in.
-+ *
-+ * Three things, each from a place the Android app's Gen6Reader / Gen6Wild already know:
-+ *  - which Pokemon are seen / caught: the game's save block in memory (the Pokedex: a bit a species from +8, then four sets of
-+ *    0x60 bytes of "seen" bits: male, female, and the two shiny ones; seen = any of them or caught),
-+ *  - where the player is: the live zone number (a u16 in memory),
-+ *  - what lives in that zone: the cart's zone archive (a/0/1/3: an LZ11 "ZO" bundle a zone, its 4th section the wild
-+ *    Pokemon: 12 grass, 12 tall grass, 3 hidden, 5 surf, 5 rock smash, 3 + 3 + 3 rods, then three hordes of five), and the
-+ *    zone's place name (the zone records, the archive's second-to-last file, and the game's text file 90 of a/0/7/3).
-+ * The cart is the player's own, read the way the game font is (n3ds_cart.h); nothing is bundled. Needs n3ds_mem.h before it.
-+ * Only drawn when the Pokedex screen is shown, so nothing is read or opened otherwise. */
-+#ifndef PD_N3DS_DEXDATA_H
-+#define PD_N3DS_DEXDATA_H
-+
-+#define N3D_SPECIES 721
-+#define N3D_ORAS_PARTY 0x08CF727Cu /* the config that says it is Omega Ruby / Alpha Sapphire */
-+#define N3D_ORAS_ZONE 0x08C6A7B2u
-+#define N3D_ORAS_DEX 0x08C7DFF4u
-+#define N3D_FLAGS_AT 8u    /* the owned bits, from the block's start */
-+#define N3D_SEEN_AT 0x60u  /* the seen sets, from the owned bits */
-+#define N3D_SEEN_SET 0x60u /* each set's bytes */
-+#define N3D_FLAGS_LEN 0x1E0u
-+
-+static bool n3dsDexOwn[N3D_SPECIES + 1], n3dsDexSeen[N3D_SPECIES + 1];
-+static int n3dsDexOwnN, n3dsDexSeenN;
-+static bool n3dsDexHave; /* the flags were read at least once */
-+static int n3dsDexZone = -1;
-+static int n3dsDexBurst; /* frames of burst left after a new entry */
-+
-+/* A zone's wild Pokemon, each species once. */
-+struct n3d_enc {
-+  uint16_t species;
-+  uint8_t lo, hi, pct, method;
-+};
-+#define N3D_ENC_MAX 120
-+static struct n3d_enc n3dsDexEnc[N3D_ENC_MAX];
-+static int n3dsDexEncN;
-+static int n3dsDexEncZone = -2;           /* the zone the list is of (-2 = none yet) */
-+static char n3dsDexPlace[48];             /* its place name, "" when not known */
-+static const char *const N3D_METHOD[] = {"GRASS", "TALL GRASS", "SURF", "ROCK SMASH", "OLD ROD", "GOOD ROD", "SUPER ROD", "HORDE"};
-+
-+static bool n3d_oras(void) { return n3dsCfg && n3dsCfg->party == N3D_ORAS_PARTY; }
-+
-+/* The flags and the zone, from the game's memory (cheap: 0x1E0 bytes). */
-+static void n3ds_dex_read(void) {
-+  if (!n3d_oras())
-+    return;
-+  uint8_t z[2], b[N3D_FLAGS_LEN];
-+  if (n3ds_rd(N3D_ORAS_ZONE, z, 2))
-+    n3dsDexZone = z[0] | (z[1] << 8);
-+  if (!n3ds_rd(N3D_ORAS_DEX + N3D_FLAGS_AT, b, sizeof b))
-+    return;
-+  int own = 0, seen = 0;
-+  for (int n = 0; n < N3D_SPECIES; n++) {
-+    const unsigned byte = (unsigned)n >> 3, bit = 1u << (n & 7);
-+    const bool o = (b[byte] & bit) != 0;
-+    bool s = o;
-+    for (unsigned k = 0; k < 4 && !s; k++)
-+      s = (b[N3D_SEEN_AT + k * N3D_SEEN_SET + byte] & bit) != 0;
-+    n3dsDexOwn[n + 1] = o, n3dsDexSeen[n + 1] = s;
-+    own += o, seen += s;
-+  }
-+  if (n3dsDexHave && own > n3dsDexOwnN)
-+    n3dsDexBurst = 60;
-+  n3dsDexOwnN = own, n3dsDexSeenN = seen;
-+  n3dsDexHave = true;
-+}
-+
-+static bool n3dsDexAreaOk, n3dsDexAreaTried; /* the cart's zone archive was read / a try was made */
-+/* Defined in n3ds_dex.h (after n3ds_cart.h): */
-+static void n3ds_dex_zone(int zone);
-+static void n3ds_dex_cart(const char *path);
-+static void n3ds_dex_close(void);
-+
-+#endif
-diff --git a/linux/n3ds_dex.h b/linux/n3ds_dex.h
-new file mode 100644
-index 0000000..5d6e7f8
---- /dev/null
-+++ b/linux/n3ds_dex.h
-@@ -0,0 +1,276 @@
-+/* PokeJohn: the Pokedex screen's cart part: the zone archive and the text, read like the game font (included at the end of
-+ * n3ds_cart.h, after the Pokedex data in n3ds_dexdata.h which n3ds_comp.h includes). */
-+#ifndef PD_N3DS_DEX_H
-+#define PD_N3DS_DEX_H
-+
-+/* ---- the cart: kept open while the Pokedex screen is used ---- */
-+
-+static char n3dCart[1024];
-+static struct n3ds_fs n3dFs;
-+static bool n3dFsOpen, n3dTried;
-+struct n3d_arc {
-+  int64_t at, size;
-+  struct n3c_garc g;
-+  bool ok;
-+};
-+static struct n3d_arc n3dZones, n3dText;
-+static uint32_t n3dZoneN; /* the zone archive's entries: the zones, and two other files after them */
-+static uint8_t *n3dRecs; /* the zones' 0x38-byte records, unpacked */
-+static size_t n3dRecsLen;
-+static uint8_t *n3dPlaces; /* text file 90, as stored */
-+static size_t n3dPlacesLen;
-+
-+static void n3ds_dex_close(void) {
-+  free(n3dRecs);
-+  free(n3dPlaces);
-+  n3dRecs = n3dPlaces = NULL;
-+  n3dRecsLen = n3dPlacesLen = 0;
-+  n3dZoneN = 0;
-+  n3c_garc_free(&n3dZones.g);
-+  n3c_garc_free(&n3dText.g);
-+  memset(&n3dZones, 0, sizeof n3dZones);
-+  memset(&n3dText, 0, sizeof n3dText);
-+  if (n3dFsOpen)
-+    n3ds_fs_close(&n3dFs);
-+  n3dFsOpen = n3dTried = false;
-+  n3dsDexAreaOk = n3dsDexAreaTried = false;
-+  n3dsDexEncZone = -2;
-+  n3dsDexEncN = 0;
-+  n3dsDexPlace[0] = 0;
-+}
-+
-+/* A 3DS game starts. */
-+static void n3ds_dex_cart(const char *path) {
-+  n3ds_dex_close();
-+  n3dsDexHave = false;
-+  n3dsDexOwnN = n3dsDexSeenN = 0;
-+  memset(n3dsDexOwn, 0, sizeof n3dsDexOwn);
-+  memset(n3dsDexSeen, 0, sizeof n3dsDexSeen);
-+  n3dsDexZone = -1;
-+  snprintf(n3dCart, sizeof n3dCart, "%s", path ? path : "");
-+}
-+
-+struct n3d_find {
-+  const char *path;
-+  int64_t at, size;
-+};
-+static void n3d_find_cb(const char *path, int64_t at, int64_t size, void *user) {
-+  struct n3d_find *f = (struct n3d_find *)user;
-+  if (f->at < 0 && !strcmp(path, f->path))
-+    f->at = at, f->size = size;
-+}
-+
-+static bool n3d_garc(const char *path, struct n3d_arc *z) {
-+  struct n3d_find fd = {path, -1, 0};
-+  n3ds_fs_walk(&n3dFs, n3d_find_cb, &fd);
-+  char why[200];
-+  if (fd.at < 0 || !n3c_garc_all(n3dFs.f, fd.at, fd.size, &z->g, why, sizeof why)) {
-+    fprintf(stderr, "3DS dex: %s not read (%s)\n", path, fd.at < 0 ? "not in the cart" : why);
-+    return false;
-+  }
-+  z->at = fd.at, z->size = fd.size, z->ok = true;
-+  return true;
-+}
-+
-+/* An entry's first sub-file, malloc'd (NULL when there is none). */
-+static uint8_t *n3d_entry(struct n3d_arc *z, uint32_t entry, size_t *len) {
-+  for (uint32_t s = 0; s < z->g.nsub; s++) {
-+    const struct n3c_sub *sb = &z->g.sub[s];
-+    if (sb->entry != entry)
-+      continue;
-+    const int64_t n = (int64_t)sb->end - (int64_t)sb->start;
-+    if (n <= 0 || n > (8 << 20) || (int64_t)z->g.dataOff + sb->end > z->size)
-+      return NULL;
-+    uint8_t *b = (uint8_t *)malloc((size_t)n);
-+    if (b && !n3c_read(n3dFs.f, z->at + z->g.dataOff + sb->start, b, (size_t)n)) {
-+      free(b);
-+      return NULL;
-+    }
-+    *len = (size_t)n;
-+    return b;
-+  }
-+  return NULL;
-+}
-+
-+/* [in] as the game stores it, unpacked when it is LZ11 (else a copy); malloc'd. */
-+static uint8_t *n3d_unlz(const uint8_t *in, size_t n, size_t *out) {
-+  if (n >= 4 && in[0] == 0x11) {
-+    const size_t total = (size_t)in[1] | ((size_t)in[2] << 8) | ((size_t)in[3] << 16);
-+    if (!total || total > (16u << 20))
-+      return NULL;
-+    uint8_t *b = (uint8_t *)calloc(1, total);
-+    if (!b)
-+      return NULL;
-+    if (n3ds_lz11_head(in, n, b, total) != total) {
-+      free(b);
-+      return NULL;
-+    }
-+    *out = total;
-+    return b;
-+  }
-+  uint8_t *b = (uint8_t *)malloc(n ? n : 1);
-+  if (b)
-+    memcpy(b, in, n), *out = n;
-+  return b;
-+}
-+
-+/* ---- a zone bundle's wild Pokemon ---- */
-+
-+static void n3d_add(uint16_t species, int lo, int hi, int pct, int method) {
-+  if (species < 1 || species > N3D_SPECIES)
-+    return;
-+  for (int i = 0; i < n3dsDexEncN; i++) {
-+    struct n3d_enc *e = &n3dsDexEnc[i];
-+    if (e->species != species)
-+      continue;
-+    if (lo < e->lo)
-+      e->lo = (uint8_t)lo;
-+    if (hi > e->hi)
-+      e->hi = (uint8_t)hi;
-+    if (pct > e->pct)
-+      e->pct = (uint8_t)pct, e->method = (uint8_t)method;
-+    return;
-+  }
-+  if (n3dsDexEncN < N3D_ENC_MAX)
-+    n3dsDexEnc[n3dsDexEncN++] = (struct n3d_enc){species, (uint8_t)lo, (uint8_t)hi, (uint8_t)pct, (uint8_t)method};
-+}
-+
-+/* [zo]: an unpacked "ZO" bundle. Adds its Pokemon to the list; false when it has no encounter section. */
-+static bool n3d_parse_zo(const uint8_t *zo, size_t n) {
-+  if (n < 0x18 || zo[0] != 'Z' || zo[1] != 'O')
-+    return false;
-+  const unsigned sections = (unsigned)(zo[2] | (zo[3] << 8));
-+  if (sections < 4)
-+    return false;
-+  const uint32_t start = n3c_u32(zo + 4 + 3 * 4), end = n3c_u32(zo + 4 + 4 * 4);
-+  const uint32_t header = 0x0E;
-+  if (end > n || start > end || end - start < header + 4)
-+    return false;
-+  static const uint8_t GRASS[12] = {20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1}, WATER[5] = {50, 30, 15, 4, 1}, ROD[3] = {60, 35, 5};
-+  struct tbl {
-+    int method, n;
-+    const uint8_t *rates; /* NULL = read past (the DexNav's hidden ones) */
-+  };
-+  static const struct tbl T[] = {{0, 12, GRASS}, {1, 12, GRASS}, {-1, 3, NULL}, {2, 5, WATER}, {3, 5, WATER},
-+                                 {4, 3, ROD},    {5, 3, ROD},    {6, 3, ROD}};
-+  uint32_t at = start + header;
-+  for (size_t t = 0; t < sizeof T / sizeof *T; t++)
-+    for (int i = 0; i < T[t].n; i++, at += 4) {
-+      if (at + 4 > end)
-+        return true;
-+      if (!T[t].rates)
-+        continue;
-+      const unsigned raw = (unsigned)(zo[at] | (zo[at + 1] << 8)), lo = zo[at + 2], hi = zo[at + 3];
-+      if (raw & 0x7FF)
-+        n3d_add((uint16_t)(raw & 0x7FF), (int)(lo < hi ? lo : hi), (int)(lo < hi ? hi : lo), T[t].rates[i], T[t].method);
-+    }
-+  for (int h = 0; h < 3; h++)
-+    for (int i = 0; i < 5; i++, at += 4) {
-+      if (at + 4 > end)
-+        return true;
-+      const unsigned raw = (unsigned)(zo[at] | (zo[at + 1] << 8)), lo = zo[at + 2], hi = zo[at + 3];
-+      if (raw & 0x7FF)
-+        n3d_add((uint16_t)(raw & 0x7FF), (int)(lo < hi ? lo : hi), (int)(lo < hi ? hi : lo), ROD[h], 7);
-+    }
-+  return true;
-+}
-+
-+/* ---- the game's text: one line of a text file, and a zone's place ---- */
-+
-+/* Line [line] of a Gen 6 text file [f] ([n] bytes) as ASCII into [out]; false when it is not there. */
-+static bool n3d_text_line(const uint8_t *f, size_t n, unsigned line, char *out, size_t outN) {
-+  if (n < 0x10 || outN < 2)
-+    return false;
-+  const unsigned count = (unsigned)(f[2] | (f[3] << 8));
-+  const uint32_t base = n3c_u32(f + 0x0C);
-+  if (line >= count || (uint64_t)base + 4 + 8 * (uint64_t)(line + 1) > n)
-+    return false;
-+  const uint32_t off = n3c_u32(f + base + 4 + 8 * line);
-+  const unsigned len = (unsigned)(f[base + 8 + 8 * line] | (f[base + 9 + 8 * line] << 8));
-+  if ((uint64_t)base + off + 2 * (uint64_t)len > n || len > 400)
-+    return false;
-+  unsigned key = (0x7C89u + 0x2983u * line) & 0xFFFFu;
-+  unsigned chars[400];
-+  for (unsigned j = 0; j < len; j++) {
-+    chars[j] = (unsigned)(f[base + off + 2 * j] | (f[base + off + 2 * j + 1] << 8)) ^ key;
-+    key = ((key << 3) | (key >> 13)) & 0xFFFFu;
-+  }
-+  size_t k = 0;
-+  for (unsigned j = 0; j < len && k + 1 < outN; j++) {
-+    const unsigned c = chars[j];
-+    if (c == 0)
-+      break;
-+    if (c == 0x10) { /* a variable: 0x10, a count, that many words */
-+      j += 1 + (j + 1 < len ? chars[j + 1] : 0);
-+      continue;
-+    }
-+    out[k++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
-+  }
-+  out[k] = 0;
-+  return k > 0;
-+}
-+
-+/* The wild Pokemon and the place name of [zone], from the cart. Opens it the first time; one try per game. */
-+static void n3ds_dex_zone(int zone) {
-+  n3dsDexEncZone = zone;
-+  n3dsDexEncN = 0;
-+  n3dsDexPlace[0] = 0;
-+  if (zone < 0 || !n3dCart[0] || !n3d_oras())
-+    return;
-+  if (!n3dFsOpen) {
-+    if (n3dTried)
-+      return;
-+    n3dTried = true;
-+    n3dsDexAreaTried = true;
-+    if (!n3ds_fs_open(&n3dFs, n3dCart)) {
-+      fprintf(stderr, "3DS dex: the cart could not be opened\n");
-+      return;
-+    }
-+    n3dFsOpen = true;
-+    if (n3d_garc("a/0/1/3", &n3dZones)) {
-+      uint32_t entries = 0;
-+      for (uint32_t s = 0; s < n3dZones.g.nsub; s++)
-+        if (n3dZones.g.sub[s].entry + 1 > entries)
-+          entries = n3dZones.g.sub[s].entry + 1;
-+      size_t len = 0;
-+      uint8_t *raw = entries >= 2 ? n3d_entry(&n3dZones, entries - 2, &len) : NULL;
-+      if (raw) {
-+        n3dRecs = n3d_unlz(raw, len, &n3dRecsLen);
-+        free(raw);
-+      }
-+      n3dZoneN = entries;
-+    }
-+    if (n3d_garc("a/0/7/3", &n3dText)) {
-+      size_t len = 0;
-+      n3dPlaces = n3d_entry(&n3dText, 90, &len);
-+      n3dPlacesLen = n3dPlaces ? len : 0;
-+    }
-+  }
-+  n3dsDexAreaOk = n3dZones.ok;
-+  if (!n3dZones.ok)
-+    return;
-+  if (n3dRecs && n3dRecsLen >= (size_t)(zone + 1) * 0x38) {
-+    const unsigned line = (unsigned)(n3dRecs[zone * 0x38 + 0x1C] | (n3dRecs[zone * 0x38 + 0x1D] << 8)) & 0x1FF;
-+    if (n3dPlaces)
-+      n3d_text_line(n3dPlaces, n3dPlacesLen, line, n3dsDexPlace, sizeof n3dsDexPlace);
-+  }
-+  if ((uint32_t)zone + 2 < n3dZoneN) {
-+    size_t len = 0, zn = 0;
-+    uint8_t *raw = n3d_entry(&n3dZones, (uint32_t)zone, &len);
-+    uint8_t *zo = raw ? n3d_unlz(raw, len, &zn) : NULL;
-+    free(raw);
-+    if (zo)
-+      n3d_parse_zo(zo, zn);
-+    free(zo);
-+  }
-+  /* the most likely first */
-+  for (int i = 1; i < n3dsDexEncN; i++)
-+    for (int j = i; j > 0 && n3dsDexEnc[j].pct > n3dsDexEnc[j - 1].pct; j--) {
-+      const struct n3d_enc t = n3dsDexEnc[j];
-+      n3dsDexEnc[j] = n3dsDexEnc[j - 1], n3dsDexEnc[j - 1] = t;
-+    }
-+  fprintf(stderr, "3DS dex: zone %d \"%s\": %d wild species; %d caught, %d seen\n", zone, n3dsDexPlace, n3dsDexEncN, n3dsDexOwnN,
-+          n3dsDexSeenN);
-+}
 +
 +#endif
 diff --git a/linux/stb_image.h b/linux/stb_image.h
@@ -13543,3 +14797,1367 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
+diff --git a/linux/n3ds_base.h b/linux/n3ds_base.h
+new file mode 100644
+index 0000000..b00e1e5
+--- /dev/null
++++ b/linux/n3ds_base.h
+@@ -0,0 +1,1191 @@
++/* PokeJohn: the companion's BASE screen: a Gen III secret base as a small mini game. One active base (a room of the 24 secret-base
++ * layouts, unlocked by reaching the routes where it can be dug), furniture that comes only from the AWARDS (each piece once), a
++ * decorate menu in the style of the game's, and the party walking about. Part of the companion: nothing runs while the master
++ * switch (F9) is off; the walking follows ICON MOTION (n3dsAnimOn).
++ *
++ * base.pjs (optional, beside achievements.pjs, made by make_base_art.py from pret/pokeemerald: LOCAL ONLY, never in the public
++ * repo) holds the rooms and the furniture pictures. No file = plain tinted placeholder rooms. The tables are in n3ds_basedata.h
++ * (no art). What is placed is kept in base_save.ini beside host.ini. Included by n3ds_comp.h after n3ds_ach.h (it reads n3aHave). */
++#ifndef PD_N3DS_BASE_H
++#define PD_N3DS_BASE_H
++
++#include <time.h>
++
++#include "n3ds_basedata.h"
++
++#define N3B_VAR 6
++#define N3B_MAXPLACED 16 /* the Gen III limit */
++#define N3B_MAXCELLS 300
++#define N3B_TOP 22
++/* The room is drawn 1.25x: a 16 pixel cell is 20 on screen. The mons stay at their own size. */
++#define N3B_CELL 20
++#define N3B_OX 6        /* where cell (0, 0) is with no scrolling */
++#define N3B_OY 26
++#define N3B_MENUX 229   /* the slim menu's left edge */
++#define N3B_VIEWW 222   /* the room's visible width beside the menu */
++#define N3B_BOXY 199    /* the message box / item strip's top */
++
++static uint8_t *n3bFile;
++static size_t n3bLen;
++static bool n3bOpened;
++static uint8_t n3bFloorC[N3B_TYPES][3];
++static const uint8_t *n3bOutside[N3B_TYPES]; /* 32 x 32 RGBA */
++static struct {
++  int w, h, type, pcx, pcy, exx, exy;
++  const uint8_t *kind; /* 0 blocked, 1 floor, 2 wall row, 3 PC, 4 exit, 5 walkable, not placeable */
++} n3bR[N3B_ROOMS];
++static size_t n3bOffs; /* where the u32 offset table starts */
++static const uint8_t *n3bText; /* the pieces' descriptions ('TXT1' trailer of base.pjs), or NULL */
++static size_t n3bTextLen;
++
++static char n3bSave[1100];
++static int n3bRoom = -1; /* the active base's room, -1 = none yet */
++static struct { uint8_t piece, x, y; } n3bPl[N3B_MAXPLACED];
++static int n3bPlN;
++static uint8_t n3bKnown[N3B_PIECES];  /* pieces the player was already told about */
++static uint8_t n3bRoutes[160];        /* routes reached */
++static unsigned n3bMoves, n3bSecs, n3bDayN;
++static long n3bDays[40];
++static int n3bMode;                   /* 0 menu, 1 decorate categories (and the item strip), 3 the room picker */
++static int n3bCat, n3bStrip, n3bHeld = -1, n3bHeldFromX = -1, n3bHeldFromY, n3bPick = -1, n3bConfirm = -1;
++static int n3bCamX, n3bCamY;
++static uint32_t *n3bImg;              /* the current room's picture, 0xFFRRGGBB */
++static int n3bImgRoom = -1;
++static uint32_t *n3bPic[N3B_PIECES];  /* the current type's pictures (sprites: the one picture) */
++static int n3bPicType = -1;
++static int n3bSeenSp[3], n3bSeenN;
++static char n3bQ[6][64];
++static int n3bQN, n3bQAge;
++static long n3bLastDraw;
++static bool n3bDirty, n3bKnownSet, n3bEverShown;
++static long n3bLastSave;
++
++/* the party walking about */
++static struct n3b_mon { int sp, x, y, tx, ty, t, wait; bool shiny; int react, rt; } n3bMon[6]; /* react: 1 jump mat, 2 spin mat, 3 note mat */
++static struct { int i, age; } n3bBreak = {-1, 0}; /* a sand ornament / mud ball / door being broken: the placed piece, frames */
++static int n3bNoteAge[6];
++static unsigned n3bRng = 12345;
++static int n3b_rand(int n) {
++  n3bRng = n3bRng * 1103515245u + 12345u;
++  return (int)((n3bRng >> 16) % (unsigned)n);
++}
++
++/* ---- file ---- */
++static void n3b_save(void);
++static void n3ds_base_free(void) {
++  if (n3bOpened && n3bEverShown)
++    n3b_save();
++  free(n3bImg), n3bImg = NULL, n3bImgRoom = -1;
++  for (int i = 0; i < N3B_PIECES; i++)
++    free(n3bPic[i]), n3bPic[i] = NULL;
++  n3bPicType = -1;
++  free(n3bFile);
++  n3bFile = NULL;
++  n3bLen = 0;
++  n3bText = NULL;
++  n3bTextLen = 0;
++  n3bBreak.i = -1;
++  n3bOpened = false;
++}
++
++static void n3b_save(void) {
++  if (!n3bSave[0])
++    return;
++  FILE *f = fopen(n3bSave, "w");
++  if (!f)
++    return;
++  fprintf(f, "room=%d\nroutes=", n3bRoom);
++  for (int i = 0, first = 1; i < 160; i++)
++    if (n3bRoutes[i])
++      fprintf(f, "%s%d", first ? "" : ",", i), first = 0;
++  fputs("\nknown=", f); /* (always written: a missing line = the first run, nothing is announced) */
++  for (int i = 0, first = 1; i < N3B_PIECES; i++)
++    if (n3bKnown[i])
++      fprintf(f, "%s%d", first ? "" : ",", i), first = 0;
++  fprintf(f, "\nmoves=%u\nsecs=%u\ndays=", n3bMoves, n3bSecs);
++  for (unsigned i = 0; i < n3bDayN; i++)
++    fprintf(f, "%s%ld", i ? "," : "", n3bDays[i]);
++  fputc('\n', f);
++  for (int i = 0; i < n3bPlN; i++)
++    fprintf(f, "p=%d,%d,%d\n", n3bPl[i].piece, n3bPl[i].x, n3bPl[i].y);
++  fclose(f);
++  n3bDirty = false;
++}
++
++static const uint8_t *n3b_blob(int ix, size_t *len) {
++  if (!n3bFile)
++    return NULL;
++  const uint8_t *t = n3bFile + n3bOffs + 4 * (size_t)ix;
++  const uint32_t a = (uint32_t)t[0] | (uint32_t)t[1] << 8 | (uint32_t)t[2] << 16 | (uint32_t)t[3] << 24;
++  const uint32_t e = (uint32_t)t[4] | (uint32_t)t[5] << 8 | (uint32_t)t[6] << 16 | (uint32_t)t[7] << 24;
++  if (a > e || e > n3bLen)
++    return NULL;
++  *len = e - a;
++  return n3bFile + a;
++}
++/* The picture [ix] (raw deflate of RGBA, [w] x [h]) as 0xAARRGGBB with 0 = see-through, or NULL. */
++static uint32_t *n3b_decode(int ix, int w, int h) {
++  size_t len;
++  const uint8_t *b = n3b_blob(ix, &len);
++  if (!b || !len || w < 1 || h < 1)
++    return NULL;
++  const unsigned long want = (unsigned long)w * (unsigned long)h * 4;
++  uint8_t *raw = (uint8_t *)malloc(want);
++  unsigned long outLen = want, inLen = len;
++  if (!raw || puff(raw, &outLen, b, &inLen) != 0 || outLen != want) {
++    free(raw);
++    return NULL;
++  }
++  uint32_t *px = (uint32_t *)malloc((size_t)w * (size_t)h * 4);
++  if (px)
++    for (int i = 0; i < w * h; i++)
++      px[i] = raw[4 * i + 3] ? 0xFF000000u | (uint32_t)raw[4 * i] << 16 | (uint32_t)raw[4 * i + 1] << 8 | raw[4 * i + 2] : 0;
++  free(raw);
++  return px;
++}
++
++#define N3B_STARTER 0 /* RED CAVE, 11 x 9: given by the first BASE award */
++static bool n3b_unlocked(int r) {
++  if (r == N3B_STARTER && n3aHave[0])
++    return true;
++  for (const short *p = N3B_ROUTES[r]; *p; p++)
++    if (*p > 0 && *p < 160 && n3bRoutes[*p])
++      return true;
++  return false;
++}
++static int n3b_firstRoute(int r) {
++  const short *p = N3B_ROUTES[r];
++  /* the story order the routes are reached in (Emerald / ORAS) */
++  static const short order[] = {116, 110, 111, 113, 114, 115, 118, 119, 120, 123, 121, 125, 127};
++  for (int k = 0; k < (int)(sizeof order / sizeof *order); k++)
++    for (const short *q = p; *q; q++)
++      if (*q == order[k])
++        return *q;
++  return *p;
++}
++static bool n3b_owned(int p) { return N3B[p].award >= 1 && N3B[p].award <= N3A_COUNT && n3aHave[N3B[p].award - 1]; }
++static bool n3b_placed(int p) {
++  for (int i = 0; i < n3bPlN; i++)
++    if (n3bPl[i].piece == p)
++      return true;
++  return false;
++}
++
++static void n3b_parse_list(const char *s, void (*add)(long)) {
++  while (*s && *s != '\n') {
++    add(atol(s));
++    while (*s && *s != ',' && *s != '\n')
++      s++;
++    if (*s == ',')
++      s++;
++  }
++}
++static void n3b_add_route(long v) {
++  if (v > 0 && v < 160)
++    n3bRoutes[v] = 1;
++}
++static void n3b_add_known(long v) {
++  if (v >= 0 && v < N3B_PIECES)
++    n3bKnown[v] = 1;
++}
++static void n3b_add_day(long v) {
++  for (unsigned i = 0; i < n3bDayN; i++)
++    if (n3bDays[i] == v)
++      return;
++  if (v > 0 && n3bDayN < 40)
++    n3bDays[n3bDayN++] = v;
++}
++
++static FILE *n3b_find(const char *beside, const char *dir, const char *name, char *path, size_t pn) {
++  FILE *f = NULL;
++  for (int k = 0; k < 3 && !f; k++) {
++    if (k == 0) {
++      snprintf(path, pn, "%s", beside ? beside : "");
++      char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++      if (b > s)
++        s = b;
++      snprintf(s ? s + 1 : path, pn - (size_t)((s ? s + 1 : path) - path), "%s", name);
++    } else if (k == 1)
++      snprintf(path, pn, "%s%s%s", dir ? dir : "", dir && *dir ? "/" : "", name);
++    else
++      snprintf(path, pn, "%s", name);
++    f = fopen(path, "rb");
++  }
++  return f;
++}
++
++/* [beside] is host.ini's path, [dir] the program's folder, like the awards. */
++static void n3ds_base_open(const char *beside, const char *dir) {
++  if (n3bOpened)
++    return;
++  n3bOpened = true;
++  char path[1100];
++  snprintf(path, sizeof path, "%s", beside ? beside : "");
++  char *s = strrchr(path, '/'), *b = strrchr(path, '\\');
++  if (b > s)
++    s = b;
++  snprintf(n3bSave, sizeof n3bSave, "%.*sbase_save.ini", (int)(s ? s + 1 - path : 0), path);
++  FILE *sv = fopen(n3bSave, "r");
++  if (sv) {
++    char line[2048];
++    while (fgets(line, sizeof line, sv)) {
++      if (!strncmp(line, "room=", 5)) {
++        const int r = atoi(line + 5);
++        n3bRoom = r >= 0 && r < N3B_ROOMS ? r : -1;
++      } else if (!strncmp(line, "routes=", 7))
++        n3b_parse_list(line + 7, n3b_add_route);
++      else if (!strncmp(line, "known=", 6))
++        n3bKnownSet = true, n3b_parse_list(line + 6, n3b_add_known);
++      else if (!strncmp(line, "moves=", 6))
++        n3bMoves = (unsigned)atol(line + 6);
++      else if (!strncmp(line, "secs=", 5))
++        n3bSecs = (unsigned)atol(line + 5);
++      else if (!strncmp(line, "days=", 5))
++        n3b_parse_list(line + 5, n3b_add_day);
++      else if (!strncmp(line, "p=", 2) && n3bPlN < N3B_MAXPLACED) {
++        int p = -1, x = -1, y = -1;
++        if (sscanf(line + 2, "%d,%d,%d", &p, &x, &y) == 3 && p >= 0 && p < N3B_PIECES && x >= 0 && x < 40 && y >= 0 && y < 40 && !n3b_placed(p))
++          n3bPl[n3bPlN].piece = (uint8_t)p, n3bPl[n3bPlN].x = (uint8_t)x, n3bPl[n3bPlN].y = (uint8_t)y, n3bPlN++;
++      }
++    }
++    fclose(sv);
++  }
++  FILE *f = n3b_find(beside, dir, "base.pjs", path, sizeof path);
++  if (!f) {
++    fprintf(stderr, "3DS base: no base.pjs (looked beside host.ini, in the program's folder and here): plain rooms\n");
++    return;
++  }
++  fseek(f, 0, SEEK_END);
++  const long len = ftell(f);
++  fseek(f, 0, SEEK_SET);
++  uint8_t *d = len > 64 && len < (8L << 20) ? (uint8_t *)malloc((size_t)len) : NULL;
++  if (!d || fread(d, 1, (size_t)len, f) != (size_t)len) {
++    free(d);
++    fclose(f);
++    return;
++  }
++  fclose(f);
++  /* 'PJB1', types, rooms, pieces, variants; floor colours; outside fills; 8 bytes per room; the cell kinds; the offsets */
++  size_t at = 8;
++  bool ok = !memcmp(d, "PJB1", 4) && d[4] == N3B_TYPES && d[5] == N3B_ROOMS && d[6] == N3B_PIECES && d[7] == N3B_VAR;
++  if (ok) {
++    const size_t need = at + 3 * N3B_TYPES + 4096 * N3B_TYPES + 8 * N3B_ROOMS;
++    ok = (size_t)len >= need;
++    if (ok) {
++      for (int t = 0; t < N3B_TYPES; t++)
++        memcpy(n3bFloorC[t], d + at + 3 * t, 3);
++      at += 3 * N3B_TYPES;
++      for (int t = 0; t < N3B_TYPES; t++)
++        n3bOutside[t] = d + at + 4096 * t;
++      at += 4096 * N3B_TYPES;
++      const uint8_t *ri = d + at;
++      at += 8 * N3B_ROOMS;
++      for (int r = 0; r < N3B_ROOMS && ok; r++) {
++        n3bR[r].w = ri[8 * r], n3bR[r].h = ri[8 * r + 1], n3bR[r].type = ri[8 * r + 2];
++        n3bR[r].pcx = ri[8 * r + 3], n3bR[r].pcy = ri[8 * r + 4], n3bR[r].exx = ri[8 * r + 5], n3bR[r].exy = ri[8 * r + 6];
++        const size_t n = (size_t)n3bR[r].w * (size_t)n3bR[r].h;
++        ok = n3bR[r].w >= 3 && n3bR[r].h >= 3 && n3bR[r].w <= 20 && n3bR[r].h <= 20 && n <= N3B_MAXCELLS && n3bR[r].type < N3B_TYPES && at + n <= (size_t)len;
++        n3bR[r].kind = d + at;
++        at += n;
++      }
++      n3bOffs = at;
++      ok = ok && at + 4 * (size_t)(N3B_ROOMS + N3B_PIECES * N3B_VAR + 1) <= (size_t)len;
++    }
++  }
++  if (!ok) {
++    free(d);
++    memset(n3bR, 0, sizeof n3bR);
++    fprintf(stderr, "3DS base: base.pjs is not the expected file: plain rooms\n");
++    return;
++  }
++  n3bFile = d, n3bLen = (size_t)len;
++  { /* the descriptions come after the last picture */
++    const uint8_t *t = d + n3bOffs + 4 * (size_t)(N3B_ROOMS + N3B_PIECES * N3B_VAR);
++    const size_t end = (size_t)t[0] | (size_t)t[1] << 8 | (size_t)t[2] << 16 | (size_t)t[3] << 24;
++    if (end + 4 + 2 * N3B_PIECES < (size_t)len && !memcmp(d + end, "TXT1", 4))
++      n3bText = d + end, n3bTextLen = (size_t)len - end;
++  }
++  fprintf(stderr, "3DS base: rooms and furniture loaded from %s\n", path);
++}
++
++/* ---- tint (per room type, from its floor colour) ---- */
++struct n3b_theme { uint32_t bg, edge, hi, title, sel, dim, floor; };
++static uint32_t n3b_mix(const int a[3], const int b[3], int pct) {
++  int c[3];
++  for (int i = 0; i < 3; i++)
++    c[i] = (a[i] * (100 - pct) + b[i] * pct) / 100;
++  return (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | (uint32_t)c[2];
++}
++static struct n3b_theme n3b_theme(int type) {
++  static const int cl[3] = {30, 30, 34}, ed[3] = {14, 14, 18}, wh[3] = {255, 255, 255}, dm[3] = {150, 150, 150}, or_[3] = {255, 157, 0};
++  int fl[3] = {110, 100, 90};
++  if (n3bFile && type >= 0 && type < N3B_TYPES)
++    fl[0] = n3bFloorC[type][0], fl[1] = n3bFloorC[type][1], fl[2] = n3bFloorC[type][2];
++  int hi[3];
++  for (int i = 0; i < 3; i++)
++    hi[i] = (fl[i] * 65 + wh[i] * 35) / 100;
++  struct n3b_theme t;
++  t.bg = n3b_mix(cl, fl, 20), t.edge = n3b_mix(ed, fl, 35), t.hi = n3b_mix(cl, hi, 25), t.title = n3b_mix(or_, fl, 22);
++  t.sel = n3b_mix(cl, fl, 42), t.dim = n3b_mix(dm, fl, 35), t.floor = (uint32_t)fl[0] << 16 | (uint32_t)fl[1] << 8 | (uint32_t)fl[2];
++  return t;
++}
++
++/* ---- the room ---- */
++static int n3b_w(void) { return n3bRoom >= 0 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].w : 11; }
++static int n3b_h(void) { return n3bRoom >= 0 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].h : 9; }
++static int n3b_kind(int x, int y) {
++  if (x < 0 || y < 0 || x >= n3b_w() || y >= n3b_h())
++    return -1;
++  if (n3bRoom >= 0 && n3bR[n3bRoom].kind)
++    return n3bR[n3bRoom].kind[y * n3bR[n3bRoom].w + x];
++  /* no file: a plain room: a wall row on top, floor inside, a wall at the bottom */
++  return y == 0 ? 2 : y == n3b_h() - 1 || x == 0 || x == n3b_w() - 1 ? 0 : 1;
++}
++static bool n3b_box_up(void) { return n3bMode == 1 || n3bQN > 0 || (n3bPick >= 0 && n3bPick < n3bPlN) || n3aToast >= 0; }
++static void n3b_clamp(void) {
++  const int vh = (n3b_box_up() ? N3B_BOXY : 240) - N3B_OY;
++  const int mx = n3b_w() * N3B_CELL > N3B_VIEWW ? n3b_w() * N3B_CELL - N3B_VIEWW : 0, my = n3b_h() * N3B_CELL > vh ? n3b_h() * N3B_CELL - vh : 0;
++  n3bCamX = n3bCamX < 0 ? 0 : n3bCamX > mx ? mx : n3bCamX;
++  n3bCamY = n3bCamY < 0 ? 0 : n3bCamY > my ? my : n3bCamY;
++}
++
++/* what stands on each cell: occ = a floor piece's index + 1, spr = a doll or cushion's; [skip] = a placed index to leave out */
++static void n3b_occupy(int *occ, int *spr, int skip) {
++  memset(occ, 0, sizeof(int) * N3B_MAXCELLS), memset(spr, 0, sizeof(int) * N3B_MAXCELLS);
++  const int w = n3b_w(), h = n3b_h();
++  for (int i = 0; i < n3bPlN; i++) {
++    if (i == skip)
++      continue;
++    const struct n3b_piece *p = &N3B[n3bPl[i].piece];
++    for (int y = 0; y < p->h; y++)
++      for (int x = 0; x < p->w; x++) {
++        const int cx = n3bPl[i].x + x, cy = n3bPl[i].y + y;
++        if (cx < w && cy < h)
++          (p->perm == N3B_SPRITE ? spr : occ)[cy * w + cx] = i + 1;
++      }
++  }
++}
++/* May piece [pc] stand with its top left cell at (ax, ay)? [skip]: ignore that placed piece (the one being moved). */
++static bool n3b_can(int pc, int ax, int ay, int skip) {
++  static int occ[N3B_MAXCELLS], spr[N3B_MAXCELLS];
++  const struct n3b_piece *p = &N3B[pc];
++  const int w = n3b_w();
++  n3b_occupy(occ, spr, skip);
++  for (int y = 0; y < p->h; y++)
++    for (int x = 0; x < p->w; x++) {
++      const int cx = ax + x, cy = ay + y, k = n3b_kind(cx, cy);
++      if (k < 0)
++        return false;
++      const int o = occ[cy * w + cx], sp = spr[cy * w + cx];
++      switch (p->perm) {
++      case N3B_NAWALL: /* posters: on the wall row */
++        if (k != 2 || o || sp)
++          return false;
++        break;
++      case N3B_BEHIND: /* tall pieces: the top may reach into the wall, the bottom stands on the floor */
++        if ((k != 1 && !(k == 2 && y < p->h - 1)) || o || sp || (y == p->h - 1 && k != 1))
++          return false;
++        break;
++      case N3B_SPRITE:
++        if (k != 1 || sp)
++          return false;
++        if (o && !(p->w == 1 && p->h == 1 && N3B[n3bPl[o - 1].piece].cat == N3B_DESK && N3B[n3bPl[o - 1].piece].perm == N3B_SOLID))
++          return false;
++        break;
++      default:
++        if (k != 1 || o || sp)
++          return false;
++      }
++    }
++  return true;
++}
++/* the placed piece standing on cell (x, y): its index, a sprite first, or -1 */
++static int n3b_at(int x, int y) {
++  int best = -1;
++  for (int i = 0; i < n3bPlN; i++) {
++    const struct n3b_piece *p = &N3B[n3bPl[i].piece];
++    if (x >= n3bPl[i].x && x < n3bPl[i].x + p->w && y >= n3bPl[i].y && y < n3bPl[i].y + p->h && (best < 0 || p->perm == N3B_SPRITE))
++      best = i;
++  }
++  return best;
++}
++
++static void n3b_say(const char *t) {
++  if (n3bQN < 6)
++    snprintf(n3bQ[n3bQN++], sizeof n3bQ[0], "%s", t);
++  if (n3bQN == 1)
++    n3bQAge = 0;
++}
++
++static void n3b_set_room(int r) {
++  n3bRoom = r, n3bPlN = 0, n3bHeld = -1, n3bHeldFromX = -1, n3bConfirm = -1, n3bCamX = n3bCamY = 0;
++  free(n3bImg), n3bImg = NULL, n3bImgRoom = -1;
++  memset(n3bMon, 0, sizeof n3bMon);
++  n3bDirty = true;
++  n3b_save();
++}
++
++/* ---- the party walking about ---- */
++static bool n3b_walk_ok(int x, int y, const int *occ, const int *spr) {
++  const int k = n3b_kind(x, y);
++  if (k != 1 && k != 4 && k != 5)
++    return false;
++  const int o = occ[y * n3b_w() + x], s = spr[y * n3b_w() + x];
++  if (o && N3B[n3bPl[o - 1].piece].perm != N3B_PASS)
++    return false;
++  if (s && N3B[n3bPl[s - 1].piece].cat != N3B_CUSHION)
++    return false;
++  return true;
++}
++/* a mon is 40 x 30: keep them apart so they do not overlap */
++static bool n3b_crowded(int x, int y, int self) {
++  for (int j = 0; j < 6; j++) {
++    const struct n3b_mon *o = &n3bMon[j];
++    if (j == self || !o->sp)
++      continue;
++    for (int k = 0; k < 2; k++) {
++      const int ox = k ? o->tx : o->x, oy = k ? o->ty : o->y;
++      if (ox >= 0 && abs(ox - x) <= 1 && abs(oy - y) <= 1)
++        return true;
++    }
++  }
++  return false;
++}
++static void n3b_mons(void) {
++  static int occ[N3B_MAXCELLS], spr[N3B_MAXCELLS];
++  n3b_occupy(occ, spr, -1);
++  const int w = n3b_w(), h = n3b_h();
++  if (n3bBreak.i >= 0 && ++n3bBreak.age > 14) { /* it is gone */
++    const int k = n3bBreak.i;
++    if (k < n3bPlN)
++      memmove(&n3bPl[k], &n3bPl[k + 1], sizeof n3bPl[0] * (size_t)(n3bPlN - k - 1)), n3bPlN--, n3bDirty = true, n3b_save();
++    n3bBreak.i = -1, n3bPick = -1;
++  }
++  for (int i = 0; i < 6; i++) {
++    struct n3b_mon *m = &n3bMon[i];
++    const bool has = n3dsReadState >= 0 && i < n3dsPartyCount && !n3dsParty[i].egg && n3dsParty[i].species > 0;
++    if (!has) {
++      m->sp = 0;
++      continue;
++    }
++    if (m->sp != n3dsParty[i].species || m->x < 0 || m->x >= w || m->y < 0 || m->y >= h || !n3b_walk_ok(m->x, m->y, occ, spr)) {
++      m->sp = n3dsParty[i].species, m->shiny = n3dsParty[i].shiny, m->t = 0, m->wait = n3b_rand(60);
++      m->tx = m->ty = -1;
++      for (int tries = 0; tries < 60; tries++) {
++        const int x = n3b_rand(w), y = n3b_rand(h);
++        const bool taken = n3b_crowded(x, y, i);
++        if (n3b_walk_ok(x, y, occ, spr) && !taken) {
++          m->x = x, m->y = y;
++          break;
++        }
++      }
++    }
++    if (!n3dsAnimOn) {
++      m->react = 0;
++      continue; /* ICON MOTION off: they stand still */
++    }
++    if (m->react && ++m->rt > 28)
++      m->react = 0;
++    if (m->tx >= 0) {
++      if (++m->t >= 20) {
++        m->x = m->tx, m->y = m->ty, m->tx = m->ty = -1, m->t = 0, m->wait = (spr[m->y * w + m->x] ? 90 : 10) + n3b_rand(80);
++        for (int k = 0; k < n3bPlN; k++) { /* arrived: a mat under it? (pieces 48 jump, 49 spin, 50-57 note mats) */
++          const struct n3b_piece *q = &N3B[n3bPl[k].piece];
++          const int pc = n3bPl[k].piece;
++          if (pc >= 48 && pc <= 57 && m->x >= n3bPl[k].x && m->x < n3bPl[k].x + q->w && m->y >= n3bPl[k].y && m->y < n3bPl[k].y + q->h) {
++            m->react = pc == 48 ? 1 : pc == 49 ? 2 : 3, m->rt = 0, m->wait += 24;
++            n3bNoteAge[i] = pc - 50;
++          }
++        }
++      }
++    } else if (m->wait > 0)
++      m->wait--;
++    else {
++      static const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
++      const int d = n3b_rand(4), x = m->x + dx[d], y = m->y + dy[d];
++      const bool taken = n3b_crowded(x, y, i);
++      if (n3b_walk_ok(x, y, occ, spr) && !taken && n3b_rand(10) < 7)
++        m->tx = x, m->ty = y, m->t = 0;
++      else
++        m->wait = 12 + n3b_rand(60);
++    }
++  }
++}
++
++/* ---- drawing ---- */
++static void n3b_rrect(struct pd_canvas *c, int x, int y, int w, int h, uint32_t col) {
++  pd_fill(c, x + 1, y, w - 2, h, col);
++  pd_fill(c, x, y + 1, w, h - 2, col);
++}
++static void n3b_panel(struct pd_canvas *c, int x, int y, int w, int h, const struct n3b_theme *t) {
++  n3b_rrect(c, x, y, w, h, t->edge);
++  n3b_rrect(c, x + 2, y + 2, w - 4, h - 4, t->bg);
++  pd_fill(c, x + 4, y + 2, w - 8, 1, t->hi);
++}
++static void n3b_row(struct pd_canvas *c, int x, int y, int w, int h, bool sel, const struct n3b_theme *t) {
++  if (!sel)
++    return;
++  pd_fill(c, x, y, w, h, t->sel);
++  pd_fill(c, x, y, 3, h, NC_ORANGE);
++}
++static void n3b_blit(struct pd_canvas *c, int x, int y, const uint32_t *p, int w, int h, bool opaque) {
++  for (int j = 0; j < h; j++) {
++    const int py = y + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w; i++) {
++      const int px = x + i;
++      if (px < c->cx0 || px >= c->cx1)
++        continue;
++      const uint32_t v = p[j * w + i];
++      if (v || opaque)
++        c->px[py * c->w + px] = v & 0xFFFFFFu;
++    }
++  }
++}
++static void n3b_tintcell(struct pd_canvas *c, int x, int y, int w, int h, uint32_t col, int pct) {
++  for (int j = 0; j < h; j++) {
++    const int py = y + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w; i++) {
++      const int px = x + i;
++      if (px < c->cx0 || px >= c->cx1)
++        continue;
++      uint32_t *q = &c->px[py * c->w + px];
++      const unsigned r = (*q >> 16 & 255) * (100 - pct) / 100 + (col >> 16 & 255) * pct / 100, g = (*q >> 8 & 255) * (100 - pct) / 100 + (col >> 8 & 255) * pct / 100,
++                     b = (*q & 255) * (100 - pct) / 100 + (col & 255) * pct / 100;
++      *q = r << 16 | g << 8 | b;
++    }
++  }
++}
++static const uint32_t *n3b_piece_pic(int p) {
++  if (!n3bFile)
++    return NULL;
++  const int type = n3bRoom >= 0 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].type : 0, var = N3B[p].perm == N3B_SPRITE ? 0 : type;
++  if (n3bPicType != var && N3B[p].perm != N3B_SPRITE) { /* a new type: the floor pieces' pictures are redone */
++    for (int i = 0; i < N3B_PIECES; i++)
++      if (N3B[i].perm != N3B_SPRITE)
++        free(n3bPic[i]), n3bPic[i] = NULL;
++    n3bPicType = var;
++  }
++  if (!n3bPic[p])
++    n3bPic[p] = n3b_decode(N3B_ROOMS + p * N3B_VAR + var, N3B[p].pw, N3B[p].ph);
++  return n3bPic[p];
++}
++/* a piece in the room at screen (ox, oy) = cell (0, 0); [at]: its top left cell */
++static void n3b_draw_piece(struct pd_canvas *c, int p, int ax, int ay, int ox, int oy, int lift) {
++  const struct n3b_piece *q = &N3B[p];
++  const uint32_t *pic = n3b_piece_pic(p);
++  int x = ox + ax * 16, y = oy + ay * 16;
++  if (q->perm == N3B_SPRITE) {
++    x += (q->w * 16 - q->pw) / 2, y += q->h * 16 - q->ph - lift;
++  }
++  if (pic) {
++    n3b_blit(c, x, y, pic, q->pw, q->ph, false);
++  } else { /* no pictures: a coloured block */
++    pd_fill(c, ox + ax * 16 + 1, oy + ay * 16 + 1, q->w * 16 - 2, q->h * 16 - 2, q->cat == N3B_POSTER ? 0xC8B070u : 0x7A5A3Cu);
++  }
++}
++
++/* a party Pokemon, scaled 3/5 (the sprites are 40 x 30, a room cell 16 px) */
++static void n3b_mon_draw(struct pd_canvas *c, int sp, bool shiny, int x, int y, bool flip) {
++  const uint32_t *s = n3ds_spr_get(sp, shiny);
++  if (!s)
++    return;
++  /* (x, y) = a 16 pixel cell's top left; the icon's feet sit at the cell's bottom */
++  const int ox = x + 8 - N3S_W / 2, oy = y + 16 - N3S_H + 2;
++  for (int i = 3; i < 17; i++) /* shadow */
++    for (int j = 0; j < 3; j++) {
++      const int dx = x + i, dy = y + 12 + j;
++      if ((j == 1 || (i > 4 && i < 15)) && dx >= c->cx0 && dx < c->cx1 && dy >= c->cy0 && dy < c->cy1) {
++        uint32_t *q = &c->px[dy * c->w + dx];
++        *q = (*q >> 1 & 0x7F7F7Fu) + (*q >> 2 & 0x3F3F3Fu);
++      }
++    }
++  for (int j = 0; j < N3S_H; j++)
++    for (int i = 0; i < N3S_W; i++) {
++      const uint32_t px = s[j * N3S_W + (flip ? N3S_W - 1 - i : i)];
++      const int dx = ox + i, dy = oy + j;
++      if (px && dx >= c->cx0 && dx < c->cx1 && dy >= c->cy0 && dy < c->cy1)
++        c->px[dy * c->w + dx] = px & 0xFFFFFFu;
++    }
++}
++
++/* The game's own words for a piece (lines split by \n), or NULL. */
++static const char *n3b_desc(int p) {
++  if (!n3bText || p < 0 || p >= N3B_PIECES)
++    return NULL;
++  const size_t o = (size_t)n3bText[4 + 2 * p] | (size_t)n3bText[5 + 2 * p] << 8;
++  if (o < 4 + 2 * N3B_PIECES || o >= n3bTextLen)
++    return NULL;
++  for (size_t i = o; i < n3bTextLen; i++)
++    if (!n3bText[i])
++      return (const char *)n3bText + o;
++  return NULL;
++}
++
++/* The room's picture (drawn at 1x) put on screen 1.25x at (x0, y0), clipped. */
++static void n3b_scale(struct pd_canvas *c, int x0, int y0, const uint32_t *p, int w, int h) {
++  for (int j = 0; j < h * 5 / 4; j++) {
++    const int py = y0 + j;
++    if (py < c->cy0 || py >= c->cy1)
++      continue;
++    for (int i = 0; i < w * 5 / 4; i++) {
++      const int px = x0 + i;
++      if (px >= c->cx0 && px < c->cx1)
++        c->px[py * c->w + px] = p[(j * 4 / 5) * w + i * 4 / 5];
++    }
++  }
++}
++
++static void n3b_unlock_hint(char *out, size_t n, int r) { snprintf(out, n, "Find it on ROUTE %d", n3b_firstRoute(r)); }
++
++static void n3b_strip_items(int *list, int *n) {
++  *n = 0;
++  for (int p = 0; p < N3B_PIECES; p++)
++    if (N3B[p].cat == n3bCat && n3b_owned(p) && !n3b_placed(p) && p != n3bHeld)
++      list[(*n)++] = p;
++}
++
++static void n3b_picker(struct pd_canvas *c) {
++  struct n3b_theme t = n3b_theme(-1); /* the picker is in the app's normal grey and orange, not tinted */
++  t.bg = 0x2C2C2Cu, t.edge = 0x141414u, t.hi = 0x606060u, t.title = NC_ORANGE, t.sel = 0x424242u, t.dim = 0x969696u;
++  pd_fill(c, 0, N3B_TOP, c->w, c->h - N3B_TOP, 0x1E1E1Eu);
++  n3b_panel(c, 4, 27, 312, 209, &t);
++  pd_fill(c, 8, 31, 304, 17, NC_ORANGE);
++  int found = 0;
++  for (int r = 0; r < N3B_ROOMS; r++)
++    found += n3b_unlocked(r);
++  char s[40];
++  pd_text(c, 13, 33, "CHOOSE YOUR BASE", 0xFFFFFFu, PD_NO_SHADOW);
++  snprintf(s, sizeof s, "%d/24 FOUND", found);
++  pd_text_right(c, 307, 33, s, 0xFFFFFFu, PD_NO_SHADOW);
++  for (int ty = 0; ty < N3B_TYPES; ty++) {
++    const int y = 50 + ty * 28;
++    const bool cur = n3bRoom >= 0 && n3bRoom / 4 == ty;
++    if (cur)
++      pd_fill(c, 8, y, 304, 27, 0x424242u), pd_fill(c, 8, y, 3, 27, NC_ORANGE);
++    pd_text(c, 15, y + 8, N3B_TYPENAME[ty], cur ? NC_ORANGE : 0xEBEBEBu, PD_NO_SHADOW);
++    for (int n = 0; n < 4; n++) {
++      const int r = ty * 4 + n, x = 96 + n * 56;
++      const bool open = n3b_unlocked(r);
++      if (n3bR[r].kind) { /* a thumbnail of the room: its cells in the floor / wall colours */
++        const int w = n3bR[r].w, h = n3bR[r].h;
++        const int cw = 50 / w > 0 ? 50 / w : 1, ch = 23 / h > 0 ? 23 / h : 1, cs = cw < ch ? cw : ch;
++        const int ox = x + (50 - cs * w) / 2, oy = y + 2 + (23 - cs * h) / 2;
++        for (int j = 0; j < h; j++)
++          for (int i = 0; i < w; i++) {
++            const int k = n3bR[r].kind[j * w + i];
++            const uint32_t fl = (uint32_t)n3bFloorC[ty][0] << 16 | (uint32_t)n3bFloorC[ty][1] << 8 | n3bFloorC[ty][2];
++            uint32_t col = k == 0 || k == 2 ? 0x3A2E26u : fl;
++            if (!open)
++              col = (col >> 2 & 0x3F3F3Fu) + 0x0C0C0Cu;
++            pd_fill(c, ox + i * cs, oy + j * cs, cs, cs, col);
++          }
++      }
++      if (!open) {
++        snprintf(s, sizeof s, "R%d", n3b_firstRoute(r));
++        pd_text(c, x + 14, y + 8, s, 0xE6C878u, PD_NO_SHADOW);
++      }
++      if (r == n3bRoom || r == n3bConfirm) {
++        const uint32_t oc = r == n3bConfirm ? 0xFFFFFFu : NC_ORANGE;
++        pd_fill(c, x - 2, y, 54, 1, oc), pd_fill(c, x - 2, y + 26, 54, 1, oc), pd_fill(c, x - 2, y, 1, 27, oc), pd_fill(c, x + 51, y, 1, 27, oc);
++      }
++    }
++  }
++  if (n3bRoom >= 0)
++    pd_text_right(c, 307, 224, "BACK", NC_ORANGE, PD_NO_SHADOW);
++  if (n3bQN > 0)
++    pd_text_fit(c, 13, 222, 230, n3bQ[0], 0xE6C878u, PD_NO_SHADOW);
++  else if (found == 0)
++    pd_text_fit(c, 13, 222, 290, "Reach a route with a secret base (110, 111, 113...)", 0xE6C878u, PD_NO_SHADOW);
++}
++
++static void n3ds_comp_base(struct pd_canvas *c) {
++  const time_t now = time(NULL);
++  if (n3bLastDraw && now - n3bLastDraw < 3)
++    n3bSecs += (unsigned)(now - n3bLastDraw);
++  n3bLastDraw = now;
++  n3bEverShown = true;
++  { /* the days the tab was opened */
++    const long day = (long)(now / 86400);
++    bool have = false;
++    for (unsigned i = 0; i < n3bDayN; i++)
++      have |= n3bDays[i] == day;
++    if (!have) {
++      if (n3bDayN >= 40)
++        memmove(n3bDays, n3bDays + 1, sizeof n3bDays - sizeof *n3bDays), n3bDayN--;
++      n3bDays[n3bDayN++] = day, n3bDirty = true;
++    }
++  }
++  if (now - n3bLastSave >= 30)
++    n3bLastSave = now, n3b_save();
++  for (int i = 0; i < 6; i++) { /* the species that were in the party while the tab was up (an award) */
++    if (n3dsReadState < 0 || i >= n3dsPartyCount || n3dsParty[i].egg)
++      continue;
++    bool have = false;
++    for (int k = 0; k < n3bSeenN; k++)
++      have |= n3bSeenSp[k] == n3dsParty[i].species;
++    if (!have && n3bSeenN < 3)
++      n3bSeenSp[n3bSeenN++] = n3dsParty[i].species;
++  }
++  if (n3bRoom < 0 && n3aHave[0]) /* no base yet: move into the starter one */
++    n3b_set_room(N3B_STARTER);
++  if (n3bRoom < 0 || n3bMode == 3) {
++    n3b_picker(c);
++    if (n3bQN > 0 && n3bQAge++ > 200) {
++      memmove(n3bQ[0], n3bQ[1], sizeof n3bQ[0] * (size_t)(n3bQN - 1)), n3bQN--, n3bQAge = 0;
++    }
++    return;
++  }
++  const int type = n3bR[n3bRoom].kind ? n3bR[n3bRoom].type : 0;
++  const struct n3b_theme t = n3b_theme(type);
++  n3b_clamp();
++  n3b_mons();
++  pd_clip(c, 0, N3B_TOP, c->w, c->h - N3B_TOP);
++  const int sox = N3B_OX - n3bCamX, soy = N3B_OY - n3bCamY, w = n3b_w(), h = n3b_h();
++  const int ox = 0, oy = 0; /* the room is drawn at 1x on its own canvas, then scaled */
++  static uint32_t roomPx[320 * 320]; /* 20 x 20 cells at most */
++  struct pd_canvas rc;
++  pd_canvas_init(&rc, w * 16, h * 16, roomPx);
++  /* outside the walls: the border tiles; then the room */
++  for (int y = N3B_TOP; y < c->h; y++)
++    for (int x = 0; x < c->w; x++) {
++      uint32_t col = t.bg;
++      if (n3bFile) {
++        const uint8_t *q = n3bOutside[type] + 4 * (((((y - soy + 4000) * 4 / 5) & 31) * 32) + (((x - sox + 4000) * 4 / 5) & 31)); /* 4000 * 4 / 5 is a multiple of 32 */
++        col = (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2];
++      }
++      c->px[y * c->w + x] = col;
++    }
++  if (n3bFile && n3bImgRoom != n3bRoom) {
++    free(n3bImg);
++    n3bImg = n3b_decode(n3bRoom, w * 16, h * 16);
++    n3bImgRoom = n3bRoom;
++  }
++  if (n3bImg)
++    n3b_blit(&rc, ox, oy, n3bImg, w * 16, h * 16, true);
++  else
++    for (int y = 0; y < h; y++)
++      for (int x = 0; x < w; x++) {
++        const int k = n3b_kind(x, y);
++        pd_fill(&rc, ox + x * 16, oy + y * 16, 16, 16, k == 1 ? t.floor : k == 2 ? 0x6A5040u : 0x3A2E26u);
++      }
++  /* the pieces: floor ones first (mats under), by row, then dolls and cushions, then the party */
++  for (int pass = 0; pass < 3; pass++)
++    for (int row = 0; row < h; row++)
++      for (int i = 0; i < n3bPlN; i++) {
++        const struct n3b_piece *p = &N3B[n3bPl[i].piece];
++        const int layer = p->perm == N3B_PASS && p->cat == N3B_MAT ? 0 : p->perm == N3B_SPRITE ? 2 : 1;
++        if (layer == pass && n3bPl[i].y + p->h - 1 == row) {
++          int lift = 0;
++          if (p->perm == N3B_SPRITE) {
++            for (int k = 0; k < n3bPlN; k++) /* on a desk: a little higher */
++              if (k != i && N3B[n3bPl[k].piece].cat == N3B_DESK && n3bPl[i].x >= n3bPl[k].x && n3bPl[i].x < n3bPl[k].x + N3B[n3bPl[k].piece].w &&
++                  n3bPl[i].y >= n3bPl[k].y && n3bPl[i].y < n3bPl[k].y + N3B[n3bPl[k].piece].h)
++                lift = 6;
++          }
++          if (n3bBreak.i == i && n3bBreak.age > 8 && n3bBreak.age % 2)
++            continue; /* flickers out */
++          n3b_draw_piece(&rc, n3bPl[i].piece, n3bPl[i].x, n3bPl[i].y, ox + (n3bBreak.i == i ? (n3bBreak.age % 4 < 2 ? -1 : 1) : 0), oy, lift);
++        }
++      }
++  /* a held piece: the cells it can go to */
++  if (n3bHeld >= 0 && n3bMode == 1)
++    for (int y = 0; y < h; y++)
++      for (int x = 0; x < w; x++)
++        if (n3b_can(n3bHeld, x, y, -1))
++          n3b_tintcell(&rc, x * 16, y * 16, 16, 16, 0x40FF60u, 28);
++  n3b_scale(c, sox, soy, roomPx, w * 16, h * 16);
++  for (int row = 0; row < h; row++)
++    for (int i = 0; i < 6; i++) {
++      const struct n3b_mon *m = &n3bMon[i];
++      if (!m->sp)
++        continue;
++      int fx = m->x * 16, fy = m->y * 16;
++      if (m->tx >= 0)
++        fx += (m->tx - m->x) * 16 * m->t / 20, fy += (m->ty - m->y) * 16 * m->t / 20;
++      if ((fy + 15) / 16 != row && !(m->tx >= 0 && (m->ty > m->y ? m->ty : m->y) == row))
++        continue;
++      int bob = n3dsAnimOn && m->tx < 0 && (n3dsAnimClock / 20 + i) % 2;
++      bool flip = false;
++      if (m->react == 1) { /* jump mat: two hops */
++        const int ph = m->rt % 14;
++        bob = ph < 7 ? ph * 2 : (14 - ph) * 2;
++      } else if (m->react == 2)
++        flip = (m->rt / 3) % 2;
++      const int mx = sox + fx * 5 / 4 + 2, my = soy + fy * 5 / 4 + 4; /* centred on the 20 pixel cell, feet at its bottom */
++      n3b_mon_draw(c, m->sp, m->shiny, mx, my - bob, flip);
++      if (m->react == 3) { /* note mat: a note floats up (its colour is the pitch) */
++        const int nx = mx + 14, ny = my - 22 - m->rt / 2;
++        const uint32_t col = 0xFF4040u + (uint32_t)n3bNoteAge[i] * 0x001428u;
++        pd_fill(c, nx, ny + 6, 4, 3, col), pd_fill(c, nx + 3, ny, 1, 8, col), pd_fill(c, nx + 3, ny, 3, 2, col);
++      }
++    }
++  if (n3bPick >= 0 && n3bPick < n3bPlN) { /* the piece that was clicked */
++    const struct n3b_piece *p = &N3B[n3bPl[n3bPick].piece];
++    const int x = sox + n3bPl[n3bPick].x * N3B_CELL, y = soy + n3bPl[n3bPick].y * N3B_CELL, pw = p->w * N3B_CELL, ph = p->h * N3B_CELL;
++    pd_fill(c, x, y, pw, 1, 0xFFFFFFu), pd_fill(c, x, y + ph - 1, pw, 1, 0xFFFFFFu);
++    pd_fill(c, x, y, 1, ph, 0xFFFFFFu), pd_fill(c, x + pw - 1, y, 1, ph, 0xFFFFFFu);
++  }
++  pd_unclip(c);
++  /* the menu */
++  char s[80];
++  const bool deco = n3bMode == 1;
++  n3b_panel(c, N3B_MENUX, 27, 89, deco ? 164 : 102, &t);
++  pd_fill(c, 233, 31, 81, 17, t.title);
++  if (deco)
++    pd_text(c, 237, 33, "DECORATE", 0xFFFFFFu, PD_NO_SHADOW);
++  else {
++    snprintf(s, sizeof s, "%s%s%c", N3B_TYPENAME[type], n3bRoom % 4 ? " " : "", n3bRoom % 4 ? '1' + n3bRoom % 4 : 0);
++    pd_text_fit(c, 237, 33, n3b_w() * N3B_CELL > N3B_VIEWW && !deco ? 48 : 74, s, 0xFFFFFFu, PD_NO_SHADOW);
++  }
++  if (!deco && n3b_w() * N3B_CELL > N3B_VIEWW) { /* a wide room: pan buttons */
++    pd_text(c, 289, 33, "<", 0xFFFFFFu, PD_NO_SHADOW);
++    pd_text(c, 304, 33, ">", 0xFFFFFFu, PD_NO_SHADOW);
++  }
++  if (!deco) {
++    static const char *const rows[2] = {"DECORATE", "ROOM"};
++    for (int i = 0; i < 2; i++) {
++      n3b_row(c, 233, 52 + i * 18, 81, 16, i == 0, &t);
++      pd_text(c, 240, 54 + i * 18, rows[i], 0xEBEBEBu, PD_NO_SHADOW);
++    }
++    int own = 0;
++    for (int p = 0; p < N3B_PIECES; p++)
++      own += n3b_owned(p);
++    pd_text(c, 237, 92, "PLACED", t.dim, PD_NO_SHADOW);
++    snprintf(s, sizeof s, "%d/%d", n3bPlN, N3B_MAXPLACED);
++    pd_text_right(c, 311, 92, s, NC_ORANGE, PD_NO_SHADOW);
++    pd_text(c, 237, 108, "OWNED", t.dim, PD_NO_SHADOW);
++    snprintf(s, sizeof s, "%d/%d", own, N3B_PIECES);
++    pd_text_right(c, 311, 108, s, NC_ORANGE, PD_NO_SHADOW);
++    /* the message box: only while there is news or a piece is picked, the same size as the item strip */
++    if (n3bQN > 0) {
++      n3b_panel(c, 3, N3B_BOXY, 315, 38, &t);
++      pd_text_fit(c, 14, 211, 294, n3bQ[0], NC_ORANGE, PD_NO_SHADOW);
++      if (n3bQAge++ > 200)
++        memmove(n3bQ[0], n3bQ[1], sizeof n3bQ[0] * (size_t)(n3bQN - 1)), n3bQN--, n3bQAge = 0;
++    } else if (n3bPick >= 0 && n3bPick < n3bPlN) {
++      const int pc = n3bPl[n3bPick].piece;
++      n3b_panel(c, 3, N3B_BOXY, 315, 38, &t);
++      pd_text_fit(c, 14, 203, 200, N3B[pc].name, NC_ORANGE, PD_NO_SHADOW);
++      pd_text_right(c, 309, 203, N3B_CATNAME[N3B[pc].cat], t.dim, PD_NO_SHADOW);
++      const char *d = n3b_desc(pc);
++      if (d && *d) { /* the game's words on one line; a long one slides sideways (ICON MOTION on) */
++        static int shown = -1, since;
++        char ln[160];
++        size_t k = 0;
++        for (; d[k] && k < sizeof ln - 1; k++)
++          ln[k] = d[k] == '\n' ? ' ' : d[k];
++        ln[k] = 0;
++        if (shown != pc)
++          shown = pc, since = n3dsAnimClock;
++        const int over = pd_text_width(ln) - 294;
++        if (over <= 0 || !n3dsAnimOn)
++          pd_text_fit(c, 14, 219, 294, ln, 0xEBEBEBu, PD_NO_SHADOW);
++        else {
++          const int at = (n3dsAnimClock - since) % (180 + over * 3);
++          const int off = at < 90 ? 0 : (at - 90) / 3 > over ? over : (at - 90) / 3;
++          pd_clip(c, 14, 219, 294, 16);
++          pd_text(c, 14 - off, 219, ln, 0xEBEBEBu, PD_NO_SHADOW);
++          pd_unclip(c);
++        }
++      }
++    }
++  } else {
++    for (int i = 0; i < 9; i++) {
++      const int y = 50 + i * 15;
++      n3b_row(c, 233, y, 81, 14, i == n3bCat && i < 8, &t);
++      pd_text(c, 240, y + 2, i < 8 ? N3B_CATNAME[i] : "CANCEL", 0xEBEBEBu, PD_NO_SHADOW);
++    }
++    n3b_panel(c, 3, N3B_BOXY, 315, 38, &t);
++    int list[N3B_PIECES], n;
++    n3b_strip_items(list, &n);
++    if (n3bStrip > n - 1)
++      n3bStrip = n > 1 ? n - 1 : 0;
++    if (n3bStrip < 0)
++      n3bStrip = 0;
++    if (!n && n3bHeld < 0)
++      pd_text(c, 13, 213, "Nothing to place here: earn some in AWARDS", t.dim, PD_NO_SHADOW);
++    const int per = n3bHeld >= 0 ? 5 : 10; /* while a piece is held, the right half shows it */
++    for (int k = 0; k < per && n3bStrip + k < n; k++) {
++      const int p = list[n3bStrip + k], x = 11 + k * 29;
++      pd_fill(c, x, 205, 26, 26, t.sel);
++      const struct n3b_piece *q = &N3B[p];
++      const uint32_t *pic = n3b_piece_pic(p);
++      if (pic) {
++        const int sw = q->pw > 22 ? 22 : q->pw, sh = q->ph > 22 ? 22 : q->ph; /* big ones are cut to the slot */
++        const int sx = (q->pw - sw) / 2, sy = (q->ph - sh) / 2;
++        pd_clip(c, x + 2, 207, 22, 22);
++        n3b_blit(c, x + 13 - sw / 2 - sx, 218 - sh / 2 - sy, pic, q->pw, q->ph, false);
++        pd_unclip(c);
++      } else
++        pd_text(c, x + 8, 211, "?", NC_ORANGE, PD_NO_SHADOW);
++    }
++    if (n3bHeld >= 0) { /* the held piece: its picture, its name, and PUT AWAY */
++      pd_fill(c, 160, 205, 26, 26, NC_ORANGE);
++      pd_fill(c, 162, 207, 22, 22, t.sel);
++      const struct n3b_piece *q = &N3B[n3bHeld];
++      const uint32_t *pic = n3b_piece_pic(n3bHeld);
++      if (pic) {
++        pd_clip(c, 162, 207, 22, 22);
++        const int sw = q->pw > 22 ? 22 : q->pw, sh = q->ph > 22 ? 22 : q->ph;
++        n3b_blit(c, 173 - sw / 2 - (q->pw - sw) / 2, 218 - sh / 2 - (q->ph - sh) / 2, pic, q->pw, q->ph, false);
++        pd_unclip(c);
++      }
++      pd_text_fit(c, 192, 206, 114, q->name, 0xFFFFFFu, PD_NO_SHADOW);
++      pd_fill(c, 192, 219, 66, 12, t.sel);
++      pd_text(c, 198, 218, "PUT AWAY", 0xFFFFFFu, PD_NO_SHADOW);
++    }
++    if (n > per) {
++      const int ax = n3bHeld >= 0 ? 146 : 306;
++      pd_text(c, ax, 205, n3bStrip > 0 ? "<" : " ", NC_ORANGE, PD_NO_SHADOW);
++      pd_text(c, ax, 221, n3bStrip + per < n ? ">" : " ", NC_ORANGE, PD_NO_SHADOW);
++    }
++  }
++}
++
++/* ---- input ---- */
++static void n3b_drop_held(bool restore) {
++  if (n3bHeld >= 0 && restore && n3bHeldFromX >= 0 && n3bPlN < N3B_MAXPLACED)
++    n3bPl[n3bPlN].piece = (uint8_t)n3bHeld, n3bPl[n3bPlN].x = (uint8_t)n3bHeldFromX, n3bPl[n3bPlN].y = (uint8_t)n3bHeldFromY, n3bPlN++;
++  n3bHeld = -1, n3bHeldFromX = -1;
++  n3b_save();
++}
++
++static void n3ds_base_step(int dir) {
++  if (n3bRoom >= 0 && n3bMode == 1) {
++    n3bStrip += dir > 0 ? 3 : -3;
++    return;
++  }
++  n3bCamY += dir > 0 ? 32 : -32;
++  n3b_clamp();
++}
++
++static void n3ds_base_click(int cx, int cy) {
++  if (n3bRoom < 0 || n3bMode == 3) { /* the room picker */
++    if (n3bRoom >= 0 && cx >= 270 && cy >= 218) {
++      n3bMode = 0;
++      return;
++    }
++    for (int ty = 0; ty < N3B_TYPES; ty++)
++      for (int n = 0; n < 4; n++) {
++        const int r = ty * 4 + n, x = 96 + n * 56, y = 50 + ty * 28;
++        if (cx < x - 2 || cx > x + 52 || cy < y || cy > y + 27)
++          continue;
++        if (!n3b_unlocked(r)) {
++          char s[64];
++          n3b_unlock_hint(s, sizeof s, r);
++          n3bQN = 0;
++          n3b_say(s);
++        } else if (r == n3bRoom)
++          n3bMode = 0;
++        else if (n3bPlN > 0 && n3bConfirm != r) {
++          n3bConfirm = r;
++          n3bQN = 0;
++          n3b_say("Click again: the furniture goes back in the bag");
++        } else {
++          n3b_set_room(r);
++          n3bMode = 0;
++          n3bQN = 0;
++        }
++        return;
++      }
++    return;
++  }
++  const int w = n3b_w(), h = n3b_h();
++  if (cx >= N3B_MENUX && cy >= 27 && cy < (n3bMode == 1 ? 191 : 129)) { /* the menu */
++    if (n3bMode == 0 && n3b_w() * N3B_CELL > N3B_VIEWW && cy < 48 && cx >= 284) {
++      n3bCamX += cx >= 300 ? 40 : -40;
++      n3b_clamp();
++      return;
++    }
++    if (n3bMode == 0) {
++      if (cy >= 52 && cy < 68)
++        n3bMode = 1, n3bPick = -1;
++      else if (cy >= 70 && cy < 86)
++        n3bMode = 3, n3bConfirm = -1;
++      return;
++    }
++    const int i = (cy - 50) / 15;
++    if (cy >= 50 && i >= 0 && i < 9) {
++      if (i == 8) {
++        n3b_drop_held(true);
++        n3bMode = 0;
++      } else
++        n3bCat = i, n3bStrip = 0;
++    }
++    return;
++  }
++  if (n3bMode == 1 && cy >= 199) { /* the item strip */
++    if (n3bHeld >= 0 && cx >= 192 && cx < 258 && cy >= 218 && cy < 232) { /* PUT AWAY */
++      n3bHeld = -1, n3bHeldFromX = -1;
++      n3bDirty = true;
++      n3b_save();
++      return;
++    }
++    int list[N3B_PIECES], n;
++    n3b_strip_items(list, &n);
++    const int per = n3bHeld >= 0 ? 5 : 10, ax = n3bHeld >= 0 ? 144 : 302;
++    if (cx >= ax && cx < ax + 14 && n > per) {
++      n3bStrip += cy < 218 ? -3 : 3;
++      return;
++    }
++    const int k = (cx - 11) / 29;
++    if (cx >= 11 && k >= 0 && k < per && n3bStrip + k < n && cy >= 205 && cy < 231) {
++      if (n3bHeld >= 0)
++        n3b_drop_held(true);
++      n3bHeld = list[n3bStrip + k], n3bHeldFromX = -1;
++    }
++    return;
++  }
++  if (cy < N3B_TOP || (n3b_box_up() && cy >= N3B_BOXY))
++    return;
++  /* a click in the room */
++  const int gx = (cx - (N3B_OX - n3bCamX) + N3B_CELL * 64) / N3B_CELL - 64, gy = (cy - (N3B_OY - n3bCamY) + N3B_CELL * 64) / N3B_CELL - 64;
++  if (n3bMode == 0) {
++    n3bPick = gx >= 0 && gy >= 0 && gx < w && gy < h ? n3b_at(gx, gy) : -1;
++    n3bQN = 0; /* a click puts the news away */
++    if (n3bPick >= 0 && n3bBreak.i < 0 && n3dsAnimOn) { /* the ones that break when you touch them */
++      const int pc = n3bPl[n3bPick].piece;
++      if (pc == 38 || pc == 39 || pc == 40) {
++        n3bBreak.i = n3bPick, n3bBreak.age = 0;
++        n3b_say(pc == 39 ? "The door shattered!" : "It crumbled away!");
++      }
++    }
++    return;
++  }
++  if (gx < 0 || gy < 0 || gx >= w || gy >= h)
++    return;
++  if (n3bHeld >= 0) {
++    if (n3b_can(n3bHeld, gx, gy, -1) && (n3bPlN < N3B_MAXPLACED)) {
++      if (n3bHeldFromX >= 0)
++        n3bMoves++;
++      n3bPl[n3bPlN].piece = (uint8_t)n3bHeld, n3bPl[n3bPlN].x = (uint8_t)gx, n3bPl[n3bPlN].y = (uint8_t)gy, n3bPlN++;
++      n3bHeld = -1, n3bHeldFromX = -1;
++      n3bDirty = true;
++      n3b_save();
++    } else {
++      n3bQN = 0;
++      n3b_say(n3bPlN >= N3B_MAXPLACED ? "The base is full (16 pieces)" : "It does not fit there");
++    }
++    return;
++  }
++  const int at = n3b_at(gx, gy); /* pick a placed piece up to move it */
++  if (at >= 0) {
++    n3bHeld = n3bPl[at].piece, n3bHeldFromX = n3bPl[at].x, n3bHeldFromY = n3bPl[at].y;
++    n3bCat = N3B[n3bHeld].cat;
++    n3bMoves++;
++    memmove(&n3bPl[at], &n3bPl[at + 1], sizeof n3bPl[0] * (size_t)(n3bPlN - at - 1)), n3bPlN--;
++    n3bDirty = true;
++    n3b_save();
++  }
++}
++
++/* ---- the awards that need this tab (index = the achievement, 0-based): 1 yes, 0 not yet, -1 not one of ours ---- */
++static int n3b_placed_name(const char *name) {
++  for (int i = 0; i < n3bPlN; i++)
++    if (!strcmp(N3B[n3bPl[i].piece].name, name))
++      return 1;
++  return 0;
++}
++static int n3b_placed_cat(int cat) {
++  int n = 0;
++  for (int i = 0; i < n3bPlN; i++)
++    n += N3B[n3bPl[i].piece].cat == cat;
++  return n;
++}
++static int n3ds_base_award(int i) {
++  switch (i) {
++  case 0: return n3bEverShown;
++  case 1: return n3bSeenN >= 3;
++  case 3: return n3bPlN >= 3;
++  case 4: return n3bPlN >= 10;
++  case 5: return n3bMoves >= 5;
++  case 6: return n3bPlN >= N3B_MAXPLACED;
++  case 100: return n3bDayN >= 7;
++  case 101: return n3bDayN >= 30;
++  case 102: { /* a piece against every wall: top, bottom, left and right */
++    int sides = 0;
++    for (int k = 0; k < n3bPlN; k++) {
++      const struct n3b_piece *p = &N3B[n3bPl[k].piece];
++      for (int y = n3bPl[k].y; y < n3bPl[k].y + p->h; y++)
++        for (int x = n3bPl[k].x; x < n3bPl[k].x + p->w; x++) {
++          sides |= n3b_kind(x, y - 1) == 2 || n3b_kind(x, y - 1) == 0 ? 1 : 0;
++          sides |= n3b_kind(x, y + 1) == 0 ? 2 : 0;
++          sides |= n3b_kind(x - 1, y) == 0 ? 4 : 0;
++          sides |= n3b_kind(x + 1, y) == 0 ? 8 : 0;
++        }
++    }
++    return sides == 15;
++  }
++  case 103: return n3b_placed_cat(N3B_POSTER) >= 3;
++  case 104: return n3b_placed_cat(N3B_POSTER) >= 10;
++  case 105: return n3b_placed_name("RED BALLOON") && n3b_placed_name("BLUE BALLOON") && n3b_placed_name("YELLOW BALLOON");
++  case 106: return n3b_placed_cat(N3B_DESK) && n3b_placed_cat(N3B_CHAIR) && n3b_placed_cat(N3B_CUSHION);
++  case 107: return n3b_placed_name("SEA POSTER") && n3b_placed_name("SKY POSTER");
++  case 108: return n3bSecs >= 3600;
++  default: return -1;
++  }
++}
++
++/* Called by the awards' check (twice a second): the routes reached, new pieces, the unlocks. */
++static void n3ds_base_tick(void) {
++  if (!n3bOpened)
++    return;
++  if (n3d_oras() && n3dsDexHave) {
++    if (n3dsDexZone != n3dsDexEncZone) { /* the same step the Pokedex page takes when the zone changes */
++      n3ds_dex_zone(n3dsDexZone);
++      n3dsDexScroll = n3dsDexSel = 0;
++    }
++    const char *r = strstr(n3dsDexPlace, "Route ");
++    const int n = r ? atoi(r + 6) : 0;
++    if (n >= 101 && n <= 134 && !n3bRoutes[n]) {
++      n3bRoutes[n] = 1;
++      n3bDirty = true;
++      for (int k = 0; k < N3B_ROOMS; k++) {
++        bool here = false, was = false;
++        for (const short *p = N3B_ROUTES[k]; *p; p++)
++          here |= *p == n, was |= *p != n && *p < 160 && n3bRoutes[*p];
++        if (here && !was) {
++          char s[64];
++          snprintf(s, sizeof s, "Found a %s base on ROUTE %d!", N3B_TYPENAME[k / 4], n);
++          n3b_say(s);
++          break;
++        }
++      }
++    }
++  }
++  const bool first = !n3bKnownSet;
++  n3bKnownSet = true;
++  for (int p = 0; p < N3B_PIECES; p++)
++    if (n3b_owned(p) && !n3bKnown[p]) {
++      n3bKnown[p] = 1, n3bDirty = true;
++      if (!first) {
++        char s[64];
++        snprintf(s, sizeof s, "%s arrived from AWARDS!", N3B[p].name);
++        n3b_say(s);
++      }
++    }
++  if (n3bDirty && !n3bEverShown)
++    n3b_save();
++}
++
++/* "Achievement get!", over whichever tab is up: the same panel as the rest (the cave's colours on BASE, grey elsewhere). */
++static void n3ds_ach_toast(struct pd_canvas *c) {
++  if (n3aToast < 0)
++    return;
++  if (n3aToastAge++ > 180) {
++    n3aToast = -1;
++    return;
++  }
++  struct n3b_theme t = n3b_theme(n3dsCompScreen == 3 && n3bRoom >= 0 && n3bMode != 3 && n3bR[n3bRoom].kind ? n3bR[n3bRoom].type : -1);
++  if (!(n3dsCompScreen == 3 && n3bRoom >= 0 && n3bMode != 3))
++    t.bg = 0x2C2C2Cu, t.edge = 0x141414u, t.hi = 0x606060u;
++  n3b_panel(c, 3, N3B_BOXY, 315, 38, &t);
++  pd_text(c, 14, 203, "Achievement get!", NC_ORANGE, PD_NO_SHADOW);
++  pd_text_fit(c, 14, 219, 294, N3A[n3aToast].name, 0xF2F2F2u, PD_NO_SHADOW);
++}
++
++#endif
+diff --git a/linux/n3ds_basedata.h b/linux/n3ds_basedata.h
+new file mode 100644
+index 0000000..6f14c83
+--- /dev/null
++++ b/linux/n3ds_basedata.h
+@@ -0,0 +1,161 @@
++/* PokeJohn: the BASE tab's tables (no art): made by make_base_art.py. */
++#ifndef PD_N3DS_BASEDATA_H
++#define PD_N3DS_BASEDATA_H
++#define N3B_PIECES 120
++#define N3B_ROOMS 24
++#define N3B_TYPES 6
++enum { N3B_DESK, N3B_CHAIR, N3B_PLANT, N3B_ORNAMENT, N3B_MAT, N3B_POSTER, N3B_DOLL, N3B_CUSHION, N3B_CATS };
++enum { N3B_SOLID, N3B_PASS, N3B_BEHIND, N3B_NAWALL, N3B_SPRITE };
++struct n3b_piece { const char *name; unsigned char cat, perm, w, h, pw, ph, award; }; /* w x h in cells; pw x ph the picture in pixels; award = the achievement (1-based) that gives it */
++static const struct n3b_piece N3B[N3B_PIECES] = {
++  {"SMALL DESK", 0, 0, 1, 1, 16, 16, 1},
++  {"POKeMON DESK", 0, 0, 1, 1, 16, 16, 9},
++  {"HEAVY DESK", 0, 0, 3, 2, 48, 32, 8},
++  {"RAGGED DESK", 0, 0, 3, 2, 48, 32, 11},
++  {"COMFORT DESK", 0, 0, 3, 2, 48, 32, 40},
++  {"PRETTY DESK", 0, 0, 3, 3, 48, 48, 99},
++  {"BRICK DESK", 0, 0, 3, 3, 48, 48, 33},
++  {"CAMP DESK", 0, 0, 3, 3, 48, 48, 69},
++  {"HARD DESK", 0, 0, 3, 3, 48, 48, 96},
++  {"SMALL CHAIR", 1, 1, 1, 1, 16, 16, 2},
++  {"POKeMON CHAIR", 1, 1, 1, 1, 16, 16, 3},
++  {"HEAVY CHAIR", 1, 1, 1, 1, 16, 16, 10},
++  {"PRETTY CHAIR", 1, 1, 1, 1, 16, 16, 14},
++  {"COMFORT CHAIR", 1, 1, 1, 1, 16, 16, 107},
++  {"RAGGED CHAIR", 1, 1, 1, 1, 16, 16, 98},
++  {"BRICK CHAIR", 1, 1, 1, 1, 16, 16, 35},
++  {"CAMP CHAIR", 1, 1, 1, 1, 16, 16, 28},
++  {"HARD CHAIR", 1, 1, 1, 1, 16, 16, 97},
++  {"RED PLANT", 2, 2, 1, 2, 16, 32, 6},
++  {"TROPICAL PLANT", 2, 2, 1, 2, 16, 32, 12},
++  {"PRETTY FLOWERS", 2, 2, 1, 2, 16, 32, 101},
++  {"COLORFUL PLANT", 2, 2, 2, 2, 32, 32, 57},
++  {"BIG PLANT", 2, 2, 2, 2, 32, 32, 102},
++  {"GORGEOUS PLANT", 2, 2, 2, 2, 32, 32, 59},
++  {"RED BRICK", 3, 0, 1, 2, 16, 32, 4},
++  {"YELLOW BRICK", 3, 0, 1, 2, 16, 32, 5},
++  {"BLUE BRICK", 3, 0, 1, 2, 16, 32, 7},
++  {"RED BALLOON", 3, 1, 1, 1, 16, 16, 106},
++  {"BLUE BALLOON", 3, 1, 1, 1, 16, 16, 106},
++  {"YELLOW BALLOON", 3, 1, 1, 1, 16, 16, 106},
++  {"RED TENT", 3, 1, 3, 3, 48, 48, 71},
++  {"BLUE TENT", 3, 1, 3, 3, 48, 48, 68},
++  {"SOLID BOARD", 3, 1, 1, 2, 16, 32, 67},
++  {"SLIDE", 3, 1, 2, 4, 32, 64, 53},
++  {"FENCE LENGTH", 3, 0, 1, 1, 16, 16, 64},
++  {"FENCE WIDTH", 3, 0, 1, 1, 16, 16, 66},
++  {"TIRE", 3, 0, 2, 2, 32, 32, 72},
++  {"STAND", 3, 1, 4, 2, 64, 32, 65},
++  {"MUD BALL", 3, 1, 1, 1, 16, 16, 100},
++  {"BREAKABLE DOOR", 3, 1, 1, 2, 16, 32, 100},
++  {"SAND ORNAMENT", 3, 2, 1, 2, 16, 32, 100},
++  {"SILVER SHIELD", 3, 2, 1, 2, 16, 32, 16},
++  {"GOLD SHIELD", 3, 2, 1, 2, 16, 32, 17},
++  {"GLASS ORNAMENT", 3, 2, 1, 2, 16, 32, 18},
++  {"TV", 3, 0, 1, 1, 16, 16, 55},
++  {"ROUND TV", 3, 0, 1, 1, 16, 16, 60},
++  {"CUTE TV", 3, 0, 1, 1, 16, 16, 52},
++  {"GLITTER MAT", 4, 1, 1, 1, 16, 16, 31},
++  {"JUMP MAT", 4, 1, 1, 1, 16, 16, 70},
++  {"SPIN MAT", 4, 1, 1, 1, 16, 16, 39},
++  {"C Low NOTE MAT", 4, 1, 1, 1, 16, 16, 19},
++  {"D NOTE MAT", 4, 1, 1, 1, 16, 16, 20},
++  {"E NOTE MAT", 4, 1, 1, 1, 16, 16, 21},
++  {"F NOTE MAT", 4, 1, 1, 1, 16, 16, 22},
++  {"G NOTE MAT", 4, 1, 1, 1, 16, 16, 23},
++  {"A NOTE MAT", 4, 1, 1, 1, 16, 16, 24},
++  {"B NOTE MAT", 4, 1, 1, 1, 16, 16, 25},
++  {"C High NOTE MAT", 4, 1, 1, 1, 16, 16, 26},
++  {"SURF MAT", 4, 1, 3, 3, 48, 48, 48},
++  {"THUNDER MAT", 4, 1, 3, 3, 48, 48, 46},
++  {"FIRE BLAST MAT", 4, 1, 3, 3, 48, 48, 47},
++  {"POWDER SNOW MAT", 4, 1, 3, 3, 48, 48, 49},
++  {"ATTRACT MAT", 4, 1, 3, 3, 48, 48, 15},
++  {"FISSURE MAT", 4, 1, 3, 3, 48, 48, 50},
++  {"SPIKES MAT", 4, 1, 3, 3, 48, 48, 51},
++  {"BALL POSTER", 5, 3, 1, 1, 16, 16, 34},
++  {"GREEN POSTER", 5, 3, 1, 1, 16, 16, 54},
++  {"RED POSTER", 5, 3, 1, 1, 16, 16, 56},
++  {"BLUE POSTER", 5, 3, 1, 1, 16, 16, 58},
++  {"CUTE POSTER", 5, 3, 1, 1, 16, 16, 104},
++  {"PIKA POSTER", 5, 3, 2, 1, 32, 16, 105},
++  {"LONG POSTER", 5, 3, 2, 1, 32, 16, 105},
++  {"SEA POSTER", 5, 3, 2, 1, 32, 16, 108},
++  {"SKY POSTER", 5, 3, 2, 1, 32, 16, 73},
++  {"KISS POSTER", 5, 3, 2, 1, 32, 16, 103},
++  {"PICHU DOLL", 6, 4, 1, 1, 14, 13, 27},
++  {"PIKACHU DOLL", 6, 4, 1, 1, 15, 14, 86},
++  {"MARILL DOLL", 6, 4, 1, 1, 15, 14, 85},
++  {"TOGEPI DOLL", 6, 4, 1, 1, 12, 13, 30},
++  {"CYNDAQUIL DOLL", 6, 4, 1, 1, 12, 14, 90},
++  {"CHIKORITA DOLL", 6, 4, 1, 1, 12, 15, 90},
++  {"TOTODILE DOLL", 6, 4, 1, 1, 16, 15, 90},
++  {"JIGGLYPUFF DOLL", 6, 4, 1, 1, 15, 13, 87},
++  {"MEOWTH DOLL", 6, 4, 1, 1, 16, 15, 36},
++  {"CLEFAIRY DOLL", 6, 4, 1, 1, 15, 14, 94},
++  {"DITTO DOLL", 6, 4, 1, 1, 14, 11, 95},
++  {"SMOOCHUM DOLL", 6, 4, 1, 1, 14, 15, 32},
++  {"TREECKO DOLL", 6, 4, 1, 1, 15, 15, 88},
++  {"TORCHIC DOLL", 6, 4, 1, 1, 14, 16, 88},
++  {"MUDKIP DOLL", 6, 4, 1, 1, 15, 16, 88},
++  {"DUSKULL DOLL", 6, 4, 1, 1, 16, 15, 79},
++  {"WYNAUT DOLL", 6, 4, 1, 1, 16, 15, 83},
++  {"BALTOY DOLL", 6, 4, 1, 1, 16, 13, 80},
++  {"KECLEON DOLL", 6, 4, 1, 1, 14, 16, 81},
++  {"AZURILL DOLL", 6, 4, 1, 1, 13, 13, 82},
++  {"SKITTY DOLL", 6, 4, 1, 1, 12, 14, 76},
++  {"SWABLU DOLL", 6, 4, 1, 1, 16, 14, 78},
++  {"GULPIN DOLL", 6, 4, 1, 1, 15, 14, 77},
++  {"LOTAD DOLL", 6, 4, 1, 1, 15, 15, 74},
++  {"SEEDOT DOLL", 6, 4, 1, 1, 16, 16, 75},
++  {"PIKA CUSHION", 7, 4, 1, 1, 16, 16, 41},
++  {"ROUND CUSHION", 7, 4, 1, 1, 16, 16, 37},
++  {"KISS CUSHION", 7, 4, 1, 1, 16, 15, 13},
++  {"ZIGZAG CUSHION", 7, 4, 1, 1, 16, 16, 38},
++  {"SPIN CUSHION", 7, 4, 1, 1, 16, 16, 109},
++  {"DIAMOND CUSHION", 7, 4, 1, 1, 16, 16, 45},
++  {"BALL CUSHION", 7, 4, 1, 1, 16, 16, 29},
++  {"GRASS CUSHION", 7, 4, 1, 1, 16, 16, 42},
++  {"FIRE CUSHION", 7, 4, 1, 1, 16, 16, 43},
++  {"WATER CUSHION", 7, 4, 1, 1, 16, 16, 44},
++  {"SNORLAX DOLL", 6, 4, 1, 2, 32, 30, 92},
++  {"RHYDON DOLL", 6, 4, 1, 2, 25, 31, 89},
++  {"LAPRAS DOLL", 6, 4, 1, 2, 31, 29, 93},
++  {"VENUSAUR DOLL", 6, 4, 1, 2, 32, 32, 91},
++  {"CHARIZARD DOLL", 6, 4, 1, 2, 31, 31, 91},
++  {"BLASTOISE DOLL", 6, 4, 1, 2, 27, 30, 91},
++  {"WAILMER DOLL", 6, 4, 1, 2, 32, 28, 84},
++  {"REGIROCK DOLL", 6, 4, 1, 2, 31, 30, 62},
++  {"REGICE DOLL", 6, 4, 1, 2, 31, 30, 63},
++  {"REGISTEEL DOLL", 6, 4, 1, 2, 31, 29, 61},
++};
++static const char *const N3B_CATNAME[N3B_CATS] = {"DESK", "CHAIR", "PLANT", "ORNAMENT", "MAT", "POSTER", "DOLL", "CUSHION"};
++static const char *const N3B_TYPENAME[N3B_TYPES] = {"RED CAVE", "BROWN CAVE", "BLUE CAVE", "YELLOW CAVE", "TREE", "SHRUB"};
++/* the routes a room can be found on (0-terminated); it unlocks on the first one the player reaches */
++static const short N3B_ROUTES[N3B_ROOMS][5] = {
++  {113, 118, 125, 0},
++  {111, 118, 121, 0},
++  {115, 119, 121, 0},
++  {111, 125, 127, 0},
++  {114, 115, 0},
++  {114, 115, 0},
++  {114, 115, 0},
++  {114, 115, 0},
++  {116, 123, 0},
++  {116, 120, 123, 0},
++  {116, 119, 120, 0},
++  {116, 119, 120, 0},
++  {111, 118, 127, 0},
++  {111, 115, 125, 0},
++  {111, 127, 0},
++  {111, 125, 127, 0},
++  {111, 118, 121, 0},
++  {115, 118, 119, 121, 0},
++  {110, 114, 115, 0},
++  {110, 114, 119, 0},
++  {119, 120, 0},
++  {119, 120, 0},
++  {119, 120, 0},
++  {119, 120, 0},
++};
++#endif
