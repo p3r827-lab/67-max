@@ -19,6 +19,11 @@ EDEN_API int eden_start(const char* game_path_utf8, void* hwnd, int width, int h
 // Tell Eden the window's client area changed size.
 EDEN_API void eden_resize(int width, int height);
 
+// The bar over the game. ids: 0 refresh (back to normal Eden's values), 1 graphics API (display only), 2 GPU accuracy,
+// 3 docked / handheld, 4 scaling filter, 5 anti-aliasing, 6 FX, 7 volume. step: +1 next, -1 previous; volume 0 = mute.
+EDEN_API void eden_option_click(int id, int step);
+EDEN_API void eden_option_text(int id, char* out, int out_len);
+
 // Optional, call BEFORE eden_start: folder (UTF-8) for the embed own settings. Default: folder "eden_settings" next to
 // eden_embed.dll. Each start copies normal Eden's qt-config.ini to eden_copy.ini there and loads the copy; the real Eden
 // config is only read. Keys, firmware, NAND, saves, mods and the shader cache come from the normal Eden data folders.
