@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <algorithm>
+#include <iterator>
 #include <cctype>
 #include <cstring>
 #include <cwchar>
@@ -19,6 +20,7 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <stop_token>
 #include <thread>
@@ -39,6 +41,7 @@
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "input_common/drivers/keyboard.h"
+#include "input_common/drivers/virtual_gamepad.h"
 #include "input_common/main.h"
 #include "video_core/gpu.h"
 #ifdef HAS_RESHADE
@@ -187,6 +190,7 @@ std::filesystem::path g_custom_dir; // normal Eden's per-game settings (read onl
 // Controller type override set by the host before eden_start: 0 = automatic, 1 = Pro, 2 = dual Joy-Con,
 // 3 = Handheld, 4 = left Joy-Con, 5 = right Joy-Con.
 std::atomic<int> g_controller_override{0};
+std::atomic<bool> g_host_input{false}; // the host sends every button and stick (PokeJohn's own bindings)
 std::atomic<bool> g_want_handheld{false}; // the bar's DOCKED / HANDHELD button
 
 // Pokemon: Let's Go Pikachu / Eevee (title ids 010003F003A34000 / 0100187003A36000; updates end in ...800) refuse a
@@ -246,6 +250,8 @@ void ArrangeForType(Settings::ControllerType type) {
 
 std::atomic<bool> g_pad_mapped{false};
 std::atomic<bool> g_hotplug_ready{false};
+std::atomic<int> g_reconnect_ticks{0}; // pump-thread countdown to reconnect controllers after a mode switch
+std::atomic<int> g_report_ticks{0};    // then one to log what is connected
 std::atomic<int> g_pad_type{1}; // Settings::ControllerType of player 1, as int
 
 // Finds the first SDL gamepad; returns false when none is connected (yet).
@@ -324,6 +330,20 @@ void ApplyControllerMapping(State& s, const std::string& game_path) {
     }
     const auto finish = [type] { ArrangeForType(type); };
     g_pad_type = static_cast<int>(type);
+    if (g_host_input) {
+        // Every button and stick comes from the host through Eden's virtual controller: no pad is bound here.
+        auto& p = Settings::values.players.GetValue()[0];
+        for (int i = 0; i < Settings::NativeButton::NumButtons; ++i) {
+            const int id = i < 20 ? i : i - 4; // the second SL / SR share the virtual SL / SR
+            p.buttons[i] = "engine:virtual_gamepad,port:0,button:" + std::to_string(id);
+        }
+        p.analogs[Settings::NativeAnalog::LStick] = "engine:virtual_gamepad,port:0,axis_x:0,axis_y:1";
+        p.analogs[Settings::NativeAnalog::RStick] = "engine:virtual_gamepad,port:0,axis_x:2,axis_y:3";
+        g_pad_mapped = true; // nothing to hot-plug
+        Trace("controls come from the host");
+        finish();
+        return;
+    }
     Common::ParamPackage pad;
     bool found = false;
     // SDL reports gamepads from its own thread shortly after start: wait up to about 1.5 s.
@@ -436,6 +456,57 @@ void ApplyGameSettings(State& s, const std::filesystem::path& custom_dir, const 
     }
 }
 
+// ---- settings chosen for one game in PokeJohn's own window: <settings>/games/<file name>.ini, "key=value" lines ----
+// Also leaves <file name>.id there (the title id), which the window needs for the game's mods.
+void ApplyOwnSettings(State& s, const std::filesystem::path& games, const std::string& game_path) {
+    const auto file = s.system.GetFilesystem()->OpenFile(game_path, FileSys::OpenMode::Read);
+    if (!file) return;
+    const auto loader = Loader::GetLoader(s.system, file);
+    u64 title_id = 0;
+    if (!loader || loader->ReadProgramId(title_id) != Loader::ResultStatus::Success) return;
+    std::filesystem::path name =
+        std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(game_path.c_str()))).stem();
+    std::error_code ec;
+    std::filesystem::create_directories(games, ec);
+    {
+        std::filesystem::path id_file = games / name;
+        id_file += ".id";
+        char id[20];
+        std::snprintf(id, sizeof id, "%016llX", static_cast<unsigned long long>(title_id));
+        std::ofstream(id_file, std::ios::trunc) << id << '\n';
+    }
+    std::filesystem::path ini = games / name;
+    ini += ".ini";
+    std::map<std::string, std::string> own;
+    std::ifstream in(ini, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto eq = line.find('=');
+        if (eq != std::string::npos) own[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    if (own.empty()) return;
+    for (const auto& [category, settings] : Settings::values.linkage.by_category) {
+        for (auto* setting : settings) {
+            const std::string label = setting->GetLabel();
+            const auto found = own.find(label);
+            if (found == own.end() || label == "use_docked_mode" || label == "backend") continue;
+            setting->LoadString(found->second);
+            Trace("PokeJohn game setting: %s = %s", label.c_str(), setting->ToString().c_str());
+        }
+    }
+    if (const auto off = own.find("disabled"); off != own.end()) {
+        std::vector<std::string> names;
+        for (std::size_t from = 0; from < off->second.size();) {
+            auto to = off->second.find('|', from);
+            if (to == std::string::npos) to = off->second.size();
+            if (to > from) names.push_back(off->second.substr(from, to - from));
+            from = to + 1;
+        }
+        Settings::values.disabled_addons[title_id] = names;
+        Trace("PokeJohn game setting: add-ons off = %s", off->second.c_str());
+    }
+}
+
 // ---- the bar's buttons (GPU accuracy, console mode, filter, anti-aliasing, FX, volume) ----
 // Choices are kept in bar.ini in our settings folder and put back on top of the imported Eden settings at each start.
 struct BarValues {
@@ -443,6 +514,7 @@ struct BarValues {
     std::string fx_preset;
 };
 BarValues g_bar_base{}; // what the imported settings said, for the refresh button
+BarValues g_bar_stored{}; // what bar.ini holds: a game's own settings must not leak into it
 std::filesystem::path g_bar_file;
 std::string g_game_path;
 
@@ -465,16 +537,21 @@ void WriteBarValues(const BarValues& v) {
     Settings::values.gpu_accuracy.SetValue(static_cast<Settings::GpuAccuracy>(v.accuracy));
     Settings::values.scaling_filter.SetValue(static_cast<Settings::ScalingFilter>(v.filter));
     Settings::values.anti_aliasing.SetValue(static_cast<Settings::AntiAliasing>(v.aa));
-#ifdef HAS_RESHADE
-    if (!v.fx_preset.empty()) VideoCore::ApplyFxPreset(v.fx_preset);
-#endif
-    Settings::values.post_shader_enabled.SetValue(v.fx != 0);
-    Settings::values.volume.SetValue(static_cast<u8>(v.volume));
+Settings::values.volume.SetValue(static_cast<u8>(v.volume));
     Settings::values.audio_muted.SetValue(v.muted != 0);
 }
 
-void SaveBar() {
-    const BarValues v = ReadBarValues();
+void SaveBar(int id) {
+    const BarValues now = ReadBarValues();
+    BarValues& v = g_bar_stored; // only the button that was pressed changes
+    switch (id) {
+    case 2: v.accuracy = now.accuracy; break;
+    case 3: v.handheld = now.handheld; break;
+    case 4: v.filter = now.filter; break;
+    case 5: v.aa = now.aa; break;
+    case 7: v.volume = now.volume; v.muted = now.muted; break;
+    default: return;
+    }
     std::ofstream out(g_bar_file, std::ios::trunc);
     out << v.accuracy << ' ' << v.handheld << ' ' << v.filter << ' ' << v.aa << ' ' << v.fx << ' ' << v.volume << ' '
         << v.muted << '\n' << v.fx_preset << '\n';
@@ -503,8 +580,12 @@ void SetHandheld(State& s, bool handheld) {
     ApplyControllerMapping(s, g_game_path);
     s.system.ApplySettings();
     Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
-    s.system.HIDCore().ReloadInputDevices();
     s.system.GetAppletManager().OperationModeChanged();
+    // Let the game see the old controller go before the new one arrives (about 1 s, on the pump thread).
+    for (const auto id : {Core::HID::NpadIdType::Player1, Core::HID::NpadIdType::Handheld}) {
+        if (auto* c = s.system.HIDCore().GetEmulatedController(id)) c->Disconnect();
+    }
+    g_reconnect_ticks = 250;
     g_hotplug_ready = true;
 }
 
@@ -512,6 +593,117 @@ void SetErr(char* err, int err_len, const std::string& text) {
     Trace("ERROR returned to host: %s", text.c_str());
     if (err == nullptr || err_len <= 0) return;
     std::snprintf(err, static_cast<size_t>(err_len), "%s", text.c_str());
+}
+
+// ---- nothing but game saves may change in the normal Eden folder ----
+// Eden writes the console's own settings into NAND and may write derived key files; both are put back as they were.
+struct KeptFolder {
+    std::filesystem::path dir;
+    std::string only; // part of the file name; empty = every file
+    std::vector<std::pair<std::filesystem::path, std::string>> files;
+    bool complete = true; // every file there was listed and read: only then may new files be removed
+};
+std::vector<KeptFolder> g_kept;
+
+// Nothing when the file cannot be read: such a file is never written back.
+std::optional<std::string> ReadBytes(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::string bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(p, ec);
+    if (in.bad() || ec || size != bytes.size()) return std::nullopt;
+    return bytes;
+}
+
+void Keep(const std::filesystem::path& dir, const std::string& only = {}) {
+    KeptFolder k{dir, only, {}};
+    std::error_code ec;
+    if (std::filesystem::exists(dir, ec)) { // a folder that is not there yet holds nothing
+        std::filesystem::directory_iterator it(dir, ec);
+        for (const std::filesystem::directory_iterator end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            if (!only.empty() && it->path().filename().string().find(only) == std::string::npos) continue;
+            if (auto bytes = ReadBytes(it->path())) {
+                k.files.emplace_back(it->path(), std::move(*bytes));
+            } else {
+                k.complete = false;
+                Trace("could not read, left alone: %s", it->path().string().c_str());
+            }
+        }
+    }
+    if (ec) k.complete = false;
+    g_kept.push_back(std::move(k));
+}
+
+void PutBack() {
+    for (const auto& k : g_kept) {
+        std::error_code ec;
+        std::vector<std::filesystem::path> added;
+        for (std::filesystem::directory_iterator it(k.dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            if (!k.only.empty() && it->path().filename().string().find(k.only) == std::string::npos) continue;
+            bool known = false;
+            for (const auto& [path, bytes] : k.files) known = known || path == it->path();
+            if (!known) added.push_back(it->path());
+        }
+        if (k.complete) {
+            for (const auto& path : added) std::filesystem::remove(path, ec);
+        }
+        for (const auto& [path, bytes] : k.files) {
+            if (std::filesystem::exists(path, ec)) {
+                const auto now = ReadBytes(path);
+                if (!now || *now == bytes) continue;
+            }
+            // Written beside it first, so a failure never leaves the real file half written.
+            std::filesystem::path temp = path;
+            temp += ".pokejohn";
+            {
+                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+                out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                out.close();
+                if (!out) {
+                    std::filesystem::remove(temp, ec);
+                    continue;
+                }
+            }
+            std::filesystem::rename(temp, path, ec);
+            if (ec) std::filesystem::remove(temp, ec);
+            else Trace("put back: %s", path.string().c_str());
+        }
+    }
+    g_kept.clear();
+}
+
+// Caches and other by-products go into our own folder.
+void UseOwnFolders(const std::filesystem::path& root) {
+    using Common::FS::EdenPath;
+    const std::pair<EdenPath, const char*> own[] = {{EdenPath::ShaderDir, "shader"},
+                                                    {EdenPath::CacheDir, "cache"},
+                                                    {EdenPath::PlayTimeDir, "play_time"},
+                                                    {EdenPath::ScreenshotsDir, "screenshots"},
+                                                    {EdenPath::DumpDir, "dump"}};
+    for (const auto& [which, name] : own) {
+        std::error_code ec;
+        std::filesystem::create_directories(root / name, ec);
+        Common::FS::SetEdenPath(which, root / name);
+    }
+}
+
+// First run of a game: start from the shader cache the normal Eden already built (read only).
+void SeedShaders(State& s, const std::filesystem::path& from, const std::string& game_path) {
+    const auto file = s.system.GetFilesystem()->OpenFile(game_path, FileSys::OpenMode::Read);
+    if (!file) return;
+    const auto loader = Loader::GetLoader(s.system, file);
+    u64 title_id = 0;
+    if (!loader || loader->ReadProgramId(title_id) != Loader::ResultStatus::Success) return;
+    char name[20];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(title_id));
+    const auto to = Common::FS::GetEdenPath(Common::FS::EdenPath::ShaderDir) / name;
+    std::error_code ec;
+    if (std::filesystem::exists(to, ec) || !std::filesystem::is_directory(from / name, ec)) return;
+    std::filesystem::copy(from / name, to, std::filesystem::copy_options::recursive, ec);
+    Trace("shader cache copied from the normal Eden: %s", ec ? ec.message().c_str() : "ok");
 }
 
 int StartImpl(const char* game_path, void* hwnd, int width, int height, char* err, int err_len) {
@@ -528,6 +720,8 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
     g_hotplug_ready = false;
     g_state = std::make_unique<State>();
     State& s = *g_state;
+    g_kept.clear();
+    Keep(Common::FS::GetEdenPath(Common::FS::EdenPath::KeysDir), "autogenerated");
 
     InstallCrashCatchers();
     Trace("eden_embed start: game=%s hwnd=%p size=%dx%d", game_path, hwnd, width, height);
@@ -601,6 +795,12 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         int hotplug_tick = 0;
         while (!st.stop_requested()) {
             s.input_subsystem.PumpEvents();
+            if (g_reconnect_ticks > 0 && --g_reconnect_ticks == 0) {
+                s.system.HIDCore().ReloadInputDevices();
+                Trace("controllers reconnected after the mode switch");
+                g_report_ticks = 500;
+            }
+            if (g_report_ticks > 0 && --g_report_ticks == 0) eden_debug_input();
             if (hh != nullptr) g_seen_buttons |= static_cast<unsigned long long>(hh->GetNpadButtons().raw);
             // A pad that appears after the game started (plugged in / woken up late): map it and reload the controllers.
             if (g_hotplug_ready && !g_pad_mapped && ++hotplug_tick >= 125) { // about every 0.5 s
@@ -648,6 +848,21 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         Trace("game registered as content: %s", added ? "yes" : "no");
     }
 
+    {
+        // The settings have set the NAND folder by now.
+        const auto saves = Common::FS::GetEdenPath(Common::FS::EdenPath::NANDDir) / "system" / "save";
+        for (const char* id : {"8000000000000010", "8000000000000050", "8000000000000052", "8000000000000053",
+                               "8000000000000054"}) {
+            Keep(saves / id);
+        }
+        static const std::filesystem::path normal_shaders = Common::FS::GetEdenPath(Common::FS::EdenPath::ShaderDir);
+        UseOwnFolders((g_settings_dir.empty() ? (ModuleDir() / "eden_settings") : g_settings_dir) / "data");
+        SeedShaders(s, normal_shaders, lp.filepath);
+    }
+
+    g_bar_stored = ReadBarValues(); // before any game's own settings
+    g_bar_stored.handheld = 0;
+
     if (!g_custom_dir.empty()) {
         ApplyGameSettings(s, g_custom_dir, lp.filepath);
         s.system.ApplySettings();
@@ -660,12 +875,19 @@ int StartImpl(const char* game_path, void* hwnd, int width, int height, char* er
         g_bar_base.handheld = 0;
         BarValues saved{};
         if (LoadBar(saved)) {
+            g_bar_stored = saved;
             WriteBarValues(saved);
             s.system.ApplySettings();
             Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
             Trace("bar settings restored from %s", g_bar_file.string().c_str());
         }
     }
+
+    // Last, so that a choice made for this game wins over the bar.
+    ApplyOwnSettings(s, (g_settings_dir.empty() ? (ModuleDir() / "eden_settings") : g_settings_dir) / "games",
+                     lp.filepath);
+    s.system.ApplySettings();
+    Settings::values.renderer_backend.SetValue(Settings::RendererBackend::Vulkan);
 
     Service::AM::FrontendAppletParameters load_parameters{
         .applet_id = Service::AM::AppletId::Application,
@@ -849,24 +1071,6 @@ EDEN_API void eden_option_click(int id, int step) {
         case 3: SetHandheld(s, !g_want_handheld.load()); break;
         case 4: v.filter = (v.filter + dir + 15) % 15; WriteBarValues(v); break;
         case 5: v.aa = (v.aa + dir + 3) % 3; WriteBarValues(v); break;
-        case 6: {
-#ifdef HAS_RESHADE
-            // off -> each built-in preset -> off
-            const auto& list = VideoCore::GetFxPresetCatalog();
-            const int count = static_cast<int>(list.size());
-            int at = -1; // off
-            if (v.fx) {
-                for (int i = 0; i < count; ++i) {
-                    if (list[static_cast<size_t>(i)].name == v.fx_preset) at = i;
-                }
-                if (at < 0) at = count - 1; // a custom chain: next is off
-            }
-            at = (at + 1 + dir + count + 1) % (count + 1) - 1;
-            if (at >= 0) VideoCore::ApplyFxPreset(list[static_cast<size_t>(at)].name);
-            Settings::values.post_shader_enabled.SetValue(at >= 0);
-#endif
-            break;
-        }
         case 7: // 0 = mute on/off, otherwise 5% up or down
             if (step == 0) {
                 v.muted = !v.muted;
@@ -885,13 +1089,39 @@ EDEN_API void eden_option_click(int id, int step) {
         if (id == 0) {
             std::error_code ec;
             std::filesystem::remove(g_bar_file, ec);
+            g_bar_stored = g_bar_base;
         } else {
-            SaveBar();
+            SaveBar(id);
         }
         Trace("bar button %d pressed", id);
     } catch (const std::exception& e) {
         Trace("bar button %d failed: %s", id, e.what());
     }
+}
+
+EDEN_API void eden_set_host_input(int on) {
+    g_host_input = on != 0;
+}
+
+EDEN_API void eden_pad_button(int button, int down) {
+    if (!g_state || button < 0 || button >= 20) return;
+    if (auto* pad = g_state->input_subsystem.GetVirtualGamepad()) pad->SetButtonState(0, button, down != 0);
+}
+
+EDEN_API void eden_pad_stick(int stick, float x, float y) {
+    if (!g_state || stick < 0 || stick > 1) return;
+    // A single right Joy-Con has one stick: the left stick moves it.
+    const bool one = g_pad_type.load() == static_cast<int>(Settings::ControllerType::RightJoycon);
+    auto* pad = g_state->input_subsystem.GetVirtualGamepad();
+    if (pad == nullptr || (one && stick == 1)) return;
+    pad->SetStickPosition(0, stick, x, y);
+    if (one) pad->SetStickPosition(0, 1, x, y);
+}
+
+EDEN_API void eden_pause(int paused) {
+    if (!g_state || !g_state->system.IsPoweredOn()) return;
+    if (paused) void(g_state->system.Pause());
+    else void(g_state->system.Run());
 }
 
 EDEN_API void eden_stop(void) {
@@ -914,6 +1144,7 @@ EDEN_API void eden_stop(void) {
     }
     g_state.reset();
     Network::Shutdown();
+    PutBack();
     g_config.reset(); // writes the settings into the embed settings folder
 }
 
