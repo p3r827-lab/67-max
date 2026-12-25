@@ -849,7 +849,7 @@ index 975f0f6..b30f9da 100644
    }
  }
 diff --git a/linux/main.c b/linux/main.c
-index 65cd9db..2533149 100644
+index 65cd9db..d013329 100644
 --- a/linux/main.c
 +++ b/linux/main.c
 @@ -88,6 +88,9 @@ static bool open_url(const char *url) {
@@ -976,7 +976,7 @@ index 65cd9db..2533149 100644
  /* ---- the core ---- */
  static struct {
    void *dl;
-@@ -2257,6 +2337,407 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
+@@ -2257,6 +2337,412 @@ static char windowValue[32];   // the window the picture is drawn in, whatever P
  static bool wideOffRom;        // this ROM stays 4:3 (Heart and Soul Legends: EXPAND's strips show its sea)
  static bool optionsChanged;
  static bool coreIsDolphin; // the GameCube / Wii core, loaded for an .iso / .ciso / .rvz
@@ -1270,6 +1270,11 @@ index 65cd9db..2533149 100644
 +  }
 +  if (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEMOTION) {
 +    const int x = e->type == SDL_MOUSEMOTION ? e->motion.x : e->button.x, y = e->type == SDL_MOUSEMOTION ? e->motion.y : e->button.y;
++    if ((e->type == SDL_MOUSEBUTTONUP && e->button.button == SDL_BUTTON_LEFT && pressed) || (e->type == SDL_MOUSEMOTION && pressed)) {
++      int cx = (x - citraCompRect.x) * N3DS_COMP_W / citraCompRect.w, cy = (y - citraCompRect.y) * N3DS_COMP_H / citraCompRect.h; // (a drop outside the screen is clamped to its edge)
++      cx = cx < 0 ? 0 : cx >= N3DS_COMP_W ? N3DS_COMP_W - 1 : cx, cy = cy < 0 ? 0 : cy >= N3DS_COMP_H ? N3DS_COMP_H - 1 : cy;
++      n3ds_comp_drag(cx, cy, e->type == SDL_MOUSEMOTION ? 1 : 2);
++    }
 +    if (e->type == SDL_MOUSEBUTTONUP && e->button.button == SDL_BUTTON_LEFT && pressed) {
 +      pressed = false;
 +      return true;
@@ -1384,7 +1389,7 @@ index 65cd9db..2533149 100644
  static bool coreIsDs;      // a DS core: GAME SPEED is its companion's setting, not the other cores'
  static bool gcGameIsXD;    // the USA XD disc, which has its own 16:9 code; the hack stretches its map transitions
  static bool gcActiveAspect; // the aspect the core was loaded with: XD's own code cannot be undone mid-game
-@@ -2448,7 +2929,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
+@@ -2448,7 +2934,12 @@ enum { PG_TEXTURE_2D = 0x0DE1, PG_RGBA = 0x1908, PG_RGBA8 = 0x8058, PG_UNSIGNED_
         PG_FRAMEBUFFER = 0x8D40, PG_COLOR_ATTACHMENT0 = 0x8CE0, PG_FRAMEBUFFER_COMPLETE = 0x8CD5,
         PG_TEXTURE_MIN_FILTER = 0x2801, PG_TEXTURE_MAG_FILTER = 0x2800, PG_NEAREST = 0x2600,
         PG_TEXTURE_WRAP_S = 0x2802, PG_TEXTURE_WRAP_T = 0x2803, PG_CLAMP_TO_EDGE = 0x812F,
@@ -1398,7 +1403,7 @@ index 65cd9db..2533149 100644
  static SDL_Window *glWindow;
  static SDL_GLContext glContext;
  static struct retro_hw_render_callback hwRender;
-@@ -2469,6 +2955,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
+@@ -2469,6 +2960,17 @@ static void (PD_GLAPI *pgDeleteTextures)(PDGLsizei, const PDGLuint *);
  static void (PD_GLAPI *pgReadPixels)(PDGLint, PDGLint, PDGLsizei, PDGLsizei, PDGLenum, PDGLenum, void *);
  static void (PD_GLAPI *pgPixelStorei)(PDGLenum, PDGLint);
  static void (PD_GLAPI *pgReadBuffer)(PDGLenum);
@@ -1416,7 +1421,7 @@ index 65cd9db..2533149 100644
  
  #define LOADGL(fn, name) do { void *p_ = SDL_GL_GetProcAddress(name); memcpy(&fn, &p_, sizeof p_); } while (0)
  static bool gl_load(void) {
-@@ -2485,6 +2982,17 @@ static bool gl_load(void) {
+@@ -2485,6 +2987,17 @@ static bool gl_load(void) {
    LOADGL(pgReadPixels, "glReadPixels");
    LOADGL(pgPixelStorei, "glPixelStorei");
    LOADGL(pgReadBuffer, "glReadBuffer");
@@ -1434,7 +1439,7 @@ index 65cd9db..2533149 100644
    return pgGenTextures && pgBindTexture && pgTexImage2D && pgTexParameteri && pgGenFramebuffers && pgBindFramebuffer &&
           pgFramebufferTexture2D && pgCheckFramebufferStatus && pgDeleteFramebuffers && pgDeleteTextures && pgReadPixels &&
           pgPixelStorei && pgReadBuffer;
-@@ -2552,7 +3060,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
+@@ -2552,7 +3065,7 @@ static retro_proc_address_t PD_GLAPI hw_proc_address(const char *name) {
  }
  static bool hw_render_request(void *data) {
    struct retro_hw_render_callback *cb = data;
@@ -1443,7 +1448,7 @@ index 65cd9db..2533149 100644
      return false;
    if (cb->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && cb->context_type != RETRO_HW_CONTEXT_OPENGL)
      return false;
-@@ -2563,7 +3071,7 @@ static bool hw_render_request(void *data) {
+@@ -2563,7 +3076,7 @@ static bool hw_render_request(void *data) {
      fflush(stderr);
      return false;
    }
@@ -1452,7 +1457,7 @@ index 65cd9db..2533149 100644
      fprintf(stderr, "GL: no framebuffer\n");
      fflush(stderr);
      return false;
-@@ -2576,13 +3084,148 @@ static bool hw_render_request(void *data) {
+@@ -2576,13 +3089,148 @@ static bool hw_render_request(void *data) {
    // would run its graphics startup before Dolphin has picked a backend.
    return true;
  }
@@ -1602,7 +1607,7 @@ index 65cd9db..2533149 100644
    const size_t need = (size_t)w * (size_t)h * 4;
    if (need > glPixelsSize) {
      unsigned char *a = realloc(glPixels, need), *b = realloc(glFlipped, need);
-@@ -2606,6 +3249,25 @@ static void hw_frame(int w, int h) {
+@@ -2606,6 +3254,25 @@ static void hw_frame(int w, int h) {
    SDL_Rect r = {0, 0, w, h};
    SDL_UpdateTexture(frameTexture, &r, glFlipped, w * 4);
  }
@@ -1628,7 +1633,7 @@ index 65cd9db..2533149 100644
  static void hw_resize(int w, int h) {
    if (!hwOn || !glContext || w <= 0 || h <= 0)
      return;
-@@ -2623,12 +3285,16 @@ static void hw_close(void) {
+@@ -2623,12 +3290,16 @@ static void hw_close(void) {
      pgDeleteTextures(1, &glTex);
    if (glFbo)
      pgDeleteFramebuffers(1, &glFbo);
@@ -1645,7 +1650,7 @@ index 65cd9db..2533149 100644
    SDL_GL_DeleteContext(glContext);
    glContext = NULL;
    if (glWindow)
-@@ -2685,6 +3351,10 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2685,6 +3356,10 @@ static bool environment(unsigned cmd, void *data) {
        v->value = panelValue;
      if (!strcmp(v->key, "pokedaisy_window"))
        v->value = windowValue;
@@ -1656,7 +1661,7 @@ index 65cd9db..2533149 100644
      // ASPECT is the companion's own (the app's SETTINGS > SCREEN): auto leaves its file's setting be.
      if (!strcmp(v->key, "pokedaisy_aspect"))
        v->value = "auto";
-@@ -2707,6 +3377,28 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2707,6 +3382,28 @@ static bool environment(unsigned cmd, void *data) {
        v->value = gc_efb_scale();
      if (coreIsDolphin && !strcmp(v->key, "dolphin_cheats_enabled"))
        v->value = gcGameIsXD && gcActiveAspect ? "enabled" : "disabled";
@@ -1685,7 +1690,7 @@ index 65cd9db..2533149 100644
      for (int i = 0; i < optionN && !v->value; i++)
        if (!strcmp(options[i].key, v->key))
          v->value = options[i].value;
-@@ -2764,7 +3456,7 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2764,7 +3461,7 @@ static bool environment(unsigned cmd, void *data) {
    }
    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
      // Only the GameCube / Wii core draws in hardware; the others fill a software frame every frame.
@@ -1694,7 +1699,7 @@ index 65cd9db..2533149 100644
        return false;
      *(enum retro_hw_context_type *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
      return true;
-@@ -2784,6 +3476,8 @@ static bool environment(unsigned cmd, void *data) {
+@@ -2784,6 +3481,8 @@ static bool environment(unsigned cmd, void *data) {
      // A geometry change keeps the aspect the core announced: Dolphin's widescreen hack's wider picture is reported in
      // the AV info, not in this frame shape (reading it here turned 16:9 back into the 4:3 frame's bars).
      av.geometry = *(const struct retro_game_geometry *)data;
@@ -1703,7 +1708,7 @@ index 65cd9db..2533149 100644
      if (renderer)
        frame_texture();
      hw_resize((int)av.geometry.max_width, (int)av.geometry.max_height);
-@@ -3067,7 +3761,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
+@@ -3067,7 +3766,8 @@ static void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch
          shownW = w, shownH = h;
        }
  #if PD_HW_RENDER // the GameCube core's frame: every build that can run it, PC games or not
@@ -1713,7 +1718,7 @@ index 65cd9db..2533149 100644
  #endif
        frameW = (int)w;
        frameH = (int)h;
-@@ -3437,6 +4132,73 @@ static bool bar_visible(void) {
+@@ -3437,6 +4137,73 @@ static bool bar_visible(void) {
    }
    return !bar_fullscreen() || SDL_GetTicks() < until;
  }
@@ -1787,7 +1792,7 @@ index 65cd9db..2533149 100644
  static void present_game(const struct pd_menu *menu) {
    int ow = W, oh = H;
    SDL_GetRendererOutputSize(renderer, &ow, &oh);
-@@ -3490,7 +4252,7 @@ static void present_game(const struct pd_menu *menu) {
+@@ -3490,7 +4257,7 @@ static void present_game(const struct pd_menu *menu) {
        }
      }
    }
@@ -1796,7 +1801,7 @@ index 65cd9db..2533149 100644
      SDL_Rect src = {0, 0, frameW, frameH};
      SDL_FRect dst = {(float)frameRect.x, (float)frameRect.y, (float)frameRect.w, (float)frameRect.h};
      SDL_RenderCopyF(renderer, frameTexture, &src, &dst);
-@@ -4375,6 +5137,14 @@ static const char *core_for(const char *path) {
+@@ -4375,6 +5142,14 @@ static const char *core_for(const char *path) {
    if (!strcasecmp(base, "Game.ini") || !strcasecmp(base, "mkxp.json") || (ext && !strcasecmp(ext, ".mkxpz")))
      return "mkxp-z_libretro" PD_CORE_EXT;
  #endif
@@ -1811,7 +1816,7 @@ index 65cd9db..2533149 100644
    // GameCube discs (Dolphin): a plain dump, or one of Dolphin's compressed forms.
    if (ext && (!strcasecmp(ext, ".iso") || !strcasecmp(ext, ".gcm") || !strcasecmp(ext, ".ciso") || !strcasecmp(ext, ".rvz") ||
                !strcasecmp(ext, ".gcz") || !strcasecmp(ext, ".wbfs") || !strcasecmp(ext, ".wia") || !strcasecmp(ext, ".tgc")))
-@@ -4498,6 +5268,7 @@ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN,
+@@ -4498,6 +5273,7 @@ enum { M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD, M_CONTROLLER, M_DOLPHIN,
         M_VOLUME, M_MUTE, M_LCD, M_FULLSCREEN, M_SWAP, M_RETROACHIEVEMENTS, M_WEB, M_QUIT,
         M_SETTINGS, // a core with the host's rows in its SETTINGS: the short menu's way there
         M_RESET, M_SHOT, M_FPS,
@@ -1819,7 +1824,7 @@ index 65cd9db..2533149 100644
         M_COUNT };
  /* The menu's rows by place: every row, or, for a core that shows the host's rows in its own SETTINGS
   * (PD_ENV_FRONT_ROWS), RESUME / SAVE / LOAD / SETTINGS / QUIT and the pages its SETTINGS has no row for (CONTROLLER,
-@@ -4507,6 +5278,25 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
+@@ -4507,6 +5283,25 @@ static const int MENU_FULL[] = {M_RESUME, M_SAVE, M_LOAD, M_HOTKEYS, M_KEYBOARD,
                                  M_RETROACHIEVEMENTS, M_WEB, M_QUIT};
  static const int MENU_SHORT[] = {M_RESUME, M_SAVE, M_LOAD, M_SETTINGS, M_CONTROLLER, M_DSCORE, M_RETROACHIEVEMENTS,
                                   M_QUIT};
@@ -1845,7 +1850,7 @@ index 65cd9db..2533149 100644
  // The simple menu. SETTINGS leads to everything else.
  static const int MENU_SIMPLE[] = {M_LOAD, M_SAVE, M_SETTINGS, M_RESET, M_CONTROLLER, M_SHOT, M_FPS, M_FFSPEED, M_QUIT};
  // TIPS: one short tip a few seconds into a game, then the next one next time (host.ini's tip_next). Only the host's
-@@ -4603,9 +5393,19 @@ static void cover_grab(void) {
+@@ -4603,9 +5398,19 @@ static void cover_grab(void) {
      return;
    uint32_t *full = malloc((size_t)from.w * from.h * 4);
    if (full && SDL_RenderReadPixels(renderer, &from, SDL_PIXELFORMAT_ARGB8888, full, from.w * 4) == 0) {
@@ -1867,7 +1872,7 @@ index 65cd9db..2533149 100644
      coverHave = true;
    }
    free(full);
-@@ -4720,6 +5520,15 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4720,6 +5525,15 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      }
    }
    coreIsDolphin = !strcmp(coreName, "dolphin_libretro" PD_CORE_EXT);
@@ -1883,7 +1888,7 @@ index 65cd9db..2533149 100644
    gc_detect_game(path);
    gcActiveAspect = hostSet.gcAspect;
    struct retro_system_info system = {0};
-@@ -4845,6 +5654,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4845,6 +5659,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      notice("Memory card backup failed; game not opened");
      return;
    }
@@ -1892,7 +1897,7 @@ index 65cd9db..2533149 100644
  #ifdef POCKET_CLOUD
    // A newer save from another device comes down first (backed up before), or the player picks between two.
    cloudOverList = fromList;
-@@ -4905,7 +5716,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -4905,7 +5721,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      hwgl_stop();
  #endif
      dlclose(core.dl);
@@ -1901,7 +1906,7 @@ index 65cd9db..2533149 100644
      free(rom);
      appError = 1;
      notice("ROM load failed");
-@@ -5016,7 +5827,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5016,7 +5832,8 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    bool menuOpen = false, leave = false;
    struct pd_menu menu = {0}, hkMenu = {0};
    static char rows[M_COUNT][40], hkRows[HK_ACTIONS + 1][40];
@@ -1911,7 +1916,7 @@ index 65cd9db..2533149 100644
  #ifdef PD_RETROACHIEVEMENTS
    bool raPage = false, raPrompt = false;
    struct pd_menu raMenu, raPromptMenu;
-@@ -5060,6 +5872,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5060,6 +5877,7 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      if (lastStart && (frameStart - lastStart) * 4 > SDL_GetPerformanceFrequency())
        due = frameStart;
      lastStart = frameStart;
@@ -1919,7 +1924,7 @@ index 65cd9db..2533149 100644
      events();
      audio_check();
      repeat_directions();
-@@ -5070,6 +5883,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5070,6 +5888,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      const unsigned menuChord = (1u << START) | (1u << SELECT);
      const bool menuChordDown = (held & menuChord) == menuChord;
      bool menuKey = down(MENU) || (comboMenu && menuChordDown && (pressed & menuChord));
@@ -1931,7 +1936,7 @@ index 65cd9db..2533149 100644
      int barRow = -1; // a menu row the top bar asked for
      if (menuMouseDown && bar_visible()) {
        int ow = W, oh = H;
-@@ -5114,12 +5932,40 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5114,12 +5937,40 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
      snprintf(rows[M_WEB], 40, "WEB COMPANION  %s", hostSet.web ? "ON" : "OFF");
      snprintf(rows[M_QUIT], 40, "Exit");
      snprintf(rows[M_SETTINGS], 40, "Settings");
@@ -1973,7 +1978,7 @@ index 65cd9db..2533149 100644
                            : frontRowsCore ? (int)(sizeof MENU_SHORT / sizeof *MENU_SHORT)
                                            : (int)(sizeof MENU_FULL / sizeof *MENU_FULL);
      for (int i = 0; i < menuBaseN; i++)
-@@ -5129,8 +5975,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5129,8 +5980,11 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
  #endif
        )
          menuMap[menuCount++] = menuBase[i];
@@ -1987,7 +1992,7 @@ index 65cd9db..2533149 100644
      for (int i = 0; i < HK_ACTIONS; i++) {
        snprintf(hkRows[i], 40, "%s  %s", pd_tr(hkNames[i]), capturing == i ? "..." : hotkey_label(hotkeys[i]));
        hkPtrs[i] = hkRows[i];
-@@ -5283,12 +6132,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5283,12 +6137,17 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        const int ow = overlay.w > 0 ? overlay.w : 320, oh = overlay.h > 0 ? overlay.h : 240;
        int mx = 0, my = 0;
        const bool in = overlay_point(mouseWindowX, mouseWindowY, &mx, &my);
@@ -2006,7 +2011,7 @@ index 65cd9db..2533149 100644
        }
        if (menuWheel)
          pd_menu_move(page, -menuWheel);
-@@ -5600,15 +6454,19 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5600,15 +6459,19 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
          case M_SETTINGS:
            if (!advanced) { // every other option, one level down
              advanced = true;
@@ -2030,7 +2035,7 @@ index 65cd9db..2533149 100644
            } else { // the companion opens on its SETTINGS, at the host's rows
              frontOpenSettings = true;
              menuOpen = false;
-@@ -5667,6 +6525,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5667,6 +6530,10 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
            hostSet.fps = !hostSet.fps;
            host_save();
            break;
@@ -2041,7 +2046,7 @@ index 65cd9db..2533149 100644
          case M_FULLSCREEN:
            fullscreen_toggle();
            break;
-@@ -5898,7 +6760,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5898,7 +6765,9 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
  #endif
        for (int i = 0; i < runs && running; i++) {
@@ -2051,7 +2056,7 @@ index 65cd9db..2533149 100644
  #ifdef PD_RETROACHIEVEMENTS
          pd_ra_frame(raCheats); // idle while a cheat is loaded: no unlocks with one in
  #endif
-@@ -5914,6 +6778,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5914,6 +6783,21 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
        }
      }
      emuMs = (double)(SDL_GetPerformanceCounter() - t) * 1000.0 / SDL_GetPerformanceFrequency() / (runs > 0 ? runs : 1);
@@ -2073,7 +2078,7 @@ index 65cd9db..2533149 100644
  #ifdef PD_RETROACHIEVEMENTS
      {
        const char *raPopup = pd_ra_popup();
-@@ -6043,17 +6922,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -6043,17 +6927,45 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    pd_ra_game_stop();
  #endif
    web_clear_frame(); // no companion of this game's stays on the page after it closes
@@ -2857,10 +2862,10 @@ index 0000000..4862cac
 +#endif
 diff --git a/linux/n3ds_base.h b/linux/n3ds_base.h
 new file mode 100644
-index 0000000..7a7a7f1
+index 0000000..de22437
 --- /dev/null
 +++ b/linux/n3ds_base.h
-@@ -0,0 +1,1290 @@
+@@ -0,0 +1,1469 @@
 +/* PokeJohn: the companion's BASE screen: a Gen III secret base as a small mini game. One active base (a room of the 24 secret-base
 + * layouts, unlocked by reaching the routes where it can be dug), furniture that comes only from the AWARDS (each piece once), a
 + * decorate menu in the style of the game's, and the party walking about. Part of the companion: nothing runs while the master
@@ -2875,6 +2880,7 @@ index 0000000..7a7a7f1
 +#include <time.h>
 +
 +#include "n3ds_basedata.h"
++#include <math.h>
 +
 +#define N3B_VAR 6
 +#define N3B_MAXPLACED 16 /* the Gen III limit */
@@ -2930,7 +2936,7 @@ index 0000000..7a7a7f1
 +static long n3bLastSave;
 +
 +/* the party walking about */
-+static struct n3b_mon { int sp, x, y, tx, ty, t, wait; bool shiny, female; int react, rt, dir; } n3bMon[6]; /* react: 1 jump mat, 2 spin mat, 3 note mat */
++static struct n3b_mon { int sp, x, y, tx, ty, t, wait; bool shiny, female; int react, rt, dir, emote; } n3bMon[6]; /* react: 1 jump mat, 2 spin mat, 3 note mat */
 +static struct { int i, age; } n3bBreak = {-1, 0}; /* a sand ornament / mud ball / door being broken: the placed piece, frames */
 +static int n3bNoteAge[6];
 +static unsigned n3bRng = 12345;
@@ -3329,11 +3335,23 @@ index 0000000..7a7a7f1
 +    return false;
 +  return true;
 +}
++/* Carrying a mon: press on it, drag, let go over a free floor cell. */
++static struct { int mon, px, py, sx, sy, t, fromX, fromY; bool lifted; } n3bCarry = {-1, 0, 0, 0, 0, 0, 0, 0, false};
++static int n3bLift; /* the next mon is drawn this many pixels above its shadow */
++/* A mon gets happy (a hop, a squash and a bubble over it); a loved mon often shows a heart. */
++static void n3b_happy(int i) {
++  struct n3b_mon *m = &n3bMon[i];
++  if (!n3dsAnimOn || m->react == 4)
++    return;
++  m->react = 4, m->rt = 0, m->tx = m->ty = -1;
++  const int fr = i < n3dsPartyCount ? n3dsParty[i].friendship : 0, r = n3b_rand(3);
++  m->emote = fr >= 200 && n3b_rand(2) ? 0 : r;
++}
 +/* a mon is 40 x 30: keep them apart so they do not overlap */
 +static bool n3b_crowded(int x, int y, int self) {
 +  for (int j = 0; j < 6; j++) {
 +    const struct n3b_mon *o = &n3bMon[j];
-+    if (j == self || !o->sp)
++    if (j == self || !o->sp || (j == n3bCarry.mon && n3bCarry.lifted))
 +      continue;
 +    for (int k = 0; k < 2; k++) {
 +      const int ox = k ? o->tx : o->x, oy = k ? o->ty : o->y;
@@ -3342,6 +3360,18 @@ index 0000000..7a7a7f1
 +    }
 +  }
 +  return false;
++}
++/* A mon that has just arrived on a cell: a mat under it? (pieces 48 jump, 49 spin, 50-57 note mats) */
++static void n3b_mat(int i) {
++  struct n3b_mon *m = &n3bMon[i];
++  for (int k = 0; k < n3bPlN; k++) {
++    const struct n3b_piece *q = &N3B[n3bPl[k].piece];
++    const int pc = n3bPl[k].piece;
++    if (pc >= 48 && pc <= 57 && m->x >= n3bPl[k].x && m->x < n3bPl[k].x + q->w && m->y >= n3bPl[k].y && m->y < n3bPl[k].y + q->h) {
++      m->react = pc == 48 ? 1 : pc == 49 ? 2 : 3, m->rt = 0, m->wait += 24;
++      n3bNoteAge[i] = pc - 50;
++    }
++  }
 +}
 +static void n3b_mons(void) {
 +  static int occ[N3B_MAXCELLS], spr[N3B_MAXCELLS];
@@ -3361,6 +3391,8 @@ index 0000000..7a7a7f1
 +      continue;
 +    }
 +    m->shiny = n3dsParty[i].shiny, m->female = n3dsParty[i].female;
++    if (i == n3bCarry.mon)
++      continue; /* in the air */
 +    if (m->sp != n3dsParty[i].species || m->x < 0 || m->x >= w || m->y < 0 || m->y >= h || !n3b_walk_ok(m->x, m->y, occ, spr)) {
 +      m->sp = n3dsParty[i].species, m->shiny = n3dsParty[i].shiny, m->t = 0, m->wait = n3b_rand(60);
 +      m->tx = m->ty = -1;
@@ -3377,24 +3409,22 @@ index 0000000..7a7a7f1
 +      m->react = 0;
 +      continue; /* ICON MOTION off: they stand still */
 +    }
-+    if (m->react && ++m->rt > 28)
++    if (m->react && ++m->rt > (m->react == 4 ? 100 : 28))
 +      m->react = 0;
 +    if (m->tx >= 0) {
 +      if (++m->t >= 20) {
 +        m->x = m->tx, m->y = m->ty, m->tx = m->ty = -1, m->t = 0, m->wait = (spr[m->y * w + m->x] ? 90 : 10) + n3b_rand(80);
-+        for (int k = 0; k < n3bPlN; k++) { /* arrived: a mat under it? (pieces 48 jump, 49 spin, 50-57 note mats) */
-+          const struct n3b_piece *q = &N3B[n3bPl[k].piece];
-+          const int pc = n3bPl[k].piece;
-+          if (pc >= 48 && pc <= 57 && m->x >= n3bPl[k].x && m->x < n3bPl[k].x + q->w && m->y >= n3bPl[k].y && m->y < n3bPl[k].y + q->h) {
-+            m->react = pc == 48 ? 1 : pc == 49 ? 2 : 3, m->rt = 0, m->wait += 24;
-+            n3bNoteAge[i] = pc - 50;
-+          }
-+        }
++        n3b_mat(i);
 +      }
 +    } else if (m->wait > 0)
 +      m->wait--;
 +    else {
 +      static const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
++      if (n3b_rand(24) == 0 && !m->react) { /* sometimes just happy */
++        n3b_happy(i);
++        m->wait = 60 + n3b_rand(60);
++        continue;
++      }
 +      const int d = n3b_rand(4), x = m->x + dx[d], y = m->y + dy[d];
 +      const bool taken = n3b_crowded(x, y, i);
 +      if (n3b_walk_ok(x, y, occ, spr) && !taken && n3b_rand(10) < 7)
@@ -3403,6 +3433,79 @@ index 0000000..7a7a7f1
 +        m->wait = 12 + n3b_rand(60);
 +    }
 +  }
++}
++
++/* ---- carrying a mon ---- */
++/* the party slot drawn under the pointer (companion pixels), the one with the lowest feet first; -1 = none */
++static int n3b_mon_at(int cx, int cy) {
++  int best = -1, bestY = -1;
++  for (int i = 0; i < 6; i++) {
++    const struct n3b_mon *m = &n3bMon[i];
++    if (!m->sp)
++      continue;
++    int fx = m->x * 16, fy = m->y * 16;
++    if (m->tx >= 0)
++      fx += (m->tx - m->x) * 16 * m->t / 20, fy += (m->ty - m->y) * 16 * m->t / 20;
++    const int mx = N3B_OX - n3bCamX + fx + 8, my = N3B_OY - n3bCamY + fy + 19;
++    if (cx >= mx - 14 && cx < mx + 14 && cy >= my - 30 && cy < my && my > bestY)
++      best = i, bestY = my;
++  }
++  return best;
++}
++/* the room cell under a companion pixel; false = outside the room (or on the menu) */
++static bool n3b_carry_cell(int cx, int cy, int *gx, int *gy) {
++  if (cx >= N3B_MENUX || cy < N3B_TOP || (n3b_box_up() && cy >= N3B_BOXY))
++    return false;
++  *gx = (cx - (N3B_OX - n3bCamX) + N3B_CELL * 64) / N3B_CELL - 64;
++  *gy = (cy - (N3B_OY - n3bCamY) + N3B_CELL * 64) / N3B_CELL - 64;
++  return *gx >= 0 && *gy >= 0 && *gx < n3b_w() && *gy < n3b_h();
++}
++/* may the carried mon be put down on this cell? (floor, no furniture, not on the rock, not on another mon) */
++static bool n3b_carry_ok(int gx, int gy, const int *occ, const int *spr) {
++  return n3b_walk_ok(gx, gy, occ, spr) && !n3b_crowded(gx, gy, n3bCarry.mon);
++}
++static void n3b_carry_cancel(void) {
++  if (n3bCarry.mon >= 0 && n3bCarry.lifted) {
++    struct n3b_mon *m = &n3bMon[n3bCarry.mon];
++    m->x = n3bCarry.fromX, m->y = n3bCarry.fromY, m->tx = m->ty = -1, m->wait = 30;
++  }
++  n3bCarry.mon = -1, n3bCarry.lifted = false;
++}
++/* phase 0 = pressed, 1 = moved, 2 = let go; companion pixels. Called from n3ds_comp_drag (main.c forwards the mouse). */
++static void n3ds_base_drag(int cx, int cy, int phase) {
++  if (n3bCarry.mon < 0)
++    return;
++  struct n3b_mon *m = &n3bMon[n3bCarry.mon];
++  if (!n3dsAnimOn || !m->sp || n3bMode != 0) { /* ICON MOTION off, the mon is gone, or the screen changed */
++    n3b_carry_cancel();
++    return;
++  }
++  n3bCarry.px = cx, n3bCarry.py = cy;
++  if (!n3bCarry.lifted && abs(cx - n3bCarry.sx) + abs(cy - n3bCarry.sy) >= 3) { /* it is lifted only once the pointer really moves */
++    n3bCarry.lifted = true, n3bCarry.t = 0, n3bCarry.fromX = m->x, n3bCarry.fromY = m->y;
++    m->tx = m->ty = -1, m->react = 0;
++  }
++  if (phase != 2)
++    return;
++  if (!n3bCarry.lifted) { /* a plain click */
++    n3b_happy(n3bCarry.mon);
++    n3bCarry.mon = -1;
++    return;
++  }
++  static int occ[N3B_MAXCELLS], spr[N3B_MAXCELLS];
++  n3b_occupy(occ, spr, -1);
++  int gx, gy;
++  if (n3b_carry_cell(cx, cy, &gx, &gy) && n3b_carry_ok(gx, gy, occ, spr)) {
++    m->x = gx, m->y = gy, m->tx = m->ty = -1, m->t = 0, m->wait = 40 + n3b_rand(40), m->react = 0, m->dir = 2;
++    n3bCarry.mon = -1, n3bCarry.lifted = false;
++    {
++      const int slot = (int)(m - n3bMon);
++      n3b_mat(slot);
++      if (!m->react)
++        n3b_happy(slot);
++    }
++  } else
++    n3b_carry_cancel();
 +}
 +
 +/* ---- drawing ---- */
@@ -3481,6 +3584,7 @@ index 0000000..7a7a7f1
 +  }
 +}
 +
++static int n3bSqW = 100, n3bSqH = 100; /* the next mon is drawn this many percent wide / tall (squash and stretch of a hop), feet fixed */
 +/* The follower picture of party slot [slot] (6 frames: down, down, up, up, left, left), decoded and kept; NULL = none for this species. */
 +static const struct n3b_fpic *n3b_fol_get(int slot, int sp, bool shiny, bool female) {
 +  struct n3b_fpic *q = &n3bFPic[slot];
@@ -3514,6 +3618,29 @@ index 0000000..7a7a7f1
 +  }
 +  return NULL;
 +}
++/* A speech bubble with a heart, a note or a smile over a happy mon; (x, y) = its top left. */
++static void n3b_art(struct pd_canvas *c, int x, int y, const char *const *rows, int n, uint32_t col) {
++  for (int j = 0; j < n; j++)
++    for (int i = 0; rows[j][i]; i++) {
++      const int dx = x + i, dy = y + j;
++      if (rows[j][i] == '#' && dx >= c->cx0 && dx < c->cx1 && dy >= c->cy0 && dy < c->cy1)
++        c->px[dy * c->w + dx] = col;
++    }
++}
++static void n3b_bubble(struct pd_canvas *c, int x, int y, int kind) {
++  static const char *const body[13] = {"..#########..", ".###########.", "#############", "#############", "#############", "#############", "#############",
++                                       "#############", "#############", ".###########.", "..#########..", ".....###.....", "......#......"};
++  static const char *const heart[6] = {".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."};
++  static const char *const note[7] = {"...###.", "...#..#", "...#...", "...#...", ".###...", "####...", ".##...."};
++  static const char *const joy[5] = {".#...#.", "#.#.#.#", ".......", "#.....#", ".#####."};
++  static const int dx[4] = {0, 2, 1, 1}, dy[4] = {1, 1, 0, 2};
++  for (int k = 0; k < 4; k++)
++    n3b_art(c, x + dx[k], y + dy[k], body, 13, 0x404048u);
++  n3b_art(c, x + 1, y + 1, body, 13, 0xFFFFFFu);
++  const char *const *ic = kind == 0 ? heart : kind == 1 ? note : joy;
++  const int n = kind == 0 ? 6 : kind == 1 ? 7 : 5, ix = x + 1 + (13 - 7) / 2, iy = y + 1 + (9 - n) / 2 + 1;
++  n3b_art(c, ix, iy, ic, n, kind == 0 ? 0xE83850u : kind == 1 ? 0x3068E0u : 0x282828u);
++}
 +/* A follower: frame (0 down, 1 up, 2 left, 3 right = left turned around) and step (0, 1), feet on the bottom middle of the 16 pixel cell at (x, y). */
 +static void n3b_fol_draw(struct pd_canvas *c, const struct n3b_fpic *q, int dir, int step, int x, int y) {
 +  for (int i = 3; i < 13; i++) /* shadow */
@@ -3524,11 +3651,13 @@ index 0000000..7a7a7f1
 +        *p = (*p >> 1 & 0x7F7F7Fu) + (*p >> 2 & 0x3F3F3Fu);
 +      }
 +    }
-+  const int fr = (dir == 3 ? 2 : dir) * 2 + (step & 1), ox = x + 8 - q->fw / 2, oy = y + 16 - q->fh + 3;
++  const int fr = (dir == 3 ? 2 : dir) * 2 + (step & 1), dw = q->fw * n3bSqW / 100, dh = q->fh * n3bSqH / 100;
++  const int ox = x + 8 - dw / 2, oy = y + 16 - dh + 3 - n3bLift;
 +  const uint32_t *s = q->px + (size_t)fr * q->fw * q->fh;
-+  for (int j = 0; j < q->fh; j++)
-+    for (int i = 0; i < q->fw; i++) {
-+      const uint32_t px = s[j * q->fw + (dir == 3 ? q->fw - 1 - i : i)];
++  for (int j = 0; j < dh; j++)
++    for (int i = 0; i < dw; i++) {
++      const int si = i * q->fw / dw, sj = j * q->fh / dh;
++      const uint32_t px = s[sj * q->fw + (dir == 3 ? q->fw - 1 - si : si)];
 +      const int dx = ox + i, dy = oy + j;
 +      if (px && dx >= c->cx0 && dx < c->cx1 && dy >= c->cy0 && dy < c->cy1)
 +        c->px[dy * c->w + dx] = px & 0xFFFFFFu;
@@ -3541,7 +3670,7 @@ index 0000000..7a7a7f1
 +  if (!s)
 +    return;
 +  /* (x, y) = a 16 pixel cell's top left; the icon's feet sit at the cell's bottom */
-+  const int ox = x + 8 - N3S_W / 2, oy = y + 16 - N3S_H + 2;
++  const int dw = N3S_W * n3bSqW / 100, dh = N3S_H * n3bSqH / 100, ox = x + 8 - dw / 2, oy = y + 16 - dh + 2 - n3bLift;
 +  for (int i = 3; i < 17; i++) /* shadow */
 +    for (int j = 0; j < 3; j++) {
 +      const int dx = x + i, dy = y + 12 + j;
@@ -3550,9 +3679,10 @@ index 0000000..7a7a7f1
 +        *q = (*q >> 1 & 0x7F7F7Fu) + (*q >> 2 & 0x3F3F3Fu);
 +      }
 +    }
-+  for (int j = 0; j < N3S_H; j++)
-+    for (int i = 0; i < N3S_W; i++) {
-+      const uint32_t px = s[j * N3S_W + (flip ? N3S_W - 1 - i : i)];
++  for (int j = 0; j < dh; j++)
++    for (int i = 0; i < dw; i++) {
++      const int si = i * N3S_W / dw, sj = j * N3S_H / dh;
++      const uint32_t px = s[sj * N3S_W + (flip ? N3S_W - 1 - si : si)];
 +      const int dx = ox + i, dy = oy + j;
 +      if (px && dx >= c->cx0 && dx < c->cx1 && dy >= c->cy0 && dy < c->cy1)
 +        c->px[dy * c->w + dx] = px & 0xFFFFFFu;
@@ -3744,11 +3874,22 @@ index 0000000..7a7a7f1
 +      for (int x = 0; x < w; x++)
 +        if (n3b_can(n3bHeld, x, y, -1))
 +          n3b_tintcell(&rc, x * 16, y * 16, 16, 16, 0x40FF60u, 28);
++  static int cocc[N3B_MAXCELLS], cspr[N3B_MAXCELLS];
++  const bool carrying = n3bCarry.mon >= 0 && n3bCarry.lifted && n3bMode == 0 && n3bMon[n3bCarry.mon].sp;
++  if (carrying) { /* the cells it can be put down on */
++    n3b_occupy(cocc, cspr, -1);
++    n3bCarry.t++;
++    for (int y = 0; y < h; y++)
++      for (int x = 0; x < w; x++)
++        if (n3b_carry_ok(x, y, cocc, cspr))
++          n3b_tintcell(&rc, x * 16, y * 16, 16, 16, 0x40FF60u, n3bCarry.t * 3 < 14 ? n3bCarry.t * 3 : 14);
++  } else if (n3bCarry.mon >= 0 && n3bCarry.lifted)
++    n3bCarry.mon = -1, n3bCarry.lifted = false;
 +  n3b_scale(c, sox, soy, roomPx, w * 16, h * 16);
 +  for (int row = 0; row < h; row++)
 +    for (int i = 0; i < 6; i++) {
 +      const struct n3b_mon *m = &n3bMon[i];
-+      if (!m->sp)
++      if (!m->sp || (carrying && i == n3bCarry.mon))
 +        continue;
 +      int fx = m->x * 16, fy = m->y * 16;
 +      if (m->tx >= 0)
@@ -3762,6 +3903,20 @@ index 0000000..7a7a7f1
 +        bob = ph < 7 ? ph * 2 : (14 - ph) * 2;
 +      } else if (m->react == 2)
 +        flip = (m->rt / 3) % 2;
++      int step = m->tx >= 0 ? m->t / 5 : 0;
++      n3bSqW = n3bSqH = 100;
++      if (m->react == 4) { /* happy: two hops, a squash on landing, a stretch in the air (14 steps of 4 ticks) */
++        static const uint8_t hop[14] = {0, 3, 5, 7, 7, 5, 3, 0, 0, 2, 4, 4, 2, 0};
++        const int t = m->rt / 4;
++        if (t < 14) {
++          bob = hop[t], step = bob ? 1 : 0;
++          if (t == 0 || t == 7 || t == 13)
++            n3bSqW = 112, n3bSqH = 88;
++          else if (bob >= 5)
++            n3bSqW = 94, n3bSqH = 108;
++        } else
++          bob = 0;
++      }
 +      const int mx = sox + fx, my = soy + fy; /* centred on the 16 pixel cell, feet at its bottom */
 +      const struct n3b_fpic *fp = n3bFollow ? n3b_fol_get(i, m->sp, m->shiny, m->female) : NULL;
 +      if (fp && fp->px) {
@@ -3769,15 +3924,37 @@ index 0000000..7a7a7f1
 +        int dir = face[m->dir & 3];
 +        if (m->react == 2)
 +          dir = m->rt / 4 % 4; /* spin mat: turns round */
-+        n3b_fol_draw(c, fp, dir, m->tx >= 0 ? m->t / 5 : 0, mx, my - bob);
++        if (m->react == 4)
++          dir = 0; /* faces you */
++        n3b_fol_draw(c, fp, dir, step, mx, my - bob);
 +      } else
 +        n3b_mon_draw(c, m->sp, m->shiny, mx, my - bob, flip);
++      n3bSqW = n3bSqH = 100;
++      if (m->react == 4 && m->rt / 4 >= 3 && m->rt / 4 < 25) /* the bubble */
++        n3b_bubble(c, mx + 12, my - 23 - (m->rt / 4 - 3 < 3 ? m->rt / 4 - 3 : 3), m->emote);
 +      if (m->react == 3) { /* note mat: a note floats up (its colour is the pitch) */
 +        const int nx = mx + 14, ny = my - 22 - m->rt / 2;
 +        const uint32_t col = 0xFF4040u + (uint32_t)n3bNoteAge[i] * 0x001428u;
 +        pd_fill(c, nx, ny + 6, 4, 3, col), pd_fill(c, nx + 3, ny, 1, 8, col), pd_fill(c, nx + 3, ny, 3, 2, col);
 +      }
 +    }
++  if (carrying) { /* the hovered cell, then the mon in the air over its shadow */
++    int gx, gy;
++    const struct n3b_mon *m = &n3bMon[n3bCarry.mon];
++    if (n3b_carry_cell(n3bCarry.px, n3bCarry.py, &gx, &gy) && n3b_carry_ok(gx, gy, cocc, cspr)) {
++      const int x = sox + gx * 16, y = soy + gy * 16;
++      pd_fill(c, x, y, 16, 1, 0xFFFFFFu), pd_fill(c, x, y + 15, 16, 1, 0xFFFFFFu), pd_fill(c, x, y, 1, 16, 0xFFFFFFu), pd_fill(c, x + 15, y, 1, 16, 0xFFFFFFu);
++    }
++    const int sway = (int)(sinf((float)n3bCarry.t * 0.6f) * 1.5f), mx = n3bCarry.px - 8 + sway, my = n3bCarry.py - 16;
++    const int t = n3bCarry.t;
++    n3bSqW = t < 2 ? 110 : 96, n3bSqH = t < 2 ? 90 : 106, n3bLift = t < 3 ? t * 6 : 18;
++    const struct n3b_fpic *fp = n3bFollow ? n3b_fol_get(n3bCarry.mon, m->sp, m->shiny, m->female) : NULL;
++    if (fp && fp->px)
++      n3b_fol_draw(c, fp, 0, 0, mx, my);
++    else
++      n3b_mon_draw(c, m->sp, m->shiny, mx, my, false);
++    n3bSqW = n3bSqH = 100, n3bLift = 0;
++  }
 +  if (n3bPick >= 0 && n3bPick < n3bPlN) { /* the piece that was clicked */
 +    const struct n3b_piece *p = &N3B[n3bPl[n3bPick].piece];
 +    const int x = sox + n3bPl[n3bPick].x * N3B_CELL, y = soy + n3bPl[n3bPick].y * N3B_CELL, pw = p->w * N3B_CELL, ph = p->h * N3B_CELL;
@@ -4007,6 +4184,13 @@ index 0000000..7a7a7f1
 +  /* a click in the room */
 +  const int gx = (cx - (N3B_OX - n3bCamX) + N3B_CELL * 64) / N3B_CELL - 64, gy = (cy - (N3B_OY - n3bCamY) + N3B_CELL * 64) / N3B_CELL - 64;
 +  if (n3bMode == 0) {
++    if (n3dsAnimOn) { /* a press on a mon: a click makes it happy, a drag carries it (n3ds_base_drag) */
++      const int slot = n3b_mon_at(cx, cy);
++      if (slot >= 0) {
++        n3bCarry.mon = slot, n3bCarry.px = n3bCarry.sx = cx, n3bCarry.py = n3bCarry.sy = cy, n3bCarry.t = 0, n3bCarry.lifted = false;
++        return;
++      }
++    }
 +    n3bPick = gx >= 0 && gy >= 0 && gx < w && gy < h ? n3b_at(gx, gy) : -1;
 +    n3bQN = 0; /* a click puts the news away */
 +    if (n3bPick >= 0 && n3bBreak.i < 0 && n3dsAnimOn) { /* the ones that break when you touch them */
@@ -5085,10 +5269,10 @@ index 0000000..9bdc22e
 +#endif
 diff --git a/linux/n3ds_comp.h b/linux/n3ds_comp.h
 new file mode 100644
-index 0000000..445dbec
+index 0000000..1363971
 --- /dev/null
 +++ b/linux/n3ds_comp.h
-@@ -0,0 +1,833 @@
+@@ -0,0 +1,839 @@
 +/* PokeJohn: the 3DS companion SCREEN. A third "3DS screen" (320 x 240, the size of the bottom one) that the host draws in
 + * YOUR layout next to the game's two screens, moved and resized like them (F7). This file is only what is ON it: a pixel
 + * canvas drawn from the party that n3ds_mem.h reads (no SDL in here, so it can be drawn and checked off-screen).
@@ -5107,6 +5291,7 @@ index 0000000..445dbec
 +static void n3ds_ach_click(int cx, int cy); /* the awards screen (n3ds_ach.h, included before the draw function) */
 +static void n3ds_ach_step(int dir);
 +static void n3ds_base_click(int cx, int cy); /* the BASE screen (n3ds_base.h) */
++static void n3ds_base_drag(int cx, int cy, int phase);
 +static void n3ds_base_step(int dir);
 +#define N3DS_COMP_W 320
 +#define N3DS_COMP_H 240
@@ -5391,6 +5576,11 @@ index 0000000..445dbec
 +  return row >= 0 && row < n3dsPartyCount ? row : -1;
 +}
 +/* Mouse click / wheel on the screen: pick a slot. */
++/* The mouse moved (phase 1) or was let go (phase 2) after a press that began on this screen (main.c forwards it); companion pixels. */
++static void n3ds_comp_drag(int cx, int cy, int phase) {
++  if (n3dsCompScreen == 3)
++    n3ds_base_drag(cx, cy, phase);
++}
 +static void n3ds_comp_click(int cx, int cy) {
 +  if (n3dsBattleView) { /* in a battle: a click flips between the battle page and the party (the header brings the battle back) */
 +    if (!n3dsBattleParty) {
@@ -16260,3 +16450,4 @@ index 0e1566c..186c183 100644
          const int strip = pd_status_bar_height(h);
          if (strip > 0 && strip < h / 2) h -= strip;
      }
+     
