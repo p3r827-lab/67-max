@@ -24,6 +24,14 @@ EDEN_API void eden_resize(int width, int height);
 EDEN_API void eden_option_click(int id, int step);
 EDEN_API void eden_option_text(int id, char* out, int out_len);
 
+// Host input: call eden_set_host_input(1) before eden_start, then send every control. button uses Eden's order
+// (0 A, 1 B, 2 X, 3 Y, 4 L3, 5 R3, 6 L, 7 R, 8 ZL, 9 ZR, 10 +, 11 -, 12 left, 13 up, 14 right, 15 down).
+// stick 0 left, 1 right; x and y from -1 to 1, up is positive.
+EDEN_API void eden_set_host_input(int on);
+EDEN_API void eden_pad_button(int button, int down);
+EDEN_API void eden_pad_stick(int stick, float x, float y);
+EDEN_API void eden_pause(int paused);
+
 // Optional, call BEFORE eden_start: folder (UTF-8) for the embed own settings. Default: folder "eden_settings" next to
 // eden_embed.dll. Each start copies normal Eden's qt-config.ini to eden_copy.ini there and loads the copy; the real Eden
 // config is only read. Keys, firmware, NAND, saves, mods and the shader cache come from the normal Eden data folders.
