@@ -1,5 +1,5 @@
 diff --git a/linux/library.c b/linux/library.c
-index 93b2bb4..c4238c8 100644
+index 93b2bb4..8c16fb7 100644
 --- a/linux/library.c
 +++ b/linux/library.c
 @@ -67,8 +67,8 @@ void lib_draw_logo_24(struct pd_canvas *c, int x, int y);
@@ -49,7 +49,41 @@ index 93b2bb4..c4238c8 100644
      if (is_3ds_file(g))
        n3ds_identify(g);
      check_saves(g);
-@@ -4408,9 +4412,10 @@ static const struct look LOOKS[V_COUNT] = {
+@@ -3794,7 +3798,20 @@ static bool desktop_entries(void) {
+ }
+ 
+ /* The game menu's rows: PLAY, FAVORITE, CHEATS, IMPORT SAVE, INFO, HIDE, [ADD TO DESKTOP], CANCEL. */
+-static int menu_rows(void) { return desktop_entries() ? 10 : 9; }
++static const char *edenFor; // a Switch game whose "Eden settings" row was chosen
++static bool menu_is_switch(void) {
++#ifdef _WIN32
++  return selected >= 0 && selected < shownCount && games[shown[selected]].console == C_NSW;
++#else
++  return false;
++#endif
++}
++const char *library_eden_settings(void) {
++  const char *p = edenFor;
++  edenFor = NULL;
++  return p;
++}
++static int menu_rows(void) { return (desktop_entries() ? 10 : 9) + menu_is_switch(); }
+ 
+ /* A desktop entry's Exec argument, quoted: ", `, $ and \ escaped (the spec's rules). */
+ static void exec_quote(FILE *f, const char *s) {
+@@ -3923,6 +3940,11 @@ static void menu_choose(void) {
+   }
+   struct game *g = &games[shown[selected]];
+   const bool desktop = desktop_entries();
++  if (menu_is_switch() && menuCursor == menu_rows() - 2) { // the row above CANCEL
++    edenFor = g->path;
++    menuOpen = false;
++    return;
++  }
+   switch (menuCursor) {
+   case 0:
+     play();
+@@ -4408,9 +4430,10 @@ static const struct look LOOKS[V_COUNT] = {
      {0xF5C524, 0xE6B312, 0xFFFFFF, 0x8A5A00}, {0x6A35A8, 0x5A2A94, 0xFFFFFF, 0x24093F},
      {0x1FB8AA, 0x17A396, 0xFFFFFF, 0x0A4C46}, {0x453C8E, 0x383074, 0xFFFFFF, 0x120C34},
      {0xE8661A, 0xD05A12, 0xFFFFFF, 0x6A2A00}, // 3DS
@@ -61,7 +95,7 @@ index 93b2bb4..c4238c8 100644
  static const char *const PAGE_NAMES[P_COUNT] = {"GAMES", "TOOLS", "SETTINGS"
  #ifdef PD_RETROACHIEVEMENTS
                                                  , "RETRO"
-@@ -4676,12 +4681,14 @@ static const char *glyph(char ch) {
+@@ -4676,12 +4699,14 @@ static const char *glyph(char ch) {
  
  static void category_art(struct pd_canvas *c, const struct game *g, int x, int y, int s) {
    int v = g->hack ? V_HACKS
@@ -76,7 +110,7 @@ index 93b2bb4..c4238c8 100644
                        : g->console == C_GB ? "GB"
                        : g->console == C_GBC ? "GBC"
                        : g->console == C_GBA ? "GBA"
-@@ -4851,7 +4858,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4851,7 +4876,8 @@ static void draw_games(struct pd_canvas *c) {
        char when[40], info[80];
        played_text(g->played, when, sizeof when);
        pd_text_fit(c, tx, y + 26, tw, when, PD_MUTED, PD_MUTED_SHADOW);
@@ -86,7 +120,7 @@ index 93b2bb4..c4238c8 100644
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
-@@ -4880,7 +4888,8 @@ static void draw_games(struct pd_canvas *c) {
+@@ -4880,7 +4906,8 @@ static void draw_games(struct pd_canvas *c) {
        cover_well(c, g, contentX + 6, y + 5, rh - 10, contentY, contentH);
        int tx = contentX + rh + 4;
        title_line(c, g, tx, y + 5, contentW - rh - 12);
@@ -96,7 +130,7 @@ index 93b2bb4..c4238c8 100644
                : g->console == C_GBC ? V_GBC
                : g->console == C_GBA ? V_GBA
                : g->console == C_GC ? V_GC
-@@ -5160,11 +5169,11 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
+@@ -5160,11 +5187,11 @@ static void draw_info(struct pd_canvas *c, const struct game *g) {
    char *slash = strrchr(folder, '/');
    if (slash)
      *slash = 0;
@@ -110,16 +144,46 @@ index 93b2bb4..c4238c8 100644
                             infoSave[0] ? infoSave : is3ds ? pd_tr("kept by the 3DS core") : pd_tr("none yet")};
    int w = c->w - 80 > 520 ? 520 : c->w - 80, rowH = 22, h = 27 + 8 + 6 * rowH + 8;
    int x = (c->w - w) / 2, y = (c->h - h) / 2;
+@@ -5378,10 +5405,14 @@ void library_draw_top(struct pd_canvas *c, uint32_t clear) {
+   if (menuOpen && selected < shownCount) {
+     const struct game *g = &games[shown[selected]];
+     const int rowsN = menu_rows();
+-    const char *rows[10] = {"PLAY", g->fav ? "UNFAVORITE" : "FAVORITE", "CHEATS", "IMPORT SAVE", "INFO",
++    const char *rows[11] = {"PLAY", g->fav ? "UNFAVORITE" : "FAVORITE", "CHEATS", "IMPORT SAVE", "INFO",
+                             "HIDE", "SET BACKGROUND", "REMOVE BACKGROUND", "ADD TO DESKTOP", "CANCEL"};
+-    if (rowsN == 9)
++    if (!desktop_entries())
+       rows[8] = "CANCEL";
++    if (menu_is_switch()) { // goes in above CANCEL, the last row
++      rows[rowsN - 1] = "CANCEL";
++      rows[rowsN - 2] = "EDEN SETTINGS";
++    }
+     int w = 240, h = 2 * 6 + 24 + rowsN * 24 + 4;
+     int x = (c->w - w) / 2, y = (c->h - h) / 2;
+     int f = window(c, x, y, w, h, g->title, rows, rowsN, menuCursor);
+diff --git a/linux/library.h b/linux/library.h
+index d416d4a..a071385 100644
+--- a/linux/library.h
++++ b/linux/library.h
+@@ -73,6 +73,7 @@ int library_cheat_typing(const char **text);
+ void library_cheat_typed(const char *utf8);
+ /* A right click at (x, y): the game under it is picked and its menu opens (the app's long press). */
+ void library_menu_at(int x, int y);
++const char *library_eden_settings(void); // the Switch game whose settings were asked for, once
+ /* This program's own path, for ADD TO DESKTOP's shortcuts (a Linux desktop only). */
+ void library_set_exe(const char *path);
+ void library_tick(void);
 diff --git a/linux/main.c b/linux/main.c
-index 07edc22..fd4c02e 100644
+index 0dc6fec..d259c3e 100644
 --- a/linux/main.c
 +++ b/linux/main.c
-@@ -5176,8 +5176,15 @@ static bool core_beside(const char *name) {
+@@ -5188,8 +5188,16 @@ static bool core_beside(const char *name) {
    core_path(path, sizeof path, name);
    return exists(path);
  }
 +#ifdef _WIN32
 +#include "switch_eden.h" // Switch games (eden_embed.dll)
++#include "switch_settings.h" // their settings window
 +#endif
  static const char *core_for(const char *path) {
    const char *ext = strrchr(path, '.');
@@ -130,7 +194,7 @@ index 07edc22..fd4c02e 100644
  #ifdef POCKET_STATIC_CORES
    // The linked-in cores only (static_cores.c): mGBA's plays .gba too, and the DS one is there with POCKET_STATIC_DS.
    if (ext && (!strcasecmp(ext, ".gba") || !strcasecmp(ext, ".gb") || !strcasecmp(ext, ".gbc")))
-@@ -5231,6 +5238,10 @@ static bool pokemon_rom(const char *path, const char *name) {
+@@ -5243,6 +5251,10 @@ static bool pokemon_rom(const char *path, const char *name) {
    const char *ext = strrchr(name, '.');
    if (!ext)
      return false;
@@ -141,7 +205,7 @@ index 07edc22..fd4c02e 100644
    if (!strcasecmp(ext, ".gba")) {
      // Retail's first three letters (the fourth is the language); a hack's own code whole (Monomyth, Ultra Violet).
      static const char *const codes[] = {"BPR", "BPG", "BPE", "AXV", "AXP", "MONE", "PUVV"};
-@@ -5556,6 +5567,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
+@@ -5568,6 +5580,12 @@ static void run_game(const char *path, int maxFrames, const char *shot, bool fro
    wideOffRom = path && strstr(path, "hns-legends") != NULL;
    const char *romPath = path;
    coverHave = coverGrab = false; // this game's own frames only
@@ -154,12 +218,24 @@ index 07edc22..fd4c02e 100644
    bg_load(path);
    char unzipped[PATH_MAX - 8]; // its name and .sav still fit sav below
    if (rom_zipped(path)) {
+@@ -8410,6 +8428,11 @@ int main(int argc, char **argv) {
+         libraryClick = libraryMenuClick = false;
+         libraryWheel = 0;
+       }
++#ifdef _WIN32
++      const char *edenGame = library_eden_settings();
++      if (edenGame)
++        sws_run(edenGame);
++#endif
+       const char *game = library_picked();
+       if (game) {
+         if (libraryText) { // the game's keys are the keyboard's again
 diff --git a/linux/switch_eden.h b/linux/switch_eden.h
 new file mode 100644
-index 0000000..4d9f24b
+index 0000000..3aa4205
 --- /dev/null
 +++ b/linux/switch_eden.h
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,700 @@
 +/* Nintendo Switch games (Pokemon only) through eden_embed.dll, a build of the Eden emulator (GPL-3.0-or-later,
 + * https://git.eden-emu.dev/eden-emu/eden; wrapper source in the repo's eden-embed/ folder). Eden runs inside this
 + * process and draws with Vulkan into a window of its own made here, so the host's renderer is never touched.
@@ -271,6 +347,8 @@ index 0000000..4d9f24b
 +  const int chipY = 4 * s, chipH = 18 * s;
 +  int x = 4 * s;
 +  for (int id = SW_REFRESH; id <= SW_VOLUME; id++) {
++    if (id == 1 || id == 6)
++      continue; // graphics API (Vulkan only) and FX (broken in the embed) have no button
 +    char label[48] = "";
 +    int w;
 +    if (id == SW_REFRESH) {
@@ -292,7 +370,7 @@ index 0000000..4d9f24b
 +          if (ARROW[r] >> b & 1)
 +            sw_rect(px, barW, barH_, x + (5 + b) * s, chipY + (4 + r) * s, s, s, 0xCFCFCF);
 +    } else {
-+      sw_draw_text(px, barW, barH_, x + 5 * s, chipY + 4 * s, label, id == 1 || id == 2 ? 0xFF9D00 : 0xCFCFCF, s);
++      sw_draw_text(px, barW, barH_, x + 5 * s, chipY + 4 * s, label, id == 2 ? 0xFF9D00 : 0xCFCFCF, s);
 +    }
 +    swChip[id].x = x;
 +    swChip[id].w = w;
@@ -318,18 +396,297 @@ index 0000000..4d9f24b
 +  return -1;
 +}
 +
-+/* The menu button's list. Returns 1 fullscreen, 2 leave the game, 0 nothing. */
-+static int sw_menu(HWND hwnd, int s) {
-+  HMENU m = CreatePopupMenu();
-+  AppendMenuA(m, MF_STRING, 3, "Resume");
-+  AppendMenuA(m, MF_STRING, 1, "Fullscreen\tF11");
-+  AppendMenuA(m, MF_SEPARATOR, 0, NULL);
-+  AppendMenuA(m, MF_STRING, 2, "Exit game\tEsc");
-+  POINT p = {swChip[SW_MENU].x + swChip[SW_MENU].w, SW_BAR_H * s};
-+  ClientToScreen(hwnd, &p);
-+  const int pick = (int)TrackPopupMenu(m, TPM_RIGHTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, p.x, p.y, 0, hwnd, NULL);
-+  DestroyMenu(m);
-+  return pick;
++/* ---- controls: PokeJohn's keyboard and controller bindings, sent to Eden's virtual controller ---- */
++typedef void (*sw_int2_fn)(int, int);
++typedef void (*sw_stick_fn)(int, float, float);
++typedef void (*sw_int_fn)(int);
++static struct {
++  sw_int2_fn button; // NULL with an older eden_embed.dll: keys are then passed on as before
++  sw_stick_fn stick;
++  sw_int_fn pause;
++  bool dir[4];      // keyboard directions held: up, down, left, right
++  bool trig[2];
++} swIn;
++
++/* PokeJohn's button -> Eden's NativeButton, -1 none. */
++static int sw_eden_button(int k) {
++  switch (k) {
++  case A: return 0;
++  case B: return 1;
++  case X: return 2;
++  case Y: return 3;
++  case L3: return 4;
++  case R3: return 5;
++  case L: return 6;
++  case R: return 7;
++  case L2: return 8;
++  case R2: return 9;
++  case START: return 10;
++  case SELECT: return 11;
++  case LEFT: return 12;
++  case UP: return 13;
++  case RIGHT: return 14;
++  case DOWN: return 15;
++  default: return -1;
++  }
++}
++
++static void sw_press(int k, bool down) {
++  const int b = sw_eden_button(k);
++  if (b >= 0 && swIn.button)
++    swIn.button(b, down);
++}
++
++static void sw_release_all(void) {
++  memset(swIn.dir, 0, sizeof swIn.dir);
++  memset(swIn.trig, 0, sizeof swIn.trig);
++  if (!swIn.button)
++    return;
++  for (int b = 0; b < 16; b++)
++    swIn.button(b, 0);
++  swIn.stick(0, 0.0f, 0.0f);
++  swIn.stick(1, 0.0f, 0.0f);
++}
++
++static float sw_axis(SDL_GameControllerAxis a) {
++  return controller ? SDL_GameControllerGetAxis(controller, a) / 32767.0f : 0.0f;
++}
++
++/* Sticks (analog, the keyboard's directions move the left one) and the triggers, once a frame. */
++static void sw_poll_axes(void) {
++  if (!swIn.stick)
++    return;
++  float v[4] = {sw_axis(SDL_CONTROLLER_AXIS_LEFTX), -sw_axis(SDL_CONTROLLER_AXIS_LEFTY),
++                sw_axis(SDL_CONTROLLER_AXIS_RIGHTX), -sw_axis(SDL_CONTROLLER_AXIS_RIGHTY)};
++  for (int i = 0; i < 4; i += 2)
++    if (v[i] * v[i] + v[i + 1] * v[i + 1] < 0.12f * 0.12f)
++      v[i] = v[i + 1] = 0.0f;
++  if (swIn.dir[0] || swIn.dir[1])
++    v[1] = (float)(swIn.dir[0] - swIn.dir[1]);
++  if (swIn.dir[2] || swIn.dir[3])
++    v[0] = (float)(swIn.dir[3] - swIn.dir[2]);
++  swIn.stick(0, v[0], v[1]);
++  swIn.stick(1, v[2], v[3]);
++  for (int i = 0; i < 2; i++) {
++    const bool on = sw_axis(i ? SDL_CONTROLLER_AXIS_TRIGGERRIGHT : SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.5f;
++    if (on == swIn.trig[i])
++      continue;
++    swIn.trig[i] = on;
++    const int k = ctl_key_for_input(i ? CTL_RT : CTL_LT);
++    sw_press(k >= 0 ? k : i ? R2 : L2, on);
++  }
++}
++
++static void sw_key_input(SDL_Keycode sym, bool down) {
++  const int k = keyboard(sym);
++  if (k == UP || k == DOWN || k == LEFT || k == RIGHT)
++    swIn.dir[k == UP ? 0 : k == DOWN ? 1 : k == LEFT ? 2 : 3] = down;
++  else
++    sw_press(k, down);
++}
++
++static void sw_controller_change(const SDL_Event *e) {
++  if (e->type == SDL_CONTROLLERDEVICEADDED && !controller) {
++    controller = SDL_GameControllerOpen(e->cdevice.which);
++  } else if (e->type == SDL_CONTROLLERDEVICEREMOVED && controller &&
++             SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)) == e->cdevice.which) {
++    SDL_GameControllerClose(controller);
++    controller = NULL;
++  }
++}
++
++/* ---- the menu: PokeJohn's own, over the paused and dimmed game ---- */
++enum { SW_PAGE_MAIN, SW_PAGE_CONTROLS, SW_PAGE_EXIT };
++enum { SW_GO_ON, SW_RESUME, SW_FULLSCREEN, SW_LEAVE };
++#define SW_KEY 0xFF00FF
++static struct {
++  bool open;
++  int page, capture, shotW, shotH;
++  uint32_t *shot; // the game's last picture, dimmed
++  struct pd_menu menu;
++  const char *rows[4];
++  int canvasW, canvasH, scale;
++} swMenu;
++
++static void sw_menu_page(int page, int selected) {
++  static const char *const EXIT_ROWS[] = {"CANCEL", "EXIT"};
++  swMenu.page = page;
++  swMenu.capture = -1;
++  if (page == SW_PAGE_CONTROLS) {
++    ctl_menu_build();
++    pd_menu_init(&swMenu.menu, "CONTROLLER", ctlPtrs, CTL_COUNT);
++  } else if (page == SW_PAGE_EXIT) {
++    pd_menu_init(&swMenu.menu, "EXIT THE GAME?", EXIT_ROWS, 2);
++  } else {
++    swMenu.rows[0] = "Resume";
++    swMenu.rows[1] = "Controller settings";
++    swMenu.rows[3] = "Exit";
++    pd_menu_init(&swMenu.menu, "MENU", swMenu.rows, 4);
++  }
++  swMenu.menu.overlay = true;
++  swMenu.menu.selected = selected;
++}
++
++static void sw_menu_open(HWND child) {
++  sw_release_all();
++  if (swIn.pause)
++    swIn.pause(1);
++  RECT r;
++  GetClientRect(child, &r);
++  POINT at = {0, 0};
++  ClientToScreen(child, &at);
++  swMenu.shotW = r.right;
++  swMenu.shotH = r.bottom;
++  BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
++  void *bits = NULL;
++  HDC screen = GetDC(NULL), mem = CreateCompatibleDC(screen);
++  HBITMAP bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
++  swMenu.shot = (uint32_t *)calloc((size_t)r.right * r.bottom, 4);
++  if (bmp && swMenu.shot) {
++    HGDIOBJ old = SelectObject(mem, bmp);
++    if (BitBlt(mem, 0, 0, r.right, r.bottom, screen, at.x, at.y, SRCCOPY))
++      for (size_t i = 0; i < (size_t)r.right * r.bottom; i++) {
++        const uint32_t p = ((const uint32_t *)bits)[i];
++        swMenu.shot[i] = (((p >> 16 & 255) * 105 / 255) << 16) | (((p >> 8 & 255) * 105 / 255) << 8) | ((p & 255) * 105 / 255);
++      }
++    SelectObject(mem, old);
++  }
++  if (bmp)
++    DeleteObject(bmp);
++  DeleteDC(mem);
++  ReleaseDC(NULL, screen);
++  ShowWindow(child, SW_HIDE); // the menu is drawn where the picture was
++  swMenu.open = true;
++  sw_menu_page(SW_PAGE_MAIN, 0);
++}
++
++static void sw_menu_close(HWND child) {
++  swMenu.open = false;
++  free(swMenu.shot);
++  swMenu.shot = NULL;
++  ShowWindow(child, SW_SHOW);
++  if (swIn.pause)
++    swIn.pause(0);
++}
++
++static void sw_menu_draw(HWND top, SDL_Window *gw, int w, int h, int barH_) {
++  if (w <= 0 || h <= 0)
++    return;
++  int scale = w / 320 < h / 240 ? w / 320 : h / 240;
++  if (scale < 1)
++    scale = 1;
++  const int cw = w / scale, ch = h / scale;
++  uint32_t *cv = (uint32_t *)malloc((size_t)cw * ch * 4), *out = (uint32_t *)malloc((size_t)w * h * 4);
++  if (cv && out) {
++    swMenu.scale = scale;
++    swMenu.canvasW = cw;
++    swMenu.canvasH = ch;
++    if (swMenu.page == SW_PAGE_MAIN)
++      swMenu.rows[2] = (SDL_GetWindowFlags(gw) & SDL_WINDOW_FULLSCREEN) ? "Fullscreen  ON" : "Fullscreen  OFF";
++    else if (swMenu.page == SW_PAGE_CONTROLS)
++      ctl_menu_build();
++    struct pd_canvas c;
++    pd_canvas_init(&c, cw, ch, cv);
++    pd_fill(&c, 0, 0, cw, ch, SW_KEY);
++    pd_menu_draw(&swMenu.menu, &c);
++    for (int y = 0; y < h; y++)
++      for (int x = 0; x < w; x++) {
++        const int cx = x / scale, cy = y / scale;
++        uint32_t p = cx < cw && cy < ch ? cv[cy * cw + cx] : SW_KEY;
++        if ((p & 0xFFFFFF) == SW_KEY)
++          p = swMenu.shot ? swMenu.shot[(size_t)(y * swMenu.shotH / h) * swMenu.shotW + x * swMenu.shotW / w] : 0x101010;
++        out[(size_t)y * w + x] = p;
++      }
++    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
++    HDC dc = GetDC(top);
++    SetDIBitsToDevice(dc, 0, barH_, (DWORD)w, (DWORD)h, 0, 0, 0, (UINT)h, out, &bi, DIB_RGB_COLORS);
++    ReleaseDC(top, dc);
++  }
++  free(cv);
++  free(out);
++}
++
++/* A row was chosen. */
++static int sw_menu_pick(int row) {
++  swMenu.menu.selected = row;
++  if (swMenu.page == SW_PAGE_CONTROLS) {
++    swMenu.capture = row;
++    swMenu.menu.title = "PRESS ANY INPUT";
++    ctlCapture = row;
++  } else if (swMenu.page == SW_PAGE_EXIT) {
++    if (row == 1)
++      return SW_LEAVE;
++    sw_menu_page(SW_PAGE_MAIN, 3);
++  } else if (row == 0) {
++    return SW_RESUME;
++  } else if (row == 1) {
++    sw_menu_page(SW_PAGE_CONTROLS, 0);
++  } else if (row == 2) {
++    return SW_FULLSCREEN;
++  } else if (row == 3) {
++    sw_menu_page(SW_PAGE_EXIT, 0);
++  }
++  return SW_GO_ON;
++}
++
++static int sw_menu_back(void) {
++  if (swMenu.page == SW_PAGE_MAIN)
++    return SW_RESUME;
++  sw_menu_page(SW_PAGE_MAIN, swMenu.page == SW_PAGE_EXIT ? 3 : 1);
++  return SW_GO_ON;
++}
++
++static void sw_capture_end(void) {
++  swMenu.capture = ctlCapture = -1;
++  swMenu.menu.title = "CONTROLLER";
++}
++
++/* The same binding rules as PokeJohn's own controller page, saved the same way. */
++static void sw_bind_input(int input) {
++  for (int i = 0; i < CTL_COUNT; i++)
++    if (i != swMenu.capture && ctlButtons[i] == input)
++      ctlButtons[i] = -1;
++  ctlButtons[swMenu.capture] = input;
++  host_save();
++  sw_capture_end();
++}
++
++static int sw_menu_event(const SDL_Event *e) {
++  if (swMenu.capture >= 0) {
++    if (e->type == SDL_KEYDOWN && !e->key.repeat) {
++      if (e->key.keysym.sym != SDLK_ESCAPE) {
++        const int row = ctl_kb_row(swMenu.capture);
++        if (row >= 0 && !kb_assign(row, e->key.keysym.sym))
++          host_save();
++      }
++      sw_capture_end();
++    } else if (e->type == SDL_CONTROLLERBUTTONDOWN) {
++      if (e->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE)
++        sw_capture_end();
++      else
++        sw_bind_input(e->cbutton.button);
++    } else if (e->type == SDL_CONTROLLERAXISMOTION && e->caxis.value > 16000 &&
++               (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
++      sw_bind_input(e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? CTL_LT : CTL_RT);
++    }
++    return SW_GO_ON;
++  }
++  int k = -1;
++  if (e->type == SDL_KEYDOWN) {
++    const SDL_Keycode sym = e->key.keysym.sym;
++    k = sym == SDLK_UP ? UP : sym == SDLK_DOWN ? DOWN : sym == SDLK_RETURN ? A
++        : sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE ? B : keyboard(sym);
++  } else if (e->type == SDL_CONTROLLERBUTTONDOWN) {
++    const int b = e->cbutton.button;
++    k = b == SDL_CONTROLLER_BUTTON_DPAD_UP ? UP : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? DOWN : ctl_key_for_input(b);
++  }
++  if (k == UP || k == DOWN)
++    pd_menu_move(&swMenu.menu, k == UP ? -1 : 1);
++  else if (k == A)
++    return sw_menu_pick(swMenu.menu.selected);
++  else if (k == B || k == MENU)
++    return sw_menu_back();
++  return SW_GO_ON;
 +}
 +
 +/* The child window Eden draws into. */
@@ -367,6 +724,7 @@ index 0000000..4d9f24b
 +  static sw_dir_fn setDir;
 +  static sw_click_fn click;
 +  static sw_text_fn label;
++  static sw_int_fn hostInput;
 +  wchar_t wide[2048];
 +  char text[768];
 +  if (!dll) {
@@ -386,6 +744,14 @@ index 0000000..4d9f24b
 +    setDir = (sw_dir_fn)(void *)GetProcAddress(dll, "eden_set_settings_dir");
 +    click = (sw_click_fn)(void *)GetProcAddress(dll, "eden_option_click");
 +    label = (sw_text_fn)(void *)GetProcAddress(dll, "eden_option_text");
++    hostInput = (sw_int_fn)(void *)GetProcAddress(dll, "eden_set_host_input");
++    swIn.button = (sw_int2_fn)(void *)GetProcAddress(dll, "eden_pad_button");
++    swIn.stick = (sw_stick_fn)(void *)GetProcAddress(dll, "eden_pad_stick");
++    swIn.pause = (sw_int_fn)(void *)GetProcAddress(dll, "eden_pause");
++    if (!hostInput || !swIn.stick)
++      swIn.button = NULL, swIn.stick = NULL;
++    if (hostInput && swIn.button)
++      hostInput(1);
 +  }
 +  if (!start || !resize || !isRunning || !stop || !key) {
 +    sw_error("eden_embed.dll is too old: replace it with a newer build.");
@@ -446,10 +812,14 @@ index 0000000..4d9f24b
 +  }
 +  bool done = false;
 +  Uint32 comboSince = 0, drawn = 0;
++  sw_release_all();
 +  while (!done && isRunning()) {
 +    SDL_Event e;
-+    bool redraw = false, toggleFull = false;
-+    while (SDL_PollEvent(&e)) {
++    bool redraw = false;
++    int act = SW_GO_ON;
++    bool openMenu = false;
++    while (act == SW_GO_ON && !openMenu && SDL_PollEvent(&e)) {
++      sw_controller_change(&e);
 +      if (e.type == SDL_QUIT) {
 +        running = 0;
 +        done = true;
@@ -457,34 +827,32 @@ index 0000000..4d9f24b
 +        if (e.window.event == SDL_WINDOWEVENT_CLOSE)
 +          done = true;
 +        redraw = true;
-+      } else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
-+        if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE)
-+          done = true;
-+        else if (e.key.keysym.scancode == SDL_SCANCODE_F11)
-+          toggleFull = true;
-+        else
-+          key((int)e.key.keysym.scancode, 1);
-+      } else if (e.type == SDL_KEYUP) {
-+        key((int)e.key.keysym.scancode, 0);
-+      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.windowID == SDL_GetWindowID(gw) && bs &&
++      } else if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_F11) {
++        act = SW_FULLSCREEN;
++      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.windowID == SDL_GetWindowID(gw) &&
 +                 (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)) {
 +        POINT p; // real pixels, whatever the display scaling
 +        GetCursorPos(&p);
 +        ScreenToClient(top, &p);
-+        const int hit = sw_bar_hit(p.x, p.y, bs);
++        const int hit = bs ? sw_bar_hit(p.x, p.y, bs) : -1;
 +        if (hit == SW_MENU) {
-+          const int pick = sw_menu(top, bs);
-+          if (pick == 1)
-+            toggleFull = true;
-+          else if (pick == 2)
-+            done = true;
-+          redraw = true;
-+        } else if (hit >= 0) {
++          if (swMenu.open)
++            act = SW_RESUME;
++          else
++            openMenu = true;
++        } else if (hit >= 0 && !swMenu.open) {
 +          // left = next, right = previous; the volume button: left = mute on/off
 +          click(hit, e.button.button == SDL_BUTTON_RIGHT ? -1 : hit == SW_VOLUME ? 0 : 1);
 +          redraw = true;
++        } else if (swMenu.open && swMenu.capture < 0 && swMenu.scale && e.button.button == SDL_BUTTON_LEFT) {
++          const int mx = p.x / swMenu.scale, my = (p.y - SW_BAR_H * bs) / swMenu.scale;
++          pd_menu_touch_canvas(&swMenu.menu, mx, my, true, swMenu.canvasW, swMenu.canvasH);
++          const int row = pd_menu_touch_canvas(&swMenu.menu, mx, my, false, swMenu.canvasW, swMenu.canvasH);
++          if (row >= 0)
++            act = sw_menu_pick(row);
++          redraw = true;
 +        }
-+      } else if (e.type == SDL_MOUSEWHEEL && e.wheel.windowID == SDL_GetWindowID(gw) && bs && e.wheel.y) {
++      } else if (e.type == SDL_MOUSEWHEEL && e.wheel.windowID == SDL_GetWindowID(gw) && bs && e.wheel.y && !swMenu.open) {
 +        POINT p;
 +        GetCursorPos(&p);
 +        ScreenToClient(top, &p);
@@ -492,9 +860,47 @@ index 0000000..4d9f24b
 +          click(SW_VOLUME, e.wheel.y > 0 ? 1 : -1);
 +          redraw = true;
 +        }
++      } else if (swMenu.open) {
++        act = sw_menu_event(&e);
++        redraw = true;
++      } else if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
++        openMenu = true;
++      } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && !e.key.repeat) {
++        if (!swIn.button)
++          key((int)e.key.keysym.scancode, e.type == SDL_KEYDOWN);
++        else if (e.type == SDL_KEYDOWN && keyboard(e.key.keysym.sym) == MENU)
++          openMenu = true;
++        else
++          sw_key_input(e.key.keysym.sym, e.type == SDL_KEYDOWN);
++      } else if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) {
++        const int k = ctl_key_for_input(e.cbutton.button);
++        if (k == MENU && e.type == SDL_CONTROLLERBUTTONDOWN)
++          openMenu = true;
++        else
++          sw_press(k, e.type == SDL_CONTROLLERBUTTONDOWN);
 +      }
 +    }
-+    if (toggleFull)
++    /* Controller: holding Share/Back + Options/Start also opens the menu. */
++    if (!swMenu.open && controller && SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_BACK) &&
++        SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_START)) {
++      if (!comboSince)
++        comboSince = SDL_GetTicks() | 1;
++      else if (SDL_GetTicks() - comboSince > 1500)
++        openMenu = true, comboSince = 0;
++    } else {
++      comboSince = 0;
++    }
++    if (openMenu && !swMenu.open) {
++      sw_menu_open(hwnd);
++      redraw = true;
++    }
++    if (act == SW_LEAVE)
++      done = true;
++    if ((act == SW_RESUME || act == SW_FULLSCREEN) && swMenu.open) {
++      sw_menu_close(hwnd);
++      redraw = true;
++    }
++    if (act == SW_FULLSCREEN)
 +      SDL_SetWindowFullscreen(gw, (SDL_GetWindowFlags(gw) & SDL_WINDOW_FULLSCREEN) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
 +    GetClientRect(top, &rc);
 +    const int nbs = haveBar ? sw_bar_scale(gw, rc.bottom) : 0;
@@ -506,22 +912,20 @@ index 0000000..4d9f24b
 +      resize(cw, ch - SW_BAR_H * bs);
 +      redraw = true;
 +    }
-+    if (bs && (redraw || SDL_GetTicks() - drawn > 250)) {
-+      sw_bar_draw(top, cw, bs, label);
++    if (!swMenu.open)
++      sw_poll_axes();
++    if (redraw || SDL_GetTicks() - drawn > 250) {
++      if (bs)
++        sw_bar_draw(top, cw, bs, label);
++      if (swMenu.open)
++        sw_menu_draw(top, gw, cw, ch - SW_BAR_H * bs, SW_BAR_H * bs);
 +      drawn = SDL_GetTicks();
-+    }
-+    /* Controller: hold Share/Back + Options/Start for 1.5 s to leave the game. */
-+    if (controller && SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_BACK) &&
-+        SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_START)) {
-+      if (!comboSince)
-+        comboSince = SDL_GetTicks() | 1;
-+      else if (SDL_GetTicks() - comboSince > 1500)
-+        done = true;
-+    } else {
-+      comboSince = 0;
 +    }
 +    SDL_Delay(4);
 +  }
++  if (swMenu.open)
++    sw_menu_close(hwnd);
++  sw_release_all();
 +  stop();
 +  SDL_DestroyWindow(gw);
 +  SDL_ShowWindow(window);
@@ -531,4 +935,701 @@ index 0000000..4d9f24b
 +  SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
 +}
 +
++#endif
+diff --git a/linux/switch_settings.h b/linux/switch_settings.h
+new file mode 100644
+index 0000000..4093b9e
+--- /dev/null
++++ b/linux/switch_settings.h
+@@ -0,0 +1,691 @@
++/* "Eden settings" for one Switch game (right click in the library). Choices are saved in PokeJohn's own folder
++ * (%APPDATA%\PokeJohn\switch\games\<file name>.ini) and applied by eden_embed.dll at the game's next start.
++ * The real Eden's files are only ever read. */
++#ifndef PD_SWITCH_SETTINGS_H
++#define PD_SWITCH_SETTINGS_H
++#include "pd_canvas.h"
++#include "pd_style.h"
++
++#define SWS_W 640
++#define SWS_H 400
++#define SWS_VISIBLE 15
++#define SWS_MODS 40
++
++enum { SWS_ADDONS, SWS_SYSTEM, SWS_CPU, SWS_GFX, SWS_ADV, SWS_EXT, SWS_AUDIO, SWS_TABS };
++static const char *const SWS_TAB_NAMES[SWS_TABS] = {"Add-Ons", "System",        "CPU",          "Graphics",
++                                                    "Adv. Graphics", "Ext. Graphics", "Audio"};
++
++/* list: '|' separated names, saved as their index. NULL = a check box. step != 0: a number, min..max. */
++struct sws_def {
++  int tab;
++  const char *key, *name, *list, *def;
++  int min, max, step;
++};
++#define SWS_LIST(t, k, n, l, d) {t, k, n, l, d, 0, 0, 0}
++#define SWS_BOOL(t, k, n, d) {t, k, n, NULL, d, 0, 0, 0}
++#define SWS_NUM(t, k, n, d, lo, hi, st) {t, k, n, NULL, d, lo, hi, st}
++static const struct sws_def SWS_DEFS[] = {
++    SWS_LIST(SWS_SYSTEM, "language_index", "Language",
++             "Japanese|English (US)|French|German|Italian|Spanish|Chinese|Korean|Dutch|Portuguese|Russian|Taiwanese|"
++             "English (UK)|French (Canada)|Spanish (Latin)|Chinese (Simp.)|Chinese (Trad.)|Portuguese (BR)|Polish|Thai",
++             "1"),
++    SWS_LIST(SWS_SYSTEM, "region_index", "Region", "Japan|USA|Europe|Australia|China|Korea|Taiwan", "1"),
++    SWS_LIST(SWS_SYSTEM, "sound_index", "Sound Output Mode", "Mono|Stereo|Surround", "1"),
++    SWS_LIST(SWS_SYSTEM, "memory_layout_mode", "Memory Layout", "4 GB|6 GB|8 GB|10 GB|12 GB", "0"),
++    SWS_BOOL(SWS_SYSTEM, "use_multi_core", "Multicore CPU Emulation", "true"),
++    SWS_BOOL(SWS_SYSTEM, "use_speed_limit", "Limit Speed", "true"),
++    SWS_NUM(SWS_SYSTEM, "speed_limit", "Speed Limit %", "100", 10, 400, 10),
++
++    SWS_LIST(SWS_CPU, "cpu_accuracy", "Accuracy", "Auto|Accurate|Unsafe|Paranoid", "0"),
++    SWS_LIST(SWS_CPU, "fast_cpu_time", "CPU Overclock", "Off|Boost|Fast", "0"),
++
++    SWS_LIST(SWS_GFX, "resolution_setup", "Resolution",
++             "0.25X|0.5X|0.75X|1X (720p/1080p)|1.25X|1.5X|2X|3X|4X|5X|6X|7X|8X", "3"),
++    SWS_LIST(SWS_GFX, "use_vsync", "VSync Mode", "Immediate|Mailbox|FIFO (VSync On)|FIFO Relaxed", "2"),
++    SWS_LIST(SWS_GFX, "scaling_filter", "Window Adapting Filter",
++             "Nearest|Bilinear|Bicubic|Gaussian|Lanczos|ScaleForce|FSR|Area|Zero-Tangent|B-Spline|Mitchell|"
++             "Spline-1|MMPX|SGSR|SGSR Edge",
++             "0"),
++    SWS_NUM(SWS_GFX, "fsr_sharpening_slider", "FSR Sharpness %", "25", 0, 200, 5),
++    SWS_LIST(SWS_GFX, "aspect_ratio", "Aspect Ratio", "Default (16:9)|4:3|21:9|16:10|Stretch", "0"),
++    SWS_LIST(SWS_GFX, "anti_aliasing", "Anti-Aliasing Method", "None|FXAA|SMAA", "0"),
++    SWS_BOOL(SWS_GFX, "use_asynchronous_gpu_emulation", "Asynchronous GPU emulation", "true"),
++    SWS_BOOL(SWS_GFX, "use_disk_shader_cache", "Disk shader cache", "true"),
++
++    SWS_LIST(SWS_ADV, "gpu_accuracy", "GPU Mode", "Fast|Accurate", "1"),
++    SWS_LIST(SWS_ADV, "dma_accuracy", "DMA Accuracy", "Default|Unsafe|Safe", "0"),
++    SWS_LIST(SWS_ADV, "vram_usage_mode", "VRAM Usage Mode", "Conservative|Aggressive", "0"),
++    SWS_LIST(SWS_ADV, "nvdec_emulation", "NVDEC emulation", "No Video Output|CPU Video Decoding|GPU Video Decoding", "1"),
++    SWS_LIST(SWS_ADV, "max_anisotropy", "Anisotropic Filtering", "Automatic|Default|2x|4x|8x|16x", "0"),
++    SWS_LIST(SWS_ADV, "accelerate_astc", "ASTC Decoding Method", "CPU|GPU|CPU Asynchronous", "1"),
++    SWS_LIST(SWS_ADV, "frame_pacing_mode", "Frame Pacing Mode", "Auto|30 FPS|60 FPS|90 FPS|120 FPS", "0"),
++    SWS_LIST(SWS_ADV, "astc_recompression", "ASTC Recompression", "Uncompressed|BC1|BC3", "0"),
++    SWS_BOOL(SWS_ADV, "sync_memory_operations", "Sync Memory Operations", "false"),
++    SWS_BOOL(SWS_ADV, "use_vulkan_driver_pipeline_cache", "Use Vulkan pipeline cache", "true"),
++    SWS_BOOL(SWS_ADV, "use_video_framerate", "Sync to framerate of video playback", "false"),
++    SWS_BOOL(SWS_ADV, "use_reactive_flushing", "Enable Reactive Flushing", "true"),
++    SWS_BOOL(SWS_ADV, "barrier_feedback_loops", "Barrier feedback loops", "true"),
++
++    SWS_LIST(SWS_EXT, "fast_gpu_time", "Fast GPU Time", "Normal|Boost|Overclock", "1"),
++    SWS_BOOL(SWS_EXT, "skip_cpu_inner_invalidation", "Skip CPU Inner Invalidation", "false"),
++    SWS_BOOL(SWS_EXT, "async_presentation", "Asynchronous presentation", "false"),
++    SWS_BOOL(SWS_EXT, "fix_bloom_effects", "Fix bloom effects", "false"),
++    SWS_BOOL(SWS_EXT, "use_asynchronous_shaders", "Asynchronous shader compilation", "false"),
++    SWS_LIST(SWS_EXT, "dyna_state", "Extended Dynamic State", "Disabled|EDS1|EDS2|EDS3", "2"),
++    SWS_BOOL(SWS_EXT, "vertex_input_dynamic_state", "Vertex Input Dynamic State", "true"),
++
++    SWS_NUM(SWS_AUDIO, "volume", "Volume %", "100", 0, 200, 5),
++};
++#define SWS_COUNT ((int)(sizeof SWS_DEFS / sizeof *SWS_DEFS))
++
++static struct {
++  int base[SWS_COUNT], value[SWS_COUNT];
++  char mod[SWS_MODS][128];
++  bool modOff[SWS_MODS], modBaseOff[SWS_MODS];
++  int mods;
++  /* switched-off names that have no row here (cheats, "Update@123"): kept as they were */
++  char other[1024];
++  int tab, row, scroll;
++  char title[128], titleId[20], format[8], size[24];
++} sws;
++
++/* ---- files (paths are UTF-8) ---- */
++static FILE *sws_open(const char *path, const char *mode) {
++#ifdef _WIN32
++  wchar_t w[2048], m[8];
++  if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 2048) || !MultiByteToWideChar(CP_UTF8, 0, mode, -1, m, 8))
++    return NULL;
++  return _wfopen(w, m);
++#else
++  return fopen(path, mode);
++#endif
++}
++
++static char *sws_read(const char *path) {
++  FILE *f = sws_open(path, "rb");
++  if (!f)
++    return NULL;
++  size_t cap = 1 << 16, n = 0, got;
++  char *s = (char *)malloc(cap);
++  while (s && (got = fread(s + n, 1, cap - n - 1, f)) > 0) {
++    n += got;
++    if (n + 1 >= cap) {
++      char *t = (char *)realloc(s, cap *= 2);
++      if (!t)
++        free(s);
++      s = t;
++    }
++  }
++  fclose(f);
++  if (s)
++    s[n] = 0;
++  return s;
++}
++
++/* The value of "key=..." on its own line (quotes dropped). */
++static bool sws_get(const char *ini, const char *key, char *out, size_t size) {
++  const size_t k = strlen(key);
++  for (const char *p = ini; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL)
++    if (!strncmp(p, key, k) && p[k] == '=') {
++      size_t n = 0;
++      for (const char *v = p + k + 1; *v && *v != '\r' && *v != '\n' && n + 1 < size; v++)
++        if (*v != '"')
++          out[n++] = *v;
++      out[n] = 0;
++      return true;
++    }
++  return false;
++}
++
++static int sws_parse(const struct sws_def *d, const char *text) {
++  if (!d->list && !d->step)
++    return !strcmp(text, "true") || !strcmp(text, "1");
++  return atoi(text);
++}
++
++static int sws_choices(const struct sws_def *d) {
++  int n = 1;
++  for (const char *p = d->list; *p; p++)
++    n += *p == '|';
++  return n;
++}
++
++static void sws_text(int i, int v, char *out, size_t size) {
++  const struct sws_def *d = &SWS_DEFS[i];
++  if (!d->list) {
++    snprintf(out, size, "%d", v);
++    return;
++  }
++  const char *p = d->list;
++  for (int k = 0; k < v && p; k++)
++    p = strchr(p, '|'), p = p ? p + 1 : NULL;
++  if (!p || v < 0)
++    snprintf(out, size, "(%d)", v);
++  else
++    snprintf(out, size, "%.*s", (int)strcspn(p, "|"), p);
++}
++
++static bool sws_in(const char *names, const char *name) { /* names: '|' separated */
++  const size_t n = strlen(name);
++  for (const char *p = names; p && *p; p = strchr(p, '|'), p = p ? p + 1 : NULL)
++    if (!strncmp(p, name, n) && (p[n] == '|' || !p[n]))
++      return true;
++  return false;
++}
++
++static void sws_add_mod(const char *name) {
++  if (sws.mods >= SWS_MODS || strlen(name) >= sizeof sws.mod[0] || strchr(name, '|'))
++    return;
++  snprintf(sws.mod[sws.mods++], sizeof sws.mod[0], "%s", name);
++}
++
++/* Add-ons Eden's qt-config.ini has switched off for this title, '|' separated. */
++static void sws_eden_disabled(const char *ini, unsigned long long id, char *out, size_t size) {
++  out[0] = 0;
++  const char *sec = ini ? strstr(ini, "[DisabledAddOns]") : NULL;
++  if (!sec)
++    return;
++  const char *end = strstr(sec + 1, "\n[");
++  for (const char *p = strchr(sec, '\n'); p && p != end; p = strchr(p + 1, '\n')) {
++    const char *line = p + 1, *eq = strchr(line, '=');
++    if (!eq || eq - line < 8 || strncmp(eq - 8, "title_id", 8) || strtoull(eq + 1, NULL, 10) != id)
++      continue;
++    char prefix[64];
++    snprintf(prefix, sizeof prefix, "%.*sdisabled\\", (int)(eq - 8 - line), line);
++    for (const char *q = strchr(sec, '\n'); q && q != end; q = strchr(q + 1, '\n')) {
++      const char *l = q + 1, *e = strchr(l, '=');
++      if (!e || strncmp(l, prefix, strlen(prefix)) || e - l < 2 || strncmp(e - 2, "\\d", 2))
++        continue;
++      char name[128];
++      size_t n = 0;
++      for (const char *v = e + 1; *v && *v != '\r' && *v != '\n' && n + 1 < sizeof name; v++)
++        if (*v != '"')
++          name[n++] = *v;
++      name[n] = 0;
++      if (n && strlen(out) + n + 2 < size) {
++        if (out[0])
++          strcat(out, "|");
++        strcat(out, name);
++      }
++    }
++    return;
++  }
++}
++
++/* Base = what this game would get without this window: Eden's global settings, then its settings for the game, then
++ * the choices made on PokeJohn's in-game bar. [own] is this window's file from last time. Any text may be NULL.
++ * The mod names must have been added (sws_add_mod) before. */
++static void sws_load(const char *qt, const char *custom, const char *bar, const char *own, unsigned long long id) {
++  char text[1024], key[128];
++  for (int i = 0; i < SWS_COUNT; i++) {
++    const struct sws_def *d = &SWS_DEFS[i];
++    sws.base[i] = sws_parse(d, d->def);
++    if (qt && sws_get(qt, d->key, text, sizeof text))
++      sws.base[i] = sws_parse(d, text);
++    snprintf(key, sizeof key, "%s\\use_global", d->key);
++    if (custom && sws_get(custom, key, text, sizeof text) && !strcmp(text, "false"))
++      sws.base[i] = custom && sws_get(custom, d->key, text, sizeof text) ? sws_parse(d, text) : sws_parse(d, d->def);
++  }
++  int accuracy, handheld, filter, aa, fx, volume;
++  if (bar && sscanf(bar, "%d %d %d %d %d %d", &accuracy, &handheld, &filter, &aa, &fx, &volume) == 6)
++    for (int i = 0; i < SWS_COUNT; i++) {
++      const char *k = SWS_DEFS[i].key;
++      if (!strcmp(k, "gpu_accuracy"))
++        sws.base[i] = accuracy;
++      else if (!strcmp(k, "scaling_filter"))
++        sws.base[i] = filter;
++      else if (!strcmp(k, "anti_aliasing"))
++        sws.base[i] = aa;
++      else if (!strcmp(k, "volume"))
++        sws.base[i] = volume;
++    }
++  for (int i = 0; i < SWS_COUNT; i++)
++    sws.value[i] = own && sws_get(own, SWS_DEFS[i].key, text, sizeof text) ? sws_parse(&SWS_DEFS[i], text) : sws.base[i];
++
++  char eden[1024], mine[1024];
++  sws_eden_disabled(qt, id, eden, sizeof eden);
++  const bool haveOwn = own && sws_get(own, "disabled", mine, sizeof mine);
++  const char *off = haveOwn ? mine : eden;
++  for (int m = 0; m < sws.mods; m++) {
++    sws.modBaseOff[m] = sws_in(eden, sws.mod[m]);
++    sws.modOff[m] = sws_in(off, sws.mod[m]);
++  }
++  sws.other[0] = 0;
++  for (const char *p = off; *p;) {
++    const size_t n = strcspn(p, "|");
++    char name[128];
++    snprintf(name, sizeof name, "%.*s", (int)n, p);
++    bool row = false;
++    for (int m = 0; m < sws.mods; m++)
++      row |= !strcmp(sws.mod[m], name);
++    if (!row && n && strlen(sws.other) + n + 2 < sizeof sws.other) {
++      if (sws.other[0])
++        strcat(sws.other, "|");
++      strcat(sws.other, name);
++    }
++    p += n + (p[n] == '|');
++  }
++  sws.tab = SWS_GFX;
++  sws.row = sws.scroll = 0;
++}
++
++/* Only what differs from the base is written; nothing left = the file goes. */
++static bool sws_save(const char *path) {
++  bool any = false, modsDiffer = false;
++  for (int i = 0; i < SWS_COUNT; i++)
++    any |= sws.value[i] != sws.base[i];
++  for (int m = 0; m < sws.mods; m++)
++    modsDiffer |= sws.modOff[m] != sws.modBaseOff[m];
++  if (!any && !modsDiffer) {
++#ifdef _WIN32
++    wchar_t w[2048];
++    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 2048))
++      _wremove(w);
++#else
++    remove(path);
++#endif
++    return true;
++  }
++  FILE *f = sws_open(path, "wb");
++  if (!f)
++    return false;
++  for (int i = 0; i < SWS_COUNT; i++) {
++    const struct sws_def *d = &SWS_DEFS[i];
++    if (sws.value[i] == sws.base[i])
++      continue;
++    if (!d->list && !d->step)
++      fprintf(f, "%s=%s\n", d->key, sws.value[i] ? "true" : "false");
++    else
++      fprintf(f, "%s=%d\n", d->key, sws.value[i]);
++  }
++  if (modsDiffer) {
++    fprintf(f, "disabled=%s", sws.other);
++    bool first = !sws.other[0];
++    for (int m = 0; m < sws.mods; m++)
++      if (sws.modOff[m]) {
++        fprintf(f, "%s%s", first ? "" : "|", sws.mod[m]);
++        first = false;
++      }
++    fputc('\n', f);
++  }
++  return fclose(f) == 0;
++}
++
++/* ---- the rows of the shown tab ---- */
++static int sws_rows(void) {
++  if (sws.tab == SWS_ADDONS)
++    return sws.mods;
++  int n = 0;
++  for (int i = 0; i < SWS_COUNT; i++)
++    n += SWS_DEFS[i].tab == sws.tab;
++  return n;
++}
++static int sws_def_at(int row) {
++  for (int i = 0; i < SWS_COUNT; i++)
++    if (SWS_DEFS[i].tab == sws.tab && row-- == 0)
++      return i;
++  return -1;
++}
++static bool sws_changed(int row) {
++  if (sws.tab == SWS_ADDONS)
++    return sws.modOff[row] != sws.modBaseOff[row];
++  const int i = sws_def_at(row);
++  return sws.value[i] != sws.base[i];
++}
++static void sws_reset(int row) {
++  if (row < 0 || row >= sws_rows())
++    return;
++  if (sws.tab == SWS_ADDONS)
++    sws.modOff[row] = sws.modBaseOff[row];
++  else
++    sws.value[sws_def_at(row)] = sws.base[sws_def_at(row)];
++}
++static void sws_change(int row, int dir) {
++  if (row < 0 || row >= sws_rows())
++    return;
++  if (sws.tab == SWS_ADDONS) {
++    sws.modOff[row] = !sws.modOff[row];
++    return;
++  }
++  const int i = sws_def_at(row);
++  const struct sws_def *d = &SWS_DEFS[i];
++  if (d->list) {
++    const int n = sws_choices(d);
++    sws.value[i] = ((sws.value[i] + dir) % n + n) % n;
++  } else if (d->step) {
++    int v = sws.value[i] + dir * d->step;
++    sws.value[i] = v < d->min ? d->min : v > d->max ? d->max : v;
++  } else {
++    sws.value[i] = !sws.value[i];
++  }
++}
++static void sws_show(int row) { /* keeps the cursor row on screen */
++  const int n = sws_rows();
++  sws.row = row < 0 ? (n ? n - 1 : 0) : row >= n ? 0 : row;
++  if (sws.row < sws.scroll)
++    sws.scroll = sws.row;
++  if (sws.row >= sws.scroll + SWS_VISIBLE)
++    sws.scroll = sws.row - SWS_VISIBLE + 1;
++}
++static void sws_tab(int tab) {
++  sws.tab = (tab + SWS_TABS) % SWS_TABS;
++  sws.row = sws.scroll = 0;
++}
++
++/* ---- drawing and clicks ---- */
++#define SWS_ORANGE 0xFF9D00
++#define SWS_PANEL 0x424242
++#define SWS_ROW 0x585858
++#define SWS_LINE 0x6A6A6A
++#define SWS_DARK 0x262626
++
++static void sws_label(struct pd_canvas *c, int x, int y, int h, const char *s, uint32_t col) {
++  pd_text(c, x, pd_text_y(y, h), s, col, PD_NO_SHADOW);
++}
++static int sws_tab_x(int tab) {
++  int x = 180;
++  for (int i = 0; i < tab; i++)
++    x += pd_text_width(SWS_TAB_NAMES[i]) + 10;
++  return x;
++}
++
++static void sws_draw(struct pd_canvas *c) {
++  pd_fill(c, 0, 0, SWS_W, SWS_H, SWS_DARK);
++  pd_fill(c, 0, 0, SWS_W, 24, SWS_ORANGE);
++  sws_label(c, 10, 0, 24, "EDEN SETTINGS", 0xFFFFFF);
++  sws_label(c, SWS_W - 18, 0, 24, "X", 0xFFFFFF);
++
++  pd_fill(c, 8, 32, 164, 332, SWS_PANEL);
++  pd_fill(c, 34, 40, 112, 112, SWS_ROW);
++  sws_label(c, 90 - pd_text_width("SWITCH") / 2, 40, 112, "SWITCH", 0xCCCCCC);
++  const char *info[4][2] = {{"Name", sws.title}, {"Title ID", sws.titleId}, {"Format", sws.format}, {"Size", sws.size}};
++  for (int i = 0; i < 4; i++) {
++    sws_label(c, 16, 162 + i * 36, 14, info[i][0], SWS_ORANGE);
++    pd_text_fit(c, 16, pd_text_y(177 + i * 36, 14), 150, info[i][1], 0xFFFFFF, PD_NO_SHADOW);
++  }
++
++  for (int i = 0; i < SWS_TABS; i++) {
++    const int x = sws_tab_x(i), w = pd_text_width(SWS_TAB_NAMES[i]) + 8;
++    pd_fill(c, x, 32, w, 22, i == sws.tab ? SWS_ROW : SWS_PANEL);
++    if (i == sws.tab)
++      pd_fill(c, x, 52, w, 2, SWS_ORANGE);
++    sws_label(c, x + 4, 32, 22, SWS_TAB_NAMES[i], 0xFFFFFF);
++  }
++  pd_fill(c, 180, 54, 452, 310, SWS_PANEL);
++  sws_label(c, 190, 58, 18, SWS_TAB_NAMES[sws.tab], SWS_ORANGE);
++  pd_fill(c, 190, 77, 432, 1, SWS_LINE);
++
++  const int n = sws_rows();
++  if (!n)
++    sws_label(c, 192, 86, 18, "Nothing found for this game.", 0xAAAAAA);
++  for (int r = sws.scroll; r < n && r < sws.scroll + SWS_VISIBLE; r++) {
++    const int y = 82 + (r - sws.scroll) * 18;
++    if (r == sws.row) {
++      pd_fill(c, 184, y, 444, 18, SWS_ROW);
++      pd_fill(c, 184, y, 3, 18, SWS_ORANGE);
++    }
++    const int i = sws.tab == SWS_ADDONS ? -1 : sws_def_at(r);
++    if (i < 0 || (!SWS_DEFS[i].list && !SWS_DEFS[i].step)) {
++      const bool on = i < 0 ? !sws.modOff[r] : sws.value[i];
++      pd_fill(c, 192, y + 3, 11, 11, SWS_LINE);
++      pd_fill(c, 193, y + 4, 9, 9, SWS_DARK);
++      if (on)
++        pd_fill(c, 195, y + 6, 5, 5, SWS_ORANGE);
++      pd_text_fit(c, 210, pd_text_y(y, 18), 386, i < 0 ? sws.mod[r] : SWS_DEFS[i].name, 0xFFFFFF, PD_NO_SHADOW);
++    } else {
++      char text[64];
++      sws_text(i, sws.value[i], text, sizeof text);
++      pd_text_fit(c, 192, pd_text_y(y, 18), 230, SWS_DEFS[i].name, 0xFFFFFF, PD_NO_SHADOW);
++      pd_fill(c, 432, y + 2, 166, 15, SWS_DARK);
++      sws_label(c, 437, y + 2, 15, "<", 0xAAAAAA);
++      pd_text_fit(c, 448, pd_text_y(y + 2, 15), 136, text, 0xFFFFFF, PD_NO_SHADOW);
++      sws_label(c, 588, y + 2, 15, ">", 0xAAAAAA);
++    }
++    if (sws_changed(r)) {
++      pd_fill(c, 604, y + 2, 16, 15, SWS_DARK);
++      sws_label(c, 609, y + 2, 15, "x", SWS_ORANGE);
++    }
++  }
++  if (sws.scroll > 0)
++    sws_label(c, 614, 58, 18, "^", 0xFFFFFF);
++  if (sws.scroll + SWS_VISIBLE < n)
++    sws_label(c, 614, 350, 14, "v", 0xFFFFFF);
++
++  sws_label(c, 10, 372, 22, "x = use the default again. Applies at the next start.", 0xAAAAAA);
++  pd_fill(c, 496, 372, 64, 22, SWS_ORANGE);
++  sws_label(c, 528 - pd_text_width("OK") / 2, 372, 22, "OK", 0xFFFFFF);
++  pd_fill(c, 568, 372, 64, 22, SWS_ROW);
++  sws_label(c, 600 - pd_text_width("Cancel") / 2, 372, 22, "Cancel", 0xFFFFFF);
++}
++
++enum { SWS_STAY, SWS_OK, SWS_CANCEL };
++/* A click at canvas pixel (x, y); dir +1 the left button, -1 the right one. */
++static int sws_click(int x, int y, int dir) {
++  if (y < 24)
++    return x >= SWS_W - 28 ? SWS_CANCEL : SWS_STAY;
++  if (y >= 372 && y < 394)
++    return x >= 496 && x < 560 ? SWS_OK : x >= 568 && x < 632 ? SWS_CANCEL : SWS_STAY;
++  if (y >= 32 && y < 54) {
++    for (int i = 0; i < SWS_TABS; i++)
++      if (x >= sws_tab_x(i) && x < sws_tab_x(i) + pd_text_width(SWS_TAB_NAMES[i]) + 8)
++        sws_tab(i);
++    return SWS_STAY;
++  }
++  if (x < 184 || y < 82 || y >= 82 + SWS_VISIBLE * 18)
++    return SWS_STAY;
++  const int r = sws.scroll + (y - 82) / 18;
++  if (r >= sws_rows())
++    return SWS_STAY;
++  sws.row = r;
++  if (x >= 604)
++    sws_reset(r);
++  else
++    sws_change(r, x >= 432 && x < 447 ? -1 : dir);
++  return SWS_STAY;
++}
++
++#ifdef _WIN32
++/* ---- the window ---- */
++static unsigned long long sws_known_id(const char *name) {
++  static const struct { const char *part, *id; } KNOWN[] = {
++      {"sword", "0100ABF008968000"},   {"shield", "01008DB008C2C000"},  {"pikachu", "010003F003A34000"},
++      {"eevee", "0100187003A36000"},   {"diamond", "0100000011D90000"}, {"pearl", "010018E011D92000"},
++      {"arceus", "01001F5010DFA000"},  {"scarlet", "0100A3D008C5C000"}, {"violet", "01008F6008C5E000"}};
++  char low[512];
++  size_t n = 0;
++  for (; name[n] && n < sizeof low - 1; n++)
++    low[n] = (char)tolower((unsigned char)name[n]);
++  low[n] = 0;
++  for (const char *p = strchr(low, '['); p; p = strchr(p + 1, '[')) {
++    char *end;
++    const unsigned long long id = strtoull(p + 1, &end, 16);
++    if (end - (p + 1) == 16 && *end == ']' && !(id & 0xFFF))
++      return id;
++  }
++  for (size_t k = 0; k < sizeof KNOWN / sizeof *KNOWN; k++)
++    if (strstr(low, KNOWN[k].part))
++      return strtoull(KNOWN[k].id, NULL, 16);
++  return 0;
++}
++
++static void sws_present(HWND hwnd) {
++  static uint32_t px[SWS_W * SWS_H];
++  struct pd_canvas c;
++  pd_canvas_init(&c, SWS_W, SWS_H, px);
++  sws_draw(&c);
++  RECT rc;
++  GetClientRect(hwnd, &rc);
++  BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), SWS_W, -SWS_H, 1, 32, BI_RGB, 0, 0, 0, 0, 0}, {{0, 0, 0, 0}}};
++  HDC dc = GetDC(hwnd);
++  SetStretchBltMode(dc, COLORONCOLOR);
++  StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, SWS_W, SWS_H, px, &bi, DIB_RGB_COLORS, SRCCOPY);
++  ReleaseDC(hwnd, dc);
++}
++
++static void sws_run(const char *path) {
++  wchar_t wide[2048];
++  char utf8[4096], name[512], qtPath[2048], file[2048], own[2048], appdata[1024];
++  if (!sw_wide(path, wide, 2048) || !WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8, sizeof utf8, NULL, NULL))
++    return;
++  const char *base = utf8;
++  for (const char *p = utf8; *p; p++)
++    if (*p == '/' || *p == '\\')
++      base = p + 1;
++  snprintf(name, sizeof name, "%s", base);
++  char *dot = strrchr(name, '.');
++  snprintf(sws.format, sizeof sws.format, "%s", dot && !_stricmp(dot, ".xci") ? "XCI" : "NSP");
++  if (dot)
++    *dot = 0;
++  snprintf(sws.title, sizeof sws.title, "%.*s", (int)strcspn(name, "["), name);
++  WIN32_FILE_ATTRIBUTE_DATA fa;
++  snprintf(sws.size, sizeof sws.size, "-");
++  if (GetFileAttributesExW(wide, GetFileExInfoStandard, &fa))
++    snprintf(sws.size, sizeof sws.size, "%.1f GB",
++             ((double)fa.nFileSizeHigh * 4294967296.0 + fa.nFileSizeLow) / 1073741824.0);
++
++  char *pref = SDL_GetPrefPath("PokeJohn", "switch");
++  if (!pref)
++    return;
++  snprintf(file, sizeof file, "%sgames", pref);
++  if (MultiByteToWideChar(CP_UTF8, 0, file, -1, wide, 2048))
++    CreateDirectoryW(wide, NULL);
++  snprintf(own, sizeof own, "%sgames\\%s.ini", pref, name);
++
++  /* The title id: what Eden said at the last start, else the file's name. */
++  snprintf(file, sizeof file, "%sgames\\%s.id", pref, name);
++  char *idText = sws_read(file);
++  unsigned long long id = idText ? strtoull(idText, NULL, 16) : 0;
++  free(idText);
++  if (!id)
++    id = sws_known_id(name);
++  if (id)
++    snprintf(sws.titleId, sizeof sws.titleId, "%016llX", id);
++  else
++    snprintf(sws.titleId, sizeof sws.titleId, "-");
++
++  /* The real Eden: a "user" folder beside PokeJohn (portable), else %APPDATA%\eden. Read only. */
++  wchar_t wdata[1024];
++  if (!GetEnvironmentVariableW(L"APPDATA", wdata, 1024) ||
++      !WideCharToMultiByte(CP_UTF8, 0, wdata, -1, appdata, sizeof appdata, NULL, NULL))
++    appdata[0] = 0;
++  char eden[1200];
++  snprintf(eden, sizeof eden, "%s\\eden", appdata);
++  snprintf(qtPath, sizeof qtPath, "%s\\config\\qt-config.ini", eden);
++  char *qt = sws_read(qtPath), *custom = NULL;
++  if (id) {
++    snprintf(file, sizeof file, "%s\\config\\custom\\%016llX.ini", eden, id);
++    custom = sws_read(file);
++  }
++  snprintf(file, sizeof file, "%sbar.ini", pref);
++  char *bar = sws_read(file), *mine = sws_read(own);
++  SDL_free(pref);
++
++  sws.mods = 0;
++  if (id) {
++    sws_add_mod("Update");
++    sws_add_mod("DLC");
++    char load[1024] = "";
++    if (!qt || !sws_get(qt, "load_directory", load, sizeof load) || !load[0])
++      snprintf(load, sizeof load, "%s\\load", eden);
++    snprintf(file, sizeof file, "%s\\%016llX\\*", load, id);
++    WIN32_FIND_DATAW found;
++    HANDLE h = MultiByteToWideChar(CP_UTF8, 0, file, -1, wide, 2048) ? FindFirstFileW(wide, &found)
++                                                                     : INVALID_HANDLE_VALUE;
++    if (h != INVALID_HANDLE_VALUE) {
++      do {
++        char mod[512];
++        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && found.cFileName[0] != L'.' &&
++            WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, mod, sizeof mod, NULL, NULL))
++          sws_add_mod(mod);
++      } while (FindNextFileW(h, &found));
++      FindClose(h);
++    }
++  }
++  sws_load(qt, custom, bar, mine, id);
++  free(qt), free(custom), free(bar), free(mine);
++
++  int x, y, w, h;
++  SDL_GetWindowPosition(window, &x, &y);
++  SDL_GetWindowSize(window, &w, &h);
++  SDL_Window *sw = SDL_CreateWindow("PokeJohn - Eden settings", x + (w - 960) / 2, y + (h - 600) / 2, 960, 600,
++                                    SDL_WINDOW_RESIZABLE);
++  SDL_SysWMinfo info;
++  SDL_VERSION(&info.version);
++  if (!sw || !SDL_GetWindowWMInfo(sw, &info)) {
++    if (sw)
++      SDL_DestroyWindow(sw);
++    return;
++  }
++  set_window_icon(sw);
++  HWND hwnd = info.info.win.window;
++  int result = SWS_STAY;
++  while (result == SWS_STAY) {
++    SDL_Event e;
++    while (result == SWS_STAY && SDL_PollEvent(&e)) {
++      sw_controller_change(&e);
++      if (e.type == SDL_QUIT) {
++        running = 0;
++        result = SWS_CANCEL;
++      } else if (e.type == SDL_WINDOWEVENT && e.window.windowID == SDL_GetWindowID(sw)) {
++        if (e.window.event == SDL_WINDOWEVENT_CLOSE)
++          result = SWS_CANCEL;
++      } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.windowID == SDL_GetWindowID(sw) &&
++                 (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT)) {
++        POINT p; /* real pixels, whatever the display scaling */
++        RECT rc;
++        GetCursorPos(&p);
++        ScreenToClient(hwnd, &p);
++        GetClientRect(hwnd, &rc);
++        if (rc.right > 0 && rc.bottom > 0)
++          result = sws_click(p.x * SWS_W / rc.right, p.y * SWS_H / rc.bottom,
++                             e.button.button == SDL_BUTTON_RIGHT ? -1 : 1);
++      } else if (e.type == SDL_MOUSEWHEEL) {
++        const int max = sws_rows() - SWS_VISIBLE;
++        sws.scroll -= e.wheel.y;
++        sws.scroll = sws.scroll > max ? max : sws.scroll;
++        sws.scroll = sws.scroll < 0 ? 0 : sws.scroll;
++      } else if (e.type == SDL_KEYDOWN) {
++        const SDL_Keycode k = e.key.keysym.sym;
++        if (k == SDLK_ESCAPE)
++          result = SWS_CANCEL;
++        else if (k == SDLK_RETURN)
++          result = SWS_OK;
++        else if (k == SDLK_UP || k == SDLK_DOWN)
++          sws_show(sws.row + (k == SDLK_UP ? -1 : 1));
++        else if (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_SPACE)
++          sws_change(sws.row, k == SDLK_LEFT ? -1 : 1);
++        else if (k == SDLK_TAB)
++          sws_tab(sws.tab + ((e.key.keysym.mod & KMOD_SHIFT) ? -1 : 1));
++        else if (k == SDLK_DELETE || k == SDLK_BACKSPACE)
++          sws_reset(sws.row);
++      } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
++        const int b = e.cbutton.button;
++        if (b == SDL_CONTROLLER_BUTTON_B)
++          result = SWS_CANCEL;
++        else if (b == SDL_CONTROLLER_BUTTON_START)
++          result = SWS_OK;
++        else if (b == SDL_CONTROLLER_BUTTON_DPAD_UP || b == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
++          sws_show(sws.row + (b == SDL_CONTROLLER_BUTTON_DPAD_UP ? -1 : 1));
++        else if (b == SDL_CONTROLLER_BUTTON_DPAD_LEFT || b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ||
++                 b == SDL_CONTROLLER_BUTTON_A)
++          sws_change(sws.row, b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? -1 : 1);
++        else if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER || b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
++          sws_tab(sws.tab + (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER ? -1 : 1));
++        else if (b == SDL_CONTROLLER_BUTTON_X)
++          sws_reset(sws.row);
++      }
++    }
++    sws_present(hwnd);
++    SDL_Delay(15);
++  }
++  if (result == SWS_OK && !sws_save(own))
++    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Eden settings", "The settings could not be saved.", sw);
++  SDL_DestroyWindow(sw);
++  SDL_RaiseWindow(window);
++  SDL_PumpEvents();
++  SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
++  SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
++  SDL_FlushEvents(SDL_MOUSEMOTION, SDL_MOUSEWHEEL);
++}
++#endif
 +#endif
